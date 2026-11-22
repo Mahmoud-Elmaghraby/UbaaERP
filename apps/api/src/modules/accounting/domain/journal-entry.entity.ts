@@ -143,4 +143,36 @@ export interface JournalEntryFilters {
   status?: JournalEntryStatus;
   fromDate?: string;
   toDate?: string;
+  source?: JournalEntrySource;
+  /** A document type ('sales_invoice'); also matches '<type>:<id>' keys. */
+  sourceType?: string;
+  /** Part of the entry number. */
+  entryNumber?: string;
+  /** Part of the description or the entry number. */
+  search?: string;
+  /** Entries with at least one line on this account. */
+  accountId?: string;
+  /** The entry's total (sum of its debits), minor units. */
+  minAmountMinorUnits?: bigint;
+  maxAmountMinorUnits?: bigint;
+  branchId?: string;
+  /** A branch-limited user: only these branches (an entry without a branch counts as the main branch's). */
+  allowedBranchIds?: string[] | null;
+}
+
+export interface JournalEntryPageRequest {
+  limit: number;
+  offset: number;
+}
+
+export interface JournalEntryListItem extends JournalEntry {
+  /** Sum of the entry's debits (= its credits once balanced). */
+  totalAmount: Money;
+}
+
+export interface JournalEntryPage {
+  items: JournalEntryListItem[];
+  total: number;
+  limit: number;
+  offset: number;
 }

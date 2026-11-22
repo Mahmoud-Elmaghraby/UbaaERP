@@ -248,6 +248,8 @@ function ImportStatementDialog({ bankAccountId, open, onOpenChange }: { bankAcco
         /* not remembered */
       }
       toast.success(t('accounting.bankStatement.imported', { count: result.imported, matched: result.matched }));
+      // Lines already imported before (same date, amount and reference/description) are left out.
+      if (result.skipped > 0) toast.info(t('accounting.bankStatement.skippedDuplicates', { count: result.skipped }));
       setRows(null);
       onOpenChange(false);
     } catch (err) {

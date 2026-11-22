@@ -22,6 +22,8 @@ import { Money } from '@erp-platform/shared-kernel';
 import { calculateSalesInvoiceTotal } from '../../domain/sales-invoice.entity';
 import {
   calculateUnallocatedAmount,
+  cashPart,
+  settlementDiscountPercent,
   type PaymentReceived,
   type PaymentReceivedWithAllocations,
   type CreatePaymentReceivedInput,
@@ -32,6 +34,12 @@ import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
+import { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
+import { OVERRIDE_LIMITS_PERMISSION } from './sales-limits.service';
+import { assertMappingsConfigured } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
+
+type AllocationInput = { salesInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
 /**
  * Payments Received (master doc §10, step 4 — Sales, Stage 6, the last
@@ -91,6 +99,7 @@ export class PaymentsReceivedService {
     @Inject(SALES_INVOICE_LINE_REPOSITORY) private readonly salesInvoiceLines: SalesInvoiceLineRepository,
     private readonly numberingSequences: NumberingSequencesService,
     private readonly outboxWriter: OutboxWriterService,
+    private readonly appSettings: AppSettingsRepository,
   ) {}
 
   list(db: Kysely<TenantDatabase>): Promise<PaymentReceived[]> {
@@ -109,6 +118,47 @@ export class PaymentsReceivedService {
   }
 
   /**
+   * Settlement (early-payment) discounts (migration 0135): above 'sales.maxDiscountPercent' of the
+   * settled invoices' totals only a holder of 'sales.override_limits' may give one.
+   */
+  private async assertSettlementDiscountLimit(
+    db: Kysely<TenantDatabase>,
+    allocations: AllocationInput[],
+    invoiceTotals: ReadonlyMap<string, Money>,
+    permissions: readonly string[],
+  ): Promise<void> {
+    if (!allocations.some((a) => a.settlementDiscount && !a.settlementDiscount.isZero())) return;
+    // With Accounting on, the discount needs its account now — not as a failed posting later.
+    const accounting = await db
+      .selectFrom('tenant_feature_toggles')
+      .select('enabled')
+      .where('feature_key', '=', 'accounting')
+      .executeTakeFirst();
+    if (accounting?.enabled !== false) {
+      await assertMappingsConfigured(db, [{ column: 'sales_discount_account_id', label: 'خصم مسموح به' }]);
+    }
+    if (permissions.includes(OVERRIDE_LIMITS_PERMISSION)) return;
+    const limit = await this.appSettings.get(db, 'sales.maxDiscountPercent');
+    if (limit === null) return;
+    const discountByInvoice = new Map<string, bigint>();
+    for (const a of allocations) {
+      discountByInvoice.set(a.salesInvoiceId, (discountByInvoice.get(a.salesInvoiceId) ?? 0n) + (a.settlementDiscount?.toMinorUnits() ?? 0n));
+    }
+    const percent = settlementDiscountPercent(
+      [...discountByInvoice].map(([invoiceId, discountMinor]) => ({
+        discountMinor,
+        invoiceTotalMinor: invoiceTotals.get(invoiceId)?.toMinorUnits() ?? 0n,
+      })),
+    );
+    if (percent > limit + 0.005) {
+      throw new BusinessRuleError(`Settlement discount ${percent}% is above the limit of ${limit}%.`, {
+        code: 'SALES_LIMITS.DISCOUNT_ABOVE_LIMIT',
+        params: { discount: percent, limit },
+      });
+    }
+  }
+
+  /**
    * Validates every allocation against its invoice's outstanding
    * balance and currency, returning the resolved invoice map so
    * create()/post() don't refetch. Shared between create() (checked
@@ -120,9 +170,10 @@ export class PaymentsReceivedService {
     customerId: string,
     currency: string,
     ceiling: Money,
-    allocationInputs: { salesInvoiceId: string; allocatedAmount: Money }[],
-  ): Promise<void> {
-    if (allocationInputs.length === 0) return;
+    allocationInputs: AllocationInput[],
+  ): Promise<Map<string, Money>> {
+    const invoiceTotals = new Map<string, Money>();
+    if (allocationInputs.length === 0) return invoiceTotals;
 
     const invoiceIds = [...new Set(allocationInputs.map((a) => a.salesInvoiceId))];
     const alreadyAllocated = await this.allocations.sumAllocatedAmountBySalesInvoiceIds(db, invoiceIds);
@@ -148,7 +199,16 @@ export class PaymentsReceivedService {
           },
         );
       }
-      totalRequested = totalRequested.add(allocation.allocatedAmount);
+      const discount = allocation.settlementDiscount;
+      if (discount && !discount.isZero()) {
+        if (discount.currency !== currency || discount.isNegative() || discount.greaterThan(allocation.allocatedAmount)) {
+          throw new BusinessRuleError('A settlement discount must be between zero and the amount settled on its invoice.', {
+            code: 'PAYMENT.SETTLEMENT_DISCOUNT_INVALID',
+          });
+        }
+      }
+      // The ceiling is cash: a settlement discount settles the invoice without money.
+      totalRequested = totalRequested.add(cashPart(allocation));
     }
     if (totalRequested.greaterThan(ceiling)) {
       throw new BusinessRuleError(
@@ -181,6 +241,7 @@ export class PaymentsReceivedService {
 
       const lines = await this.salesInvoiceLines.listBySalesInvoiceId(db, invoiceId);
       const invoiceTotal = calculateSalesInvoiceTotal(lines);
+      invoiceTotals.set(invoiceId, invoiceTotal);
       const requested = requestedByInvoice.get(invoiceId)!;
       if (requested.currency !== invoiceTotal.currency) {
         throw new BusinessRuleError(
@@ -212,17 +273,25 @@ export class PaymentsReceivedService {
         );
       }
     }
+    return invoiceTotals;
   }
 
   async create(
     db: Kysely<TenantDatabase>,
     input: CreatePaymentReceivedInput,
+    /** Passed by the controller (a user creating it): checks the settlement-discount limit. */
+    permissions?: readonly string[],
   ): Promise<PaymentReceivedWithAllocations> {
     const customer = await this.customers.findById(db, input.customerId);
     if (!customer) throw entityNotFound('CUSTOMER', input.customerId);
 
     const allocationInputs = input.allocations ?? [];
-    await this.validateAllocations(db, input.customerId, input.amount.currency, input.amount, allocationInputs);
+    const invoiceTotals = await this.validateAllocations(db, input.customerId, input.amount.currency, input.amount, allocationInputs);
+    if (permissions) await this.assertSettlementDiscountLimit(db, allocationInputs, invoiceTotals, permissions);
+    const settlementDiscount = allocationInputs.reduce(
+      (sum, a) => (a.settlementDiscount ? sum.add(a.settlementDiscount) : sum),
+      Money.zero(input.amount.currency),
+    );
     const isCheque = input.paymentMethod === 'check';
     if (isCheque && !input.posSessionId && (!input.cheque?.number?.trim() || !input.cheque.dueDate)) {
       throw new BusinessRuleError('A cheque receipt needs the cheque number and due date.', { code: 'CHEQUE.DETAILS_REQUIRED' });
@@ -247,6 +316,7 @@ export class PaymentsReceivedService {
           paymentMethod: input.paymentMethod,
           referenceNumber: input.referenceNumber ?? null,
           amount: input.amount,
+          settlementDiscount,
           notes: input.notes ?? null,
           customFields: input.customFields ?? {},
           posSessionId: input.posSessionId ?? null,
@@ -260,6 +330,7 @@ export class PaymentsReceivedService {
             await this.allocations.create(trx, payment.id, {
               salesInvoiceId: allocation.salesInvoiceId,
               allocatedAmount: allocation.allocatedAmount,
+              settlementDiscount: allocation.settlementDiscount,
             }),
           );
         }
@@ -313,6 +384,7 @@ export class PaymentsReceivedService {
 
     return withTransaction(db, async (trx) => {
       const allocations = await this.allocations.listByPaymentReceivedId(trx, id);
+      await assertDocumentDate(trx, existing.paymentDate);
       // Under a lock on the invoices: another payment can't take the same outstanding balance meanwhile.
       await lockRowsForUpdate(trx, 'sales_invoices', allocations.map((a) => a.salesInvoiceId));
       await this.validateAllocations(
@@ -320,7 +392,7 @@ export class PaymentsReceivedService {
         existing.customerId,
         existing.amount.currency,
         existing.amount,
-        allocations.map((a) => ({ salesInvoiceId: a.salesInvoiceId, allocatedAmount: a.allocatedAmount })),
+        allocations.map((a) => ({ salesInvoiceId: a.salesInvoiceId, allocatedAmount: a.allocatedAmount, settlementDiscount: a.settlementDiscount })),
       );
       const updated = await this.payments.updateStatus(trx, id, 'posted', 'draft');
       if (!updated) throw statusChanged('PAYMENT', id);
@@ -345,6 +417,11 @@ export class PaymentsReceivedService {
           paymentMethod: updated.paymentMethod,
           treasuryId: updated.treasuryId,
           amount: { amountMinorUnits: updated.amount.toMinorUnits().toString(), currency: updated.amount.currency },
+          // Migration 0135: Dr discount allowed / Cr receivables, no cash.
+          settlementDiscount: {
+            amountMinorUnits: updated.settlementDiscount.toMinorUnits().toString(),
+            currency: updated.settlementDiscount.currency,
+          },
           allocations: allocations.map((a) => ({
             allocationId: a.id,
             salesInvoiceId: a.salesInvoiceId,
@@ -399,6 +476,9 @@ export class PaymentsReceivedService {
       const existingAllocations = await this.allocations.listByPaymentReceivedId(trx, id);
       const unallocated = calculateUnallocatedAmount(existing.amount, existingAllocations);
       await this.validateAllocations(trx, existing.customerId, existing.amount.currency, unallocated, newAllocations);
+      // A foreign-currency allocation books realized exchange differences dated on the payment date:
+      // that period must still be open (pre-go-live audit).
+      if (existing.amount.currency !== (await companyCurrencyOf(trx))) await assertDocumentDate(trx, existing.paymentDate);
 
       const createdAllocations = [];
       for (const allocation of newAllocations) {
@@ -465,4 +545,10 @@ export class PaymentsReceivedService {
     }
     await this.payments.delete(db, id);
   }
+}
+
+/** Company currency (tenant settings), read-only. */
+async function companyCurrencyOf(db: Kysely<TenantDatabase>): Promise<string> {
+  const row = await db.selectFrom('tenant_settings').select('currency_code').limit(1).executeTakeFirst();
+  return row?.currency_code ?? 'EGP';
 }

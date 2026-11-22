@@ -140,3 +140,20 @@ export function calculateSalesInvoiceTotals(lines: readonly Pick<SalesInvoiceLin
 export function calculateSalesInvoiceTotal(lines: readonly Pick<SalesInvoiceLine, 'netAmount' | 'taxes'>[]): Money {
   return calculateSalesInvoiceTotals(lines).totalAmount;
 }
+
+/**
+ * A line's amount before its line and document discounts (migration 0135 — discounts posted
+ * gross): the sales order line's list price × the quantity, never below the line's net (a price
+ * typed above the list price is not a negative discount). Prices including tax are left net:
+ * their list price carries tax the net doesn't.
+ */
+export function lineGrossAmount(
+  net: Money,
+  orderLine: { unitPrice: Money } | undefined,
+  quantity: number,
+  pricesIncludeTax: boolean,
+): Money {
+  if (!orderLine || pricesIncludeTax || orderLine.unitPrice.currency !== net.currency) return net;
+  const gross = orderLine.unitPrice.multiplyByQuantity(quantity);
+  return gross.greaterThan(net) ? gross : net;
+}

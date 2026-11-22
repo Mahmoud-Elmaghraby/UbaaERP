@@ -15,6 +15,7 @@ import { AccountingSettingsService } from '../../application/services/accounting
 import { BusinessRuleError } from '../../application/errors';
 import type { AccountingSettings } from '../../domain/accounting-settings.entity';
 import type { CreateJournalEntryLineInput } from '../../domain/journal-entry.entity';
+import { loadVariantAccounts, type VariantAccountResolver } from '../../application/services/posting-accounts';
 
 type SettingKey = keyof Pick<
   AccountingSettings,
@@ -96,10 +97,12 @@ export class AccountingInventoryPostingListener {
     const net = new Map<string, bigint>();
     const add = (accountId: string, amount: bigint) => net.set(accountId, (net.get(accountId) ?? 0n) + amount);
 
+    // Inventory / COGS of an entry naming a variant go to its category's account (migration 0135).
+    const variantAccounts = await loadVariantAccounts(db, metadata.entries.map((entry) => entry.productVariantId));
     for (const entry of metadata.entries) {
       const amount = BigInt(entry.amount.amountMinorUnits);
       if (amount === 0n) continue;
-      const { debit, credit } = this.accountsFor(settings, entry.kind, entry.counterAccountId);
+      const { debit, credit } = this.accountsFor(settings, entry.kind, entry.counterAccountId, variantAccounts, entry.productVariantId ?? null);
       add(debit, amount);
       add(credit, -amount);
     }
@@ -122,8 +125,19 @@ export class AccountingInventoryPostingListener {
     settings: AccountingSettings,
     kind: InventoryValuationKind,
     counterAccountId: string | null,
+    variantAccounts?: VariantAccountResolver,
+    productVariantId?: string | null,
   ): { debit: string; credit: string } {
-    const inventory = this.required(settings, 'inventoryAccountId');
+    const defaults = {
+      inventory: this.required(settings, 'inventoryAccountId'),
+      cogs: () => this.required(settings, 'cogsAccountId'),
+    };
+    const inventory = variantAccounts ? variantAccounts.accountFor(productVariantId, 'inventory', defaults.inventory) : defaults.inventory;
+    const cogs = (): string => {
+      const fallback = settings.cogsAccountId;
+      const own = variantAccounts && productVariantId ? variantAccounts.accountFor(productVariantId, 'cogs', fallback ?? '') : '';
+      return own || defaults.cogs();
+    };
     switch (kind) {
       case 'receipt':
         return { debit: inventory, credit: this.required(settings, 'grniAccountId') };
@@ -138,13 +152,13 @@ export class AccountingInventoryPostingListener {
       case 'landed_cost_inventory':
         return { debit: inventory, credit: this.landedCostClearing(settings) };
       case 'landed_cost_cogs':
-        return { debit: this.required(settings, 'cogsAccountId'), credit: this.landedCostClearing(settings) };
+        return { debit: cogs(), credit: this.landedCostClearing(settings) };
       case 'price_difference_inventory':
         return { debit: inventory, credit: this.required(settings, 'grniAccountId') };
       case 'price_difference_cogs':
-        return { debit: this.required(settings, 'cogsAccountId'), credit: this.required(settings, 'grniAccountId') };
+        return { debit: cogs(), credit: this.required(settings, 'grniAccountId') };
       case 'return_price_difference':
-        return { debit: this.required(settings, 'grniAccountId'), credit: this.required(settings, 'cogsAccountId') };
+        return { debit: this.required(settings, 'grniAccountId'), credit: cogs() };
       default: {
         const unknown: never = kind;
         throw new BusinessRuleError(`Unknown inventory valuation kind "${unknown as string}".`);

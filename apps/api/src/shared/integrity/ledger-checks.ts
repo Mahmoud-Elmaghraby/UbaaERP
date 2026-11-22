@@ -34,7 +34,11 @@ export type LedgerCheckSetting =
 
 export interface LedgerCheckRow {
   key: LedgerCheckKey;
-  /** The ledger account: an accounting-settings mapping, or a treasury's own account. */
+  /**
+   * The ledger account: an accounting-settings mapping, or a treasury's own account. For the
+   * inventory and receivables mappings Accounting also adds every product-category / customer-group
+   * account in use (migration 0135), so the sub-ledger is compared with all of them together.
+   */
   account: { setting: LedgerCheckSetting } | { treasuryId: string };
   /** Shown instead of the key's label (a treasury's name). */
   label?: string | null;

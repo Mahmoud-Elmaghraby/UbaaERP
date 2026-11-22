@@ -5,17 +5,29 @@ import {
   createJournalEntrySchema,
   updateJournalEntrySchema,
   reverseJournalEntrySchema,
+  listJournalEntriesQuerySchema,
+  journalEntryListItemSchema,
+  bulkPostJournalEntriesSchema,
+  JOURNAL_ENTRIES_DEFAULT_PAGE_SIZE,
+  type ListJournalEntriesQueryDto,
+  type JournalEntryPageDto,
+  type BulkPostJournalEntriesDto,
+  type BulkPostJournalEntriesResultDto,
   type JournalEntryDto,
   type JournalEntryWithLinesDto,
   type CreateJournalEntryDto,
   type UpdateJournalEntryDto,
   type ReverseJournalEntryDto,
-  type JournalEntryStatus,
   type JournalLinePartyDto,
   type JournalLineRulesDto,
 } from '@erp-platform/contracts';
 import { rulesToDto } from '../application/services/journal-line-rules';
-import type { JournalEntry, JournalEntryWithLines } from '../domain/journal-entry.entity';
+import type {
+  JournalEntry,
+  JournalEntryFilters,
+  JournalEntryListItem,
+  JournalEntryWithLines,
+} from '../domain/journal-entry.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -31,9 +43,31 @@ import { JournalEntriesService } from '../application/services/journal-entries.s
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
 import { moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { allowedBranchIds } from '../../../shared/branches/branch-access.interceptor';
+import { formatArMessage } from '../../../shared/errors/error-messages.ar';
 
 function entryToDto(entry: JournalEntry): JournalEntryDto {
   return journalEntrySchema.parse(entry);
+}
+
+function listItemToDto(entry: JournalEntryListItem) {
+  return journalEntryListItemSchema.parse({ ...entry, totalAmount: moneyToDto(entry.totalAmount) });
+}
+
+function toFilters(query: ListJournalEntriesQueryDto): JournalEntryFilters {
+  return {
+    status: query.status,
+    source: query.source,
+    sourceType: query.sourceType,
+    fromDate: query.fromDate,
+    toDate: query.toDate,
+    entryNumber: query.entryNumber,
+    search: query.search,
+    accountId: query.accountId,
+    minAmountMinorUnits: query.minAmountMinorUnits !== undefined ? BigInt(query.minAmountMinorUnits) : undefined,
+    maxAmountMinorUnits: query.maxAmountMinorUnits !== undefined ? BigInt(query.maxAmountMinorUnits) : undefined,
+    branchId: query.branchId,
+  };
 }
 
 function entryWithLinesToDto(entry: JournalEntryWithLines): JournalEntryWithLinesDto {
@@ -70,16 +104,64 @@ export class JournalEntriesController {
     private readonly events: AccountingEventPublisher,
   ) {}
 
+  /**
+   * With `limit` (and optional `offset`): one page, newest first, with the total count — what the
+   * journal list uses. Without it: the whole filtered list as a plain array, the original shape
+   * (the home / overview draft counters still call it that way).
+   */
   @Get()
   async list(
     @CurrentTenantSchema() schema: string,
-    @Query('status') status?: JournalEntryStatus,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-  ): Promise<JournalEntryDto[]> {
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(listJournalEntriesQuerySchema)) query: ListJournalEntriesQueryDto,
+  ): Promise<JournalEntryDto[] | JournalEntryPageDto> {
     const db = this.connections.getClient(schema);
-    const entries = await this.service.list(db, { status, fromDate, toDate });
-    return entries.map(entryToDto);
+    // A paged answer isn't an array, so BranchAccessInterceptor can't trim it afterwards — filter here.
+    const filters: JournalEntryFilters = { ...toFilters(query), allowedBranchIds: allowedBranchIds(user) };
+    if (query.limit === undefined && query.offset === undefined) {
+      const entries = await this.service.list(db, filters);
+      return entries.map(entryToDto);
+    }
+    const page = await this.service.listPage(db, filters, {
+      limit: query.limit ?? JOURNAL_ENTRIES_DEFAULT_PAGE_SIZE,
+      offset: query.offset ?? 0,
+    });
+    return { items: page.items.map(listItemToDto), total: page.total, limit: page.limit, offset: page.offset };
+  }
+
+  /**
+   * ترحيل المحدد — posts each draft with the single post's checks ('accounting.approve' when
+   * approval applies, open period, balance). One failing doesn't stop the rest; every id gets
+   * its own result.
+   */
+  @Post('bulk-post')
+  @HttpCode(HttpStatus.OK)
+  async bulkPost(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Body(new ZodValidationPipe(bulkPostJournalEntriesSchema)) body: BulkPostJournalEntriesDto,
+  ): Promise<BulkPostJournalEntriesResultDto> {
+    const db = this.connections.getClient(schema);
+    const outcomes = await this.service.bulkPost(db, body.ids, {
+      canApprove: user.permissions.includes('accounting.approve'),
+      allowedBranchIds: allowedBranchIds(user),
+    });
+    const results = outcomes.map((outcome) => {
+      if (outcome.ok) {
+        this.events.publish('journal_entry', 'posted', { schema, entityId: outcome.id, actorUserId: user.sub });
+        return { id: outcome.id, ok: true, entryNumber: outcome.entry.entryNumber, code: null, message: null };
+      }
+      const code = outcome.error?.code ?? 'JOURNAL_ENTRY.BULK_POST_FAILED';
+      return {
+        id: outcome.id,
+        ok: false,
+        entryNumber: outcome.entryNumber,
+        code,
+        message: formatArMessage(code, outcome.error?.params ?? { entryNumber: outcome.entryNumber ?? '' }),
+      };
+    });
+    const posted = results.filter((result) => result.ok).length;
+    return { posted, failed: results.length - posted, results };
   }
 
   /** What a manual line on each special account must carry (migration 0132) — the editor's guide. */

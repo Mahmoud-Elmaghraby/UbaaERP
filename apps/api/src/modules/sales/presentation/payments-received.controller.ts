@@ -29,7 +29,11 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 
 function paymentToDto(payment: PaymentReceived): PaymentReceivedDto {
-  return paymentReceivedSchema.parse({ ...payment, amount: moneyToDto(payment.amount) });
+  return paymentReceivedSchema.parse({
+    ...payment,
+    amount: moneyToDto(payment.amount),
+    settlementDiscount: moneyToDto(payment.settlementDiscount),
+  });
 }
 
 export function paymentWithAllocationsToDto(
@@ -38,9 +42,11 @@ export function paymentWithAllocationsToDto(
   return paymentReceivedWithAllocationsSchema.parse({
     ...payment,
     amount: moneyToDto(payment.amount),
+    settlementDiscount: moneyToDto(payment.settlementDiscount),
     allocations: payment.allocations.map((allocation) => ({
       ...allocation,
       allocatedAmount: moneyToDto(allocation.allocatedAmount),
+      settlementDiscount: moneyToDto(allocation.settlementDiscount),
     })),
     unallocatedAmount: moneyToDto(payment.unallocatedAmount),
   });
@@ -111,14 +117,19 @@ export class PaymentsReceivedController {
   ): Promise<PaymentReceivedWithAllocationsDto> {
     if (body.paymentMethod === 'check') assertFeatureOn(user, FEATURE_KEYS.CHEQUES);
     const db = this.connections.getClient(schema);
-    const payment = await this.service.create(db, {
-      ...body,
-      amount: moneyFromDto(body.amount),
-      allocations: body.allocations?.map((allocation) => ({
-        ...allocation,
-        allocatedAmount: moneyFromDto(allocation.allocatedAmount),
-      })),
-    });
+    const payment = await this.service.create(
+      db,
+      {
+        ...body,
+        amount: moneyFromDto(body.amount),
+        allocations: body.allocations?.map((allocation) => ({
+          salesInvoiceId: allocation.salesInvoiceId,
+          allocatedAmount: moneyFromDto(allocation.allocatedAmount),
+          settlementDiscount: allocation.settlementDiscount ? moneyFromDto(allocation.settlementDiscount) : undefined,
+        })),
+      },
+      user.permissions,
+    );
     this.events.publish('payment_received', 'created', { schema, entityId: payment.id, actorUserId: user.sub });
     return paymentWithAllocationsToDto(payment);
   }

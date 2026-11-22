@@ -34,6 +34,7 @@ import {
   type SalesCreditNoteWithLines,
 } from '../../domain/sales-credit-note.entity';
 import { BusinessRuleError } from '../errors';
+import { lineGrossAmount } from '../../domain/sales-invoice.entity';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 
@@ -48,6 +49,13 @@ import { NumberingSequencesService } from '../../../settings/application/service
  * credit note and the return's own status flip either both commit or
  * neither does.
  */
+/** A credit note line as Accounting needs it (migration 0135): net and before discounts. */
+export interface CreditNotePostingLine {
+  productVariantId: string;
+  netAmount: Money;
+  grossAmount: Money;
+}
+
 @Injectable()
 export class SalesCreditNotesService {
   constructor(
@@ -90,7 +98,7 @@ export class SalesCreditNotesService {
   async createFromSalesReturn(
     trx: Kysely<TenantDatabase>,
     salesReturn: SalesReturnWithLines,
-  ): Promise<SalesCreditNoteWithLines> {
+  ): Promise<SalesCreditNoteWithLines & { postingLines: CreditNotePostingLine[] }> {
     const delivery = await this.deliveries.findById(trx, salesReturn.deliveryId);
     if (!delivery) throw entityNotFound('DELIVERY', salesReturn.deliveryId);
 
@@ -184,7 +192,18 @@ export class SalesCreditNotesService {
       createdLines.push(await this.lines.create(trx, creditNote.id, lineInput));
     }
 
-    return { ...creditNote, lines: createdLines, ...calculateSalesCreditNoteTotals(createdLines) };
+    // Each line before discounts (migration 0135 — Accounting reverses gross revenue when the tenant posts it gross).
+    const postingLines = lineInputs.map(({ returnLine, orderLine }, index) => {
+      const { net, taxes } = priced[index]!;
+      const quantityInOrderUnit = (returnLine.quantityReturned * returnLine.unitFactor) / (orderLine.unitFactor || 1);
+      return {
+        productVariantId: returnLine.productVariantId,
+        netAmount: net,
+        grossAmount: lineGrossAmount(net, orderLine, quantityInOrderUnit, taxes.length > 0),
+      };
+    });
+
+    return { ...creditNote, lines: createdLines, ...calculateSalesCreditNoteTotals(createdLines), postingLines };
   }
 
   /**

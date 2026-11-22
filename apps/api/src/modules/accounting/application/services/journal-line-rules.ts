@@ -5,6 +5,7 @@ import type { AccountingSettings } from '../../domain/accounting-settings.entity
 import type { CreateJournalEntryLineInput, JournalLineParties } from '../../domain/journal-entry.entity';
 import { BusinessRuleError } from '../errors';
 import { resolveTreasuryAccount } from './treasury-account-resolver';
+import { inventoryAccountsInUse, receivableAccountsInUse } from './posting-accounts';
 
 /**
  * What a MANUAL journal line on a given account must carry (migration 0132), so hand-made entries
@@ -38,9 +39,11 @@ export async function loadLineRules(
   // Order matters: an account mapped twice takes the first (strictest) rule.
   put(settings.notesReceivableAccountId, 'locked');
   put(settings.notesPayableAccountId, 'locked');
-  put(settings.inventoryAccountId, 'locked');
+  // Every inventory account in use (the default and the product categories' own, migration 0135).
+  for (const accountId of await inventoryAccountsInUse(db, settings)) put(accountId, 'locked');
   put(settings.grniAccountId, 'locked');
-  put(settings.accountsReceivableAccountId, 'customer');
+  // Every receivable account in use (the default and the customer groups' own).
+  for (const accountId of await receivableAccountsInUse(db, settings)) put(accountId, 'customer');
   put(settings.accountsPayableAccountId, 'supplier');
   put(settings.employeeAdvancesAccountId, 'employee');
   put(settings.salariesPayableAccountId, 'employee');

@@ -57,15 +57,34 @@ export class AccountingSchedulerService implements OnModuleInit, OnModuleDestroy
       for (const { schemaName } of tenants) {
         try {
           if (!(await isOutboxFeatureEnabled(schemaName, FEATURE_KEYS.ACCOUNTING))) continue;
-          const db = this.connections.getClient(schemaName);
-          await this.recurring.generateDue(db);
-          await this.fixedAssets.runDepreciation(db);
         } catch (err) {
-          this.logger.warn(`Accounting jobs failed for "${schemaName}": ${err instanceof Error ? err.message : String(err)}`);
+          this.logger.warn(`Accounting jobs skipped for "${schemaName}": ${describe(err)}`);
+          continue;
+        }
+        const db = this.connections.getClient(schemaName);
+        // Each job on its own: a failing recurring entry must not hold back the depreciation run
+        // (it used to — both shared one try). Depreciation itself isolates failures per asset and
+        // month and records them on the asset (FixedAssetsService.runDepreciation).
+        try {
+          await this.recurring.generateDue(db);
+        } catch (err) {
+          this.logger.warn(`Recurring entries failed for "${schemaName}": ${describe(err)}`);
+        }
+        try {
+          const result = await this.fixedAssets.runDepreciation(db);
+          if (result.failed > 0) {
+            this.logger.warn(`Depreciation for "${schemaName}": ${result.failed} asset(s) failed — see the fixed assets page.`);
+          }
+        } catch (err) {
+          this.logger.warn(`Depreciation failed for "${schemaName}": ${describe(err)}`);
         }
       }
     } catch (err) {
       this.logger.error(`Could not list tenants for accounting jobs: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

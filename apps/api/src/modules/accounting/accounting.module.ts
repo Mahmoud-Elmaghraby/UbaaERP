@@ -16,6 +16,8 @@ import { KyselyChartOfAccountRepository } from './infrastructure/persistence/kys
 import { KyselyFiscalYearRepository } from './infrastructure/persistence/kysely-fiscal-year.repository';
 import { KyselyAccountingPeriodRepository } from './infrastructure/persistence/kysely-accounting-period.repository';
 import { KyselyJournalEntryRepository } from './infrastructure/persistence/kysely-journal-entry.repository';
+import { JournalEntryPrintProvider } from './infrastructure/printing/journal-entry.print-provider';
+import { AccountingPrintRegistration } from './infrastructure/printing/accounting-print.registration';
 import { KyselyJournalEntryLineRepository } from './infrastructure/persistence/kysely-journal-entry-line.repository';
 import { KyselyAccountingSettingsRepository } from './infrastructure/persistence/kysely-accounting-settings.repository';
 import { KyselyCostCenterRepository } from './infrastructure/persistence/kysely-cost-center.repository';
@@ -58,6 +60,9 @@ import { FixedAssetsService } from './application/services/fixed-assets.service'
 import { BudgetsService } from './application/services/budgets.service';
 import { BankStatementsService } from './application/services/bank-statements.service';
 import { AccountingSchedulerService } from './infrastructure/scheduling/accounting-scheduler.service';
+import { AmortisationSchedulerService } from './infrastructure/scheduling/amortisation-scheduler.service';
+import { AmortisationSchedulesService } from './application/services/amortisation-schedules.service';
+import { AmortisationSchedulesController } from './presentation/amortisation-schedules.controller';
 
 import { AccountingEventPublisher } from './infrastructure/events/accounting-event-publisher';
 import { AccountingInventoryPostingListener } from './infrastructure/events/accounting-inventory-posting.listener';
@@ -215,6 +220,7 @@ import { LedgerIntegrityController } from './presentation/ledger-integrity.contr
     ExchangeRatesController,
     RecurringEntriesController,
     FixedAssetsController,
+    AmortisationSchedulesController,
     BudgetsController,
     BankStatementsController,
   ],
@@ -253,9 +259,13 @@ import { LedgerIntegrityController } from './presentation/ledger-integrity.contr
     AccountingInventoryPostingListener,
     RecurringEntriesService,
     FixedAssetsService,
+    AmortisationSchedulesService,
     BudgetsService,
     BankStatementsService,
     AccountingSchedulerService,
+    AmortisationSchedulerService,
+    JournalEntryPrintProvider,
+    AccountingPrintRegistration,
   ],
   exports: [
     ChartOfAccountsService,

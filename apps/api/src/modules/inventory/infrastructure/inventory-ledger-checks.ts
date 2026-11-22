@@ -3,7 +3,10 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { companyCurrency, LedgerCheckRegistry, type LedgerCheckRow, type LedgerCheckSource } from '../../../shared/integrity/ledger-checks';
 
-/** The value of the stock on hand (every warehouse, in transit included) against the inventory account. */
+/**
+ * The value of the stock on hand (every warehouse, in transit included) against the inventory
+ * accounts — the default mapping plus every product category's own (Accounting sums them).
+ */
 @Injectable()
 export class InventoryLedgerChecks implements LedgerCheckSource, OnModuleInit {
   constructor(private readonly registry: LedgerCheckRegistry) {}

@@ -8,3 +8,4 @@ export * from './cost-center.contract';
 export * from './bank-account.contract';
 export * from './exchange-rate.contract';
 export * from './accounting-completion.contract';
+export * from './amortisation-schedule.contract';

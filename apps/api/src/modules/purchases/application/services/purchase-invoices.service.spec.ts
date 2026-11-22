@@ -5,6 +5,8 @@ import { PurchaseInvoicesService } from './purchase-invoices.service';
 import type { PurchaseInvoice, PurchaseInvoiceLine } from '../../domain/purchase-invoice.entity';
 
 jest.mock('../../../../shared/persistence/row-locks', () => ({ lockRowsForUpdate: jest.fn() }));
+// The closed-period check has its own spec (shared/time/document-date-guard.spec.ts).
+jest.mock('../../../../shared/time/document-date-guard', () => ({ assertDocumentDate: jest.fn() }));
 // Pulls in Prisma (not generated in unit runs); post() never uses it.
 jest.mock('../../../../shared/plans/feature-availability.service', () => ({ FeatureAvailabilityService: class {} }));
 

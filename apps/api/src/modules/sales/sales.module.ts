@@ -1,6 +1,8 @@
 import { PriceListsController, PurchasePriceListsController } from './presentation/price-lists.controller';
 import { PriceListsService } from './application/services/price-lists.service';
 import { SalesChannelsController } from './presentation/sales-channels.controller';
+import { CustomerGroupsController } from './presentation/customer-groups.controller';
+import { CustomerGroupsService } from './application/services/customer-groups.service';
 import { SalesChannelsService } from './application/services/sales-channels.service';
 import { SalesRepsController } from './presentation/sales-reps.controller';
 import { SalesRepsService } from './application/services/sales-reps.service';
@@ -224,6 +226,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     PosOperationsController,
     CustomersController,
     SalesChannelsController,
+    CustomerGroupsController,
     SalesRepsController,
     PriceListsController,
     PurchasePriceListsController,
@@ -243,6 +246,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesLedgerChecks,
     SalesTreasuryMovements,
     SalesChannelsService,
+    CustomerGroupsService,
     SalesRepsService,
     SalesAnalysisService,
     PriceListsService,

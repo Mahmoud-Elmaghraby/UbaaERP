@@ -10,7 +10,10 @@ import {
 import { DEFAULT_LOCATION_CODE } from '../../domain/warehouse-location.entity';
 import type { DomainEventPayload } from '../../../../shared/events/domain-event';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
-import { InventoryValuationEventsService } from '../../application/services/inventory-valuation-events.service';
+import {
+  InventoryValuationEventsService,
+  type ValuationEntryInput,
+} from '../../application/services/inventory-valuation-events.service';
 import { PurchaseCostCorrectionsService } from '../../application/services/purchase-cost-corrections.service';
 import type { PurchasePriceDifference } from '../../../../shared/events/purchase-price-difference';
 
@@ -108,6 +111,8 @@ export class GoodsReceiptStockListener {
         );
         const stockLines = metadata.lines.filter((line) => stockItems.has(line.productVariantId));
         let receivedValue: Money | null = null;
+        // Per variant (migration 0135: its category's inventory account).
+        const receiptEntries: ValuationEntryInput[] = [];
 
         for (const line of stockLines) {
           const unitCost = Money.fromMinorUnits(BigInt(line.unitCost.amountMinorUnits), line.unitCost.currency);
@@ -145,6 +150,7 @@ export class GoodsReceiptStockListener {
             });
             if (movement.totalCost) {
               receivedValue = receivedValue ? receivedValue.add(movement.totalCost) : movement.totalCost;
+              receiptEntries.push({ kind: 'receipt', amount: movement.totalCost, productVariantId: line.productVariantId });
             }
           }
         }
@@ -165,15 +171,7 @@ export class GoodsReceiptStockListener {
             documentNumber: metadata.receiptNumber ?? null,
             entryDate: metadata.receivedDate ?? null,
             description: `استلام بضاعة ${metadata.receiptNumber ?? ''}`.trim(),
-            entries: [
-              { kind: 'receipt', amount: receivedValue },
-              ...(corrected
-                ? [
-                    { kind: 'price_difference_inventory' as const, amount: corrected.toInventory },
-                    { kind: 'price_difference_cogs' as const, amount: corrected.toCogs },
-                  ]
-                : []),
-            ],
+            entries: [...receiptEntries, ...(corrected?.entries ?? [])],
           });
         }
       });

@@ -14,6 +14,7 @@ import { AttendanceService } from '../../src/modules/hr/application/attendance.s
 import { LeavesService } from '../../src/modules/hr/application/leaves.service';
 import { LoansService } from '../../src/modules/hr/application/loans.service';
 import { PayrollService } from '../../src/modules/hr/application/payroll.service';
+import type { FeatureAvailabilityService } from '../../src/shared/plans/feature-availability.service';
 import { HrPayrollMovements } from '../../src/modules/hr/infrastructure/hr-payroll-movements';
 import { payslipLines } from '../../src/modules/hr/infrastructure/hr-print.registration';
 import { HrReportsService } from '../../src/modules/hr/application/hr-reports.service';
@@ -44,7 +45,9 @@ describe('HR payroll (integration, real Postgres)', () => {
     employees = new EmployeesService(numbering);
     loans = new LoansService(numbering, outbox, registry);
     leaves = new LeavesService(numbering, attendance);
-    payroll = new PayrollService(numbering, settings, outbox, registry);
+    // Accounting treated as off: the payroll mapping pre-check (salaries accounts) is not under test here.
+    const features = { isEnabled: async () => false } as unknown as FeatureAvailabilityService;
+    payroll = new PayrollService(numbering, settings, outbox, registry, features);
     new HrPayrollMovements(registry).onModuleInit();
     const role = await db.selectFrom('roles').select('id').executeTakeFirstOrThrow();
     await db

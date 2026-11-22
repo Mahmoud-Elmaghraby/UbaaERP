@@ -304,6 +304,12 @@ export class SalesReturnsService {
           currency: creditNote.currency,
           // net / taxes / total — Accounting reverses revenue and the taxes with them.
           ...totalsToDto(creditNote),
+          // Per line net and gross (migration 0135: gross discounts).
+          lines: creditNote.postingLines.map((line) => ({
+            productVariantId: line.productVariantId,
+            netAmount: { amountMinorUnits: line.netAmount.toMinorUnits().toString(), currency: line.netAmount.currency },
+            grossAmount: { amountMinorUnits: line.grossAmount.toMinorUnits().toString(), currency: line.grossAmount.currency },
+          })),
         },
         occurredAt: new Date(),
       });

@@ -39,6 +39,8 @@ export interface Customer {
   priceListId: string | null;
   /** Migration 0110 — default sales rep. */
   salesRepId: string | null;
+  /** Migration 0135 — customer group (its receivable account, if it has one). */
+  customerGroupId: string | null;
   /** Migration 0109 — credit limit in minor units of defaultCurrency; null = unlimited. */
   creditLimitMinor: bigint | null;
   customFields: Record<string, unknown>;
@@ -63,6 +65,7 @@ export interface CreateCustomerInput {
   isActive?: boolean;
   priceListId?: string | null;
   salesRepId?: string | null;
+  customerGroupId?: string | null;
   creditLimitMinor?: bigint | null;
   customFields?: Record<string, unknown>;
 }
@@ -83,6 +86,7 @@ export interface UpdateCustomerInput {
   isActive?: boolean;
   priceListId?: string | null;
   salesRepId?: string | null;
+  customerGroupId?: string | null;
   creditLimitMinor?: bigint | null;
   customFields?: Record<string, unknown>;
 }

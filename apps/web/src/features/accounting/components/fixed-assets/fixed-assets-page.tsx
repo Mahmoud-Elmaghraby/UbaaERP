@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { FixedAssetDto } from '@erp-platform/contracts';
 import { Badge, Button, Can, DataTable, EmptyState, PageHeader, toast } from '@erp-platform/ui';
-import { Building2, Calculator, Plus } from 'lucide-react';
+import { AlertTriangle, Building2, Calculator, Plus } from 'lucide-react';
 
 import { useFixedAssets, useRunDepreciation } from '../../api/accounting-completion/queries';
 import { ApiError } from '../../../../lib/api-client';
@@ -27,6 +27,8 @@ export function FixedAssetsPage() {
   const run = useRunDepreciation();
   const assets = data ?? [];
   const inUse = assets.filter((a) => a.status !== 'disposed');
+  // Depreciation runs per asset: one stuck asset no longer blocks the rest, so name each one here.
+  const stuck = assets.filter((a) => a.status === 'active' && a.lastDepreciationError);
 
   const columns = useMemo<ColumnDef<FixedAssetDto>[]>(
     () => [
@@ -61,9 +63,16 @@ export function FixedAssetsPage() {
         accessorKey: 'status',
         header: t('common.status'),
         cell: ({ row }) => (
-          <Badge variant={FIXED_ASSET_STATUS_VARIANT[row.original.status]} dot>
-            {t(`accounting.fixedAssets.statuses.${row.original.status}`)}
-          </Badge>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={FIXED_ASSET_STATUS_VARIANT[row.original.status]} dot>
+              {t(`accounting.fixedAssets.statuses.${row.original.status}`)}
+            </Badge>
+            {row.original.lastDepreciationError ? (
+              <Badge variant="danger" title={row.original.lastDepreciationError}>
+                {t('accounting.fixedAssets.depreciationFailedBadge')}
+              </Badge>
+            ) : null}
+          </span>
         ),
       },
     ],
@@ -73,6 +82,10 @@ export function FixedAssetsPage() {
   async function runDepreciation() {
     try {
       const result = await run.mutateAsync(undefined);
+      if (result.failed > 0) {
+        toast.warning(t('accounting.fixedAssets.depreciationPartial', { failed: result.failed, entries: result.entries }));
+        return;
+      }
       toast.success(
         result.entries > 0
           ? t('accounting.fixedAssets.depreciationDone', { entries: result.entries, amount: formatAmount(result.totalMinorUnits), currency })
@@ -118,6 +131,26 @@ export function FixedAssetsPage() {
               </p>
             </div>
           ))}
+        </div>
+      ) : null}
+
+      {stuck.length > 0 ? (
+        <div role="alert" className="grid gap-2 rounded-xl border border-danger/40 bg-danger-soft px-5 py-4 text-sm">
+          <p className="flex items-center gap-2 font-medium text-danger">
+            <AlertTriangle className="h-4 w-4" />
+            {t('accounting.fixedAssets.depreciationErrorsTitle', { count: stuck.length })}
+          </p>
+          <ul className="grid gap-1">
+            {stuck.map((asset) => (
+              <li key={asset.id}>
+                <Link to={`/accounting/fixed-assets/${asset.id}`} className="font-medium underline-offset-2 hover:underline">
+                  {asset.code} — {asset.name}
+                </Link>
+                {': '}
+                <span className="text-muted-foreground">{asset.lastDepreciationError}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 

@@ -53,9 +53,11 @@ export class AccountingPeriodsController {
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Param('id') id: string,
+    /** `?force=true` closes despite draft entries / pending or failed accounting events (ACCOUNTING_PERIOD.HAS_PENDING). */
+    @Query('force') force?: string,
   ): Promise<AccountingPeriodDto> {
     const db = this.connections.getClient(schema);
-    const period = await this.service.close(db, id);
+    const period = await this.service.close(db, id, { force: force === 'true' });
     this.events.publish('accounting_period', 'closed', { schema, entityId: period.id, actorUserId: user.sub });
     return accountingPeriodSchema.parse(period);
   }

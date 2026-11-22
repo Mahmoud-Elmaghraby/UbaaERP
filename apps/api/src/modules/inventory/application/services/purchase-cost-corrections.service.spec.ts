@@ -120,7 +120,7 @@ describe('PurchaseCostCorrectionsService.applyReturnDifference', () => {
     const { service, movements, written } = setup(5, 50_000);
     (movements.sumForReference as jest.Mock).mockResolvedValue({ quantity: 2, totalCostMinorUnits: 20_000n, currency: 'EGP' });
     await service.applyReturnDifference(trx, input);
-    expect(written[0].entries).toEqual([{ kind: 'return_price_difference', amount: egp(2_000) }]);
+    expect(written[0].entries).toEqual([{ kind: 'return_price_difference', amount: egp(2_000), productVariantId: 'v1' }]);
   });
 
   it('waits (throws) until the return is in stock movements', async () => {

@@ -22,6 +22,7 @@ import { calculateSalesInvoiceTotal } from '../../domain/sales-invoice.entity';
 import { PaymentsReceivedService } from './payments-received.service';
 import { SalesReturnsService } from './sales-returns.service';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 
 export const CHANNEL_SETTLEMENT_POSTED = 'sales.channel_settlement.posted';
 
@@ -333,6 +334,7 @@ export class ChannelSettlementsService {
       if (locked.status !== 'draft') {
         throw new BusinessRuleError('This settlement is already posted.', { code: 'CHANNEL_SETTLEMENT.NOT_DRAFT' });
       }
+      await assertDocumentDate(trx, settlement.statementDate);
       let paymentId: string | null = null;
       if (received > 0n) {
         const payment = await this.payments.create(trx, {

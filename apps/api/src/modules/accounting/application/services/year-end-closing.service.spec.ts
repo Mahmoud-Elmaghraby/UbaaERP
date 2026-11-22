@@ -12,7 +12,10 @@ const db = { isTransaction: true } as unknown as Kysely<TenantDatabase>;
 const fy = { id: 'fy1', name: 'السنة المالية 2026', startDate: '2026-01-01', endDate: '2026-12-31', status: 'open' };
 const account = (id: string, accountType: string) => ({ id, accountType, isGroup: false });
 
-function setup(sums: Record<string, { totalDebitMinorUnits: string; totalCreditMinorUnits: string }>) {
+function setup(
+  sums: Record<string, { totalDebitMinorUnits: string; totalCreditMinorUnits: string }>,
+  pendingWork = { drafts: 0, pending: 0, failed: 0 },
+) {
   const created: Array<{ lines: Array<{ accountId: string; debitAmountMinorUnits: string; creditAmountMinorUnits: string }> }> = [];
   const journalEntries = {
     createAuto: jest.fn(async (_db: unknown, input: (typeof created)[number]) => {
@@ -28,6 +31,7 @@ function setup(sums: Record<string, { totalDebitMinorUnits: string; totalCreditM
     { list: jest.fn().mockResolvedValue([account('sales', 'revenue'), account('rent', 'expense'), account('cash', 'asset')]) } as unknown as ChartOfAccountRepository,
     { sumPostedByAccounts: jest.fn().mockResolvedValue(sums) } as unknown as JournalEntryLineRepository,
   );
+  jest.spyOn(service as unknown as { pendingWork: () => Promise<unknown> }, 'pendingWork').mockResolvedValue(pendingWork);
   return { service, created, journalEntries };
 }
 
@@ -69,5 +73,24 @@ describe('YearEndClosingService', () => {
     const { service, journalEntries } = setup({});
     await service.reopen(db, 'fy1');
     expect(journalEntries.removeAutoEntry).toHaveBeenCalledWith(db, YEAR_END_CLOSING_SOURCE, 'fy1');
+  });
+
+  it('refuses while a draft entry is dated inside the year', async () => {
+    const { service, created } = setup({}, { drafts: 2, pending: 0, failed: 0 });
+    await expect(service.close(db, 'fy1')).rejects.toMatchObject({
+      code: 'FISCAL_YEAR.HAS_PENDING',
+      params: { name: fy.name, drafts: 2, failed: 0 },
+    });
+    expect(created).toEqual([]);
+  });
+
+  it('refuses while an accounting event dated inside the year has failed', async () => {
+    const { service } = setup({}, { drafts: 0, pending: 0, failed: 1 });
+    await expect(service.close(db, 'fy1')).rejects.toMatchObject({ code: 'FISCAL_YEAR.HAS_PENDING', data: { failed: 1 } });
+  });
+
+  it('only drafts and failed events block the year (pending ones were confirmed when closing its periods)', async () => {
+    const { service } = setup({}, { drafts: 0, pending: 3, failed: 0 });
+    await expect(service.close(db, 'fy1')).resolves.toMatchObject({ status: 'closed' });
   });
 });

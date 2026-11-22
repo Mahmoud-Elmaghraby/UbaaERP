@@ -20,6 +20,7 @@ import { lockRowsForUpdate } from '../../../shared/persistence/row-locks';
 import { localIsoDate } from '../../../shared/time/local-date';
 import type { PosCashMovementDto, PosCashMovementRowDto } from '@erp-platform/contracts';
 import { resolveBranchId } from '../../../shared/branches/branch-resolver';
+import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
 
 export const TREASURY_VOUCHER_POSTED = 'treasury.voucher.posted';
 export const TREASURY_VOUCHER_CANCELLED = 'treasury.voucher.cancelled';
@@ -121,6 +122,9 @@ export class TreasuryVouchersService {
 
     const id = randomUUID();
     await withTransaction(db, async (trx) => {
+      // A voucher posts the moment it is saved: no future date (unless the settings allow it) and
+      // never inside a closed accounting period.
+      await assertDocumentDate(trx, input.voucherDate, { future: true });
       if (input.kind !== 'income') await this.movements.assertCanWithdraw(trx, treasury.id, BigInt(input.amountMinorUnits));
       const number = await this.numbering.allocateNext(trx, NUMBERING[input.kind], null);
       await trx
@@ -182,6 +186,10 @@ export class TreasuryVouchersService {
           throw new BusinessRuleError('This movement belongs to a closed POS shift.', { code: 'TREASURY_VOUCHER.POS_SESSION_CLOSED' });
         }
       }
+      // The reversal is dated the day of cancelling, or the voucher's own date if that is later.
+      const today = localIsoDate();
+      const voucherDate = toIsoDay(row.voucher_date);
+      await assertDocumentDate(trx, voucherDate > today ? voucherDate : today);
       // Undoing money that came in takes it back out of the treasury that received it.
       const receiver = row.kind === 'income' ? row.treasury_id : row.kind === 'transfer' ? row.to_treasury_id : null;
       await this.movements.assertCanWithdraw(trx, receiver, BigInt(row.amount));

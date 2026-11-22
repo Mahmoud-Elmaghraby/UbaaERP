@@ -16,6 +16,8 @@ export type PartyLedgerKind =
   | 'sales_credit_note'
   | 'payment_received'
   | 'cheque_bounced'
+  /** Migration 0135: the settlement (early-payment) discount given with a receipt. */
+  | 'settlement_discount'
   | 'customer_refund'
   | 'purchase_invoice'
   | 'supplier_payment'

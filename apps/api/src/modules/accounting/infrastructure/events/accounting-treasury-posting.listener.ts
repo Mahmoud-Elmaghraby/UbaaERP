@@ -139,15 +139,24 @@ export class AccountingTreasuryPostingListener {
 
     let debitAccount: string;
     let creditAccount: string;
+    // Line branches: only a transfer between two branches needs its own per line (each side in its
+    // treasury's branch); every other line takes the entry's branch — the voucher's, which a
+    // cancellation entry also takes (branchOfSource strips the _cancellation suffix).
+    let debitBranch: string | null = null;
+    let creditBranch: string | null = null;
     if (m.kind === 'transfer') {
       debitAccount = await resolveTreasuryAccount(db, settings, { treasuryId: m.toTreasuryId });
       creditAccount = from;
       if (debitAccount === creditAccount) return; // both treasuries fall back to the same account — nothing moves in the ledger
+      [debitBranch, creditBranch] = await this.transferBranches(db, m.toTreasuryId, m.treasuryId);
     } else {
       const item = requiredAccount(m.categoryAccountId, `حساب البند "${m.categoryName ?? ''}"`);
       [debitAccount, creditAccount] = m.kind === 'expense' ? [item, from] : [from, item];
     }
-    if (reverse) [debitAccount, creditAccount] = [creditAccount, debitAccount];
+    if (reverse) {
+      [debitAccount, creditAccount] = [creditAccount, debitAccount];
+      [debitBranch, creditBranch] = [creditBranch, debitBranch];
+    }
 
     const title = `${reverse ? 'إلغاء ' : ''}${TITLES[m.kind]} — ${m.voucherNumber}`;
     // A cancellation is booked on the day it happened (never before the
@@ -156,10 +165,29 @@ export class AccountingTreasuryPostingListener {
     await this.journalEntries.createAuto(db, {
       entryDate: reverse && cancelledOn > m.voucherDate ? cancelledOn : m.voucherDate,
       description: [title, m.categoryName, m.description].filter(Boolean).join(' — '),
-      lines: [debit(debitAccount, amount), credit(creditAccount, amount)],
+      lines: [
+        { ...debit(debitAccount, amount), ...(debitBranch ? { branchId: debitBranch } : {}) },
+        { ...credit(creditAccount, amount), ...(creditBranch ? { branchId: creditBranch } : {}) },
+      ],
       sourceReferenceType: reverse ? 'treasury_voucher_cancellation' : 'treasury_voucher',
       sourceReferenceId: payload.entityId,
     });
+  }
+
+  /**
+   * The branches of a transfer's two treasuries, only when they differ (a transfer inside one
+   * branch keeps both lines on the entry's branch).
+   */
+  private async transferBranches(
+    db: Kysely<TenantDatabase>,
+    toTreasuryId: string | null,
+    fromTreasuryId: string,
+  ): Promise<[string | null, string | null]> {
+    if (!toTreasuryId) return [null, null];
+    const rows = await db.selectFrom('treasuries').select(['id', 'branch_id']).where('id', 'in', [toTreasuryId, fromTreasuryId]).execute();
+    const to = rows.find((r) => r.id === toTreasuryId)?.branch_id ?? null;
+    const from = rows.find((r) => r.id === fromTreasuryId)?.branch_id ?? null;
+    return to && from && to !== from ? [to, from] : [null, null];
   }
 
   private async toLedger(db: Kysely<TenantDatabase>, amount: { amountMinorUnits: string; currency: string }, date: string): Promise<bigint> {

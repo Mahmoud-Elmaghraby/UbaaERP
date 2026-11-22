@@ -23,7 +23,7 @@ import {
   useFiscalYears,
   useReopenFiscalYear,
 } from '../../api/fiscal-years/queries';
-import { useClosePeriod, useReopenPeriod } from '../../api/accounting-periods/queries';
+import { periodPendingWorkOf, useClosePeriod, useReopenPeriod } from '../../api/accounting-periods/queries';
 import { ApiError } from '../../../../lib/api-client';
 import { formatDate, todayIso } from '../../../../lib/format-date';
 import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
@@ -76,6 +76,9 @@ export function FiscalYearsTab() {
   );
 }
 
+/** Thrown when the user declines to force-close a period that still has pending accounting work. */
+class PeriodCloseAborted extends Error {}
+
 function FiscalYearCard({ year }: { year: FiscalYearDto }) {
   const { t } = useTranslation();
   const { data: periods, isLoading } = useFiscalYearPeriods(year.id);
@@ -96,9 +99,35 @@ function FiscalYearCard({ year }: { year: FiscalYearDto }) {
       await action();
       toast.success(t(success));
     } catch (err) {
+      if (err instanceof PeriodCloseAborted) return; // the user chose not to force the close
       toast.error(err instanceof ApiError ? err.message : t(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * Closes one period. When the API refuses because draft entries or accounting events dated in it
+   * have not reached the ledger yet, shows the counts and closes anyway only if confirmed.
+   * Resolves false when the user backed out.
+   */
+  async function closeOnePeriod(period: AccountingPeriodDto, onForced?: () => void): Promise<boolean> {
+    try {
+      await closePeriod.mutateAsync({ id: period.id });
+      return true;
+    } catch (err) {
+      const work = periodPendingWorkOf(err);
+      if (!work) throw err;
+      const message = t('accounting.fiscalYears.pendingWork.message', { name: period.name, ...work });
+      const force = await confirmDialog(message, {
+        title: t('accounting.fiscalYears.pendingWork.title'),
+        confirmLabel: t('accounting.fiscalYears.pendingWork.forceClose'),
+        tone: 'danger',
+      });
+      if (!force) return false;
+      await closePeriod.mutateAsync({ id: period.id, force: true });
+      onForced?.();
+      return true;
     }
   }
 
@@ -106,9 +135,15 @@ function FiscalYearCard({ year }: { year: FiscalYearDto }) {
     if (yearClosed) return;
     if (period.status === 'open') {
       if (!(await confirmDialog(t('accounting.fiscalYears.closePeriodConfirm', { name: period.name })))) return;
-      await run(() => closePeriod.mutateAsync(period.id), 'accounting.fiscalYears.periodCloseSuccess', 'accounting.fiscalYears.periodCloseError');
+      await run(
+        async () => {
+          if (!(await closeOnePeriod(period))) throw new PeriodCloseAborted();
+        },
+        'accounting.fiscalYears.periodCloseSuccess',
+        'accounting.fiscalYears.periodCloseError',
+      );
     } else {
-      await run(() => reopenPeriod.mutateAsync(period.id), 'accounting.fiscalYears.periodReopenSuccess', 'accounting.fiscalYears.periodReopenError');
+      await run(() => reopenPeriod.mutateAsync({ id: period.id }), 'accounting.fiscalYears.periodReopenSuccess', 'accounting.fiscalYears.periodReopenError');
     }
   }
 
@@ -116,10 +151,24 @@ function FiscalYearCard({ year }: { year: FiscalYearDto }) {
     if (!(await confirmDialog(t('accounting.fiscalYears.closeYearConfirm', { name: year.name }), { tone: 'danger' }))) return;
     await run(
       async () => {
+        // A month the user already chose to force carries its drafts / failed events into the year
+        // close: the year is then closed with the same confirmation, not refused on the same items.
+        let forced = false;
         for (const period of periods ?? []) {
-          if (period.status === 'open') await closePeriod.mutateAsync(period.id);
+          if (period.status === 'open' && !(await closeOnePeriod(period, () => (forced = true)))) throw new PeriodCloseAborted();
         }
-        await closeYear.mutateAsync(year.id);
+        try {
+          await closeYear.mutateAsync({ id: year.id, force: forced });
+        } catch (err) {
+          if (forced || (err as { code?: string })?.code !== 'FISCAL_YEAR.HAS_PENDING') throw err;
+          const confirmed = await confirmDialog((err as Error).message, {
+            title: t('accounting.fiscalYears.pendingWork.title'),
+            confirmLabel: t('accounting.fiscalYears.pendingWork.forceClose'),
+            tone: 'danger',
+          });
+          if (!confirmed) throw new PeriodCloseAborted();
+          await closeYear.mutateAsync({ id: year.id, force: true });
+        }
       },
       'accounting.fiscalYears.closeSuccess',
       'accounting.fiscalYears.closeError',

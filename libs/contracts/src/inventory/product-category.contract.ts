@@ -5,6 +5,10 @@ export const productCategorySchema = z.object({
   name: z.string(),
   parentId: z.string().uuid().nullable(),
   isActive: z.boolean(),
+  /** Migration 0135: posting accounts (null = the parent category's, else the accounting default). */
+  revenueAccountId: z.string().uuid().nullable(),
+  cogsAccountId: z.string().uuid().nullable(),
+  inventoryAccountId: z.string().uuid().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -14,6 +18,9 @@ export const createProductCategorySchema = z.object({
   name: z.string().trim().min(1).max(120),
   parentId: z.string().uuid().nullable().optional(),
   isActive: z.boolean().optional(),
+  revenueAccountId: z.string().uuid().nullable().optional(),
+  cogsAccountId: z.string().uuid().nullable().optional(),
+  inventoryAccountId: z.string().uuid().nullable().optional(),
 });
 export type CreateProductCategoryDto = z.infer<typeof createProductCategorySchema>;
 

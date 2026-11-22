@@ -154,7 +154,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
     // Posted receipts.
     let payments = db
       .selectFrom('payments_received')
-      .select(['id', 'payment_number', 'customer_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'cheque_number', 'cheque_status_date'])
+      .select(['id', 'payment_number', 'customer_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'cheque_number', 'cheque_status_date', 'settlement_discount_amount'])
       .where('status', 'in', ['posted', 'bounced']);
     if (customerId) payments = payments.where('customer_id', '=', customerId);
     for (const payment of await payments.execute()) {
@@ -170,6 +170,23 @@ export class CustomerLedgerSource implements PartyLedgerSource {
         dueDate: null,
         sequence: payment.created_at.toISOString(),
       });
+      // Settlement (early-payment) discount given with the receipt (migration 0135): settles like
+      // cash, no money moved. It stays even if a cheque bounces — only the cheque amount comes back.
+      const discount = BigInt(payment.settlement_discount_amount ?? '0');
+      if (discount !== 0n) {
+        entries.push({
+          partyId: payment.customer_id,
+          currency: payment.amount_currency,
+          date: payment.payment_date ?? localIsoDate(payment.created_at),
+          kind: 'settlement_discount',
+          documentId: payment.id,
+          number: payment.payment_number,
+          reference: null,
+          amountMinor: -discount,
+          dueDate: null,
+          sequence: `${payment.created_at.toISOString()}~`,
+        });
+      }
       // A bounced cheque: the receipt stays on the statement, and the customer owes it again from the bounce date.
       if (payment.status === 'bounced') {
         const bounceDate = payment.cheque_status_date ? String(payment.cheque_status_date).slice(0, 10) : localIsoDate(payment.created_at);

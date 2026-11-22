@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { CHART_OF_ACCOUNT_REPOSITORY, type ChartOfAccountRepository } from '../ports/chart-of-account.repository';
 import type {
+  AccountType,
   ChartOfAccount,
   ChartOfAccountFilters,
   CreateChartOfAccountInput,
@@ -10,6 +11,19 @@ import type {
 } from '../../domain/chart-of-account.entity';
 import { BusinessRuleError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
+import { assertAccountNotMapped } from './account-mapping-usage';
+
+/**
+ * Cost of sales (migration 0133) is a classification of expense accounts only — the income
+ * statement subtracts it from revenue for gross profit. Turning it off is always allowed.
+ */
+export function assertCostOfSalesAllowed(isCostOfSales: boolean | undefined, accountType: AccountType): void {
+  if (isCostOfSales && accountType !== 'expense') {
+    throw new BusinessRuleError('Only expense accounts can be marked as cost of sales.', {
+      code: 'CHART_OF_ACCOUNT.COST_OF_SALES_NOT_EXPENSE',
+    });
+  }
+}
 
 /**
  * Chart of accounts (CLAUDE.md §10 — step 5, Accounting, Stage 1). See
@@ -31,6 +45,7 @@ export class ChartOfAccountsService {
   }
 
   async create(db: Kysely<TenantDatabase>, input: CreateChartOfAccountInput): Promise<ChartOfAccount> {
+    assertCostOfSalesAllowed(input.isCostOfSales, input.accountType);
     if (input.parentId) {
       const parent = await this.repository.findById(db, input.parentId);
       if (!parent) throw entityNotFound('CHART_OF_ACCOUNT', input.parentId);
@@ -60,6 +75,9 @@ export class ChartOfAccountsService {
         { code: 'CHART_OF_ACCOUNT.CANNOT_DEACTIVATE_ROOT', params: { code: existing.code, name: existing.name } },
       );
     }
+    assertCostOfSalesAllowed(input.isCostOfSales, existing.accountType);
+    // An account a mapping still points at must be re-mapped first (account-mapping-usage.ts).
+    if (input.isActive === false && existing.isActive) await assertAccountNotMapped(db, existing, 'deactivate');
 
     try {
       const updated = await this.repository.update(db, id, input);
@@ -93,6 +111,9 @@ export class ChartOfAccountsService {
         );
       }
     }
+
+    // Most mapping FKs are ON DELETE SET NULL: without this the delete would silently unmap it.
+    await assertAccountNotMapped(db, existing, 'delete');
 
     // NOTE for Stage 2 (Journal Entries, not yet built): once
     // journal_entry_lines exists, add a check here that this account has

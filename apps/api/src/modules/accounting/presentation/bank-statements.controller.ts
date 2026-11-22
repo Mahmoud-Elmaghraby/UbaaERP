@@ -56,7 +56,7 @@ export class BankStatementsController {
     @Param('lineId') lineId: string,
     @Body(new ZodValidationPipe(matchBankStatementLineSchema)) body: MatchBankStatementLineDto,
   ): Promise<void> {
-    await this.service.match(this.connections.getClient(schema), lineId, body.journalLineId);
+    await this.service.match(this.connections.getClient(schema), lineId, body.journalLineId, { allowAmountDifference: body.allowAmountDifference });
   }
 
   @Post('lines/:lineId/unmatch')

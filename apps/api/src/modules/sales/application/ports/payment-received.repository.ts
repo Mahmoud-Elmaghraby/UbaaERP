@@ -16,6 +16,8 @@ export interface CreatePaymentReceivedRow {
   paymentMethod: PaymentMethod;
   referenceNumber: string | null;
   amount: Money;
+  /** Migration 0135 — defaults to zero. */
+  settlementDiscount?: Money;
   notes: string | null;
   customFields: Record<string, unknown>;
   posSessionId: string | null;

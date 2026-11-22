@@ -56,7 +56,11 @@ export function useUpdateFiscalYear() {
 function useFiscalYearTransition(action: 'close' | 'reopen') {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => apiPost<FiscalYearDto>(`/fiscal-years/${id}/${action}`),
+    // force (close only): the user confirmed closing over drafts / failed events.
+    mutationFn: (input: string | { id: string; force?: boolean }) => {
+      const { id, force } = typeof input === 'string' ? { id: input, force: false } : input;
+      return apiPost<FiscalYearDto>(`/fiscal-years/${id}/${action}${force ? '?force=true' : ''}`);
+    },
     onSuccess: (data) => {
       // Closing posts (and reopening removes) the year-end closing entry.
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] });

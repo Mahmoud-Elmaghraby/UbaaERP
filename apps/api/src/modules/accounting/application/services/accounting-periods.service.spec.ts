@@ -78,6 +78,45 @@ describe('AccountingPeriodsService.assertOpenForDate — fiscal year roll-forwar
   });
 });
 
+describe('AccountingPeriodsService.close — pending work', () => {
+  // A transaction stand-in (withTransaction runs on it) that answers the period row lock.
+  const lockQuery = { select: () => lockQuery, where: () => lockQuery, forUpdate: () => lockQuery, executeTakeFirst: async () => ({ id: 'p1' }) };
+  const db = { isTransaction: true, selectFrom: () => lockQuery } as unknown as Kysely<TenantDatabase>;
+
+  function setup(work: { drafts: number; pending: number; failed: number }) {
+    const open = { ...period('fy1', '2026-09-05'), name: 'سبتمبر 2026' };
+    const repository = {
+      findById: jest.fn(async () => open),
+      updateStatus: jest.fn(async (_db: unknown, _id: string, status: string) => ({ ...open, status })),
+    } as unknown as AccountingPeriodRepository;
+    const service = new AccountingPeriodsService(repository);
+    const pendingWork = jest.spyOn(service, 'pendingWork').mockResolvedValue(work);
+    return { service, repository, pendingWork };
+  }
+
+  it('closes a period with nothing pending', async () => {
+    const { service, pendingWork } = setup({ drafts: 0, pending: 0, failed: 0 });
+    await expect(service.close(db, 'p1')).resolves.toMatchObject({ status: 'closed' });
+    expect(pendingWork).toHaveBeenCalledWith(db, '2026-09-01', '2026-09-28');
+  });
+
+  it('refuses while drafts or unprocessed events are dated inside it, with the counts', async () => {
+    const { service, repository } = setup({ drafts: 2, pending: 1, failed: 3 });
+    await expect(service.close(db, 'p1')).rejects.toMatchObject({
+      code: 'ACCOUNTING_PERIOD.HAS_PENDING',
+      params: { name: 'سبتمبر 2026', drafts: 2, pending: 1, failed: 3 },
+      data: { drafts: 2, pending: 1, failed: 3 },
+    });
+    expect(repository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('closes anyway when forced', async () => {
+    const { service, pendingWork } = setup({ drafts: 2, pending: 1, failed: 3 });
+    await expect(service.close(db, 'p1', { force: true })).resolves.toMatchObject({ status: 'closed' });
+    expect(pendingWork).toHaveBeenCalled(); // still counted, so the forced close is logged with what it skipped
+  });
+});
+
 function fiscalYear(id: string, startDate: string, endDate: string): FiscalYear {
   return {
     id,

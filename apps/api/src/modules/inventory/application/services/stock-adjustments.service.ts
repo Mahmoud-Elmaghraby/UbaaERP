@@ -223,6 +223,7 @@ export class StockAdjustmentsService {
           kind: line.direction === 'increase' ? 'adjustment_gain' : 'adjustment_loss',
           amount: value,
           counterAccountId: reason?.accountId ?? null,
+          productVariantId: line.productVariantId,
         });
       }
       await this.adjustments.setStatus(trx, id, 'posted', actor.userId);
@@ -265,6 +266,8 @@ export class StockAdjustmentsService {
         },
         actor.userId,
       );
+      // Created and posted at once (dated today), so the same date rules as post().
+      await assertStockDocumentDate(trx, adjustment.adjustmentDate);
       const movement = await this.stockMovements.recordMovement(trx, {
         ...input,
         referenceType: REFERENCE_TYPE,
@@ -305,6 +308,7 @@ export class StockAdjustmentsService {
             kind: direction === 'increase' ? 'adjustment_gain' : 'adjustment_loss',
             amount: value,
             counterAccountId: reason?.accountId ?? null,
+            productVariantId: input.productVariantId,
           },
         ],
       });

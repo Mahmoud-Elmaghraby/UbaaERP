@@ -14,6 +14,20 @@ import { stockItemVariantIds } from '../../../../shared/catalog/stock-item-reade
 import { applyRate } from '../../../../shared/catalog/currency-rate-reader';
 import { Money as MoneyVO } from '@erp-platform/shared-kernel';
 
+// Category / customer-group account resolution (migration 0135) reads the DB; these tests use the defaults.
+jest.mock('../../application/services/posting-accounts', () => {
+  const actual = jest.requireActual('../../application/services/posting-accounts');
+  return {
+    ...actual,
+    loadVariantAccounts: jest.fn(async () => actual.buildVariantAccountResolver(new Map(), new Map())),
+    receivableAccountFor: jest.fn(async (_db: unknown, _customerId: unknown, fallback: string) => fallback),
+    invoiceCustomerId: jest.fn(async () => null),
+    paymentCustomerId: jest.fn(async () => null),
+    refundCustomerId: jest.fn(async () => null),
+  };
+});
+
+
 jest.mock('../../../../shared/catalog/stock-item-reader', () => ({ stockItemVariantIds: jest.fn() }));
 
 const FAKE_DB = {} as Kysely<TenantDatabase>;
@@ -50,6 +64,8 @@ function makeAccountingSettings(overrides: Partial<AccountingSettings> = {}): Ac
     landedCostClearingAccountId: null,
     retainedEarningsAccountId: null,
     notesReceivableAccountId: null,
+    showDiscountsGross: false,
+    salesDiscountAccountId: null,
     employeeAdvancesAccountId: null,
     salariesExpenseAccountId: null,
     salariesPayableAccountId: null,

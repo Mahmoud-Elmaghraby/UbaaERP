@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { EventEmitter2, EventEmitterModule, OnEvent } from '@nestjs/event-emitter';
-import { OnOutboxEvent } from './on-outbox-event.decorator';
+import { OnOutboxEvent, featureGatedOutboxEvents } from './on-outbox-event.decorator';
 import { registerOutboxFeatureChecker } from './outbox-feature-gate';
 
 @Injectable()
@@ -66,5 +66,13 @@ describe('OnOutboxEvent({ requiresFeature })', () => {
     const listener = new GatedListener();
     await listener.handle({ schema: 'any' });
     expect(listener.calls).toEqual(['any']);
+  });
+});
+
+describe('featureGatedOutboxEvents', () => {
+  it('lists the events a feature\'s gated handlers consume (what the Modules toggle checks before switching it off)', () => {
+    expect(featureGatedOutboxEvents('accounting')).toContain('test.gated');
+    expect(featureGatedOutboxEvents('accounting')).not.toContain('test.outbox');
+    expect(featureGatedOutboxEvents('hr')).toEqual([]);
   });
 });

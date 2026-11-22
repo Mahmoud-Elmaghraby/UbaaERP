@@ -25,6 +25,7 @@ import { TreasuryMovementRegistry } from '../../../shared/treasury/treasury-move
 import { findTreasury } from '../../../shared/treasury/treasury-reader';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { addMonths, allocatePayment, buildSchedule, monthStart } from '../domain/loan';
+import { assertDocumentDate } from '../../../shared/time/document-date-guard';
 
 export const HR_LOAN_DISBURSED = 'hr.loan.disbursed';
 export const HR_LOAN_REPAID = 'hr.loan.repaid';
@@ -171,6 +172,7 @@ export class LoansService {
     const loan = await this.requireStatus(db, id, ['approved']);
     const treasury = await this.usableTreasury(db, input.treasuryId, loan.currency);
     await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, input.date);
       await this.treasuryMovements.assertCanWithdraw(trx, treasury.id, BigInt(loan.amount_minor));
       const updated = await trx
         .updateTable('hr_loans')
@@ -200,6 +202,7 @@ export class LoansService {
     }
     const amount = BigInt(input.amountMinorUnits);
     await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, input.date);
       const installments = await trx
         .selectFrom('hr_loan_installments')
         .select(['id', 'amount_minor', 'paid_minor'])

@@ -44,6 +44,7 @@ import { AttachmentsPanel } from '../../../attachments/components/attachments-pa
 import { ReverseJournalEntryForm } from './journal-entry-reverse-form';
 import { JOURNAL_ENTRY_STATUS_VARIANT, journalEntryStatusLabelKey, sourceRefKey } from './journal-entry-status';
 import { useBranchInfo } from '../../../../components/list/branch-column';
+import { PrintButton } from '../../../../components/printing/print-button';
 
 /** Where an automatic entry's source document lives in the app (when it has its own page). */
 const SOURCE_ROUTES: Record<string, (id: string) => string> = {
@@ -126,6 +127,7 @@ export function JournalEntryPage() {
         actions={
           <Can permission="accounting.manage">
             <>
+              <PrintButton documentType="journal_entry" id={entry.id} />
               {entry.status === 'draft' && manual ? (
                 <>
                   <Button
@@ -180,7 +182,8 @@ export function JournalEntryPage() {
               {entry.status === 'draft' && approvalNeeded && !canApprove ? (
                 <Badge variant="warning">{t('accounting.journalEntries.awaitingApproval')}</Badge>
               ) : null}
-              {entry.status === 'posted' ? (
+              {/* An automatic entry is undone through its document (the server refuses it too). */}
+              {entry.status === 'posted' && manual ? (
                 <Button variant="outline" onClick={() => setReversing(true)}>
                   {t('accounting.journalEntries.reverse')}
                 </Button>
@@ -286,7 +289,7 @@ export function JournalEntryPage() {
               </div>
             </SectionCard>
             {!manual ? (
-              <p className="text-sm text-muted-foreground">{t('accounting.journalEntries.autoHint')}</p>
+              <p className="text-sm text-muted-foreground">{t('accounting.journalEntries.autoFixAtSource')}</p>
             ) : null}
           </>
         }
@@ -300,7 +303,7 @@ export function JournalEntryPage() {
         }
       />
 
-      <Dialog open={reversing} onOpenChange={setReversing}>
+      <Dialog open={reversing && manual} onOpenChange={setReversing}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('accounting.journalEntries.reverse')}</DialogTitle>

@@ -12,7 +12,15 @@ export interface GeneralLedgerLine {
   journalEntryId: string;
   entryNumber: string;
   entryDate: string;
+  /** The line's text, or its entry's description when the line has none. */
   description: string | null;
+  /** The leaf account of this line (differs per line in a group account's ledger). */
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  /** The document behind an automatic entry, for a link from the ledger. */
+  sourceReferenceType: string | null;
+  sourceReferenceId: string | null;
   debitAmount: Money;
   creditAmount: Money;
   /** Signed per the account's own normalBalance — running total after this line. */
@@ -23,6 +31,10 @@ export interface GeneralLedgerReport {
   accountId: string;
   accountCode: string;
   accountName: string;
+  /** True when the account is a group: lines are every leaf under it combined. */
+  isGroup: boolean;
+  branchId: string | null;
+  costCenterId: string | null;
   fromDate: string | null;
   toDate: string | null;
   openingBalance: Money;
@@ -35,15 +47,47 @@ export interface TrialBalanceRow {
   accountCode: string;
   accountName: string;
   accountType: AccountType;
+  /** 1 = root. A rolled-up row is a group account carrying its subtree's totals. */
+  level: number;
+  isGroup: boolean;
+  /** Net balance before fromDate, on its debit or credit side (the other is zero). */
+  openingDebit: Money;
+  openingCredit: Money;
+  /** Movement within [fromDate, toDate]. */
+  periodDebit: Money;
+  periodCredit: Money;
+  /** Net balance at toDate, on its debit or credit side. */
+  closingDebit: Money;
+  closingCredit: Money;
+  /** Cumulative posted debit / credit up to toDate (opening sums + period sums). */
   totalDebit: Money;
   totalCredit: Money;
+  /** Closing balance signed per the account category's canonical side. */
   balance: Money;
 }
 
+export interface TrialBalanceTotals {
+  openingDebit: Money;
+  openingCredit: Money;
+  periodDebit: Money;
+  periodCredit: Money;
+  closingDebit: Money;
+  closingCredit: Money;
+}
+
 export interface TrialBalanceReport {
+  /** Same as toDate — kept for callers of the asOfDate-only form. */
   asOfDate: string;
+  /** Null when only asOfDate was given: no opening columns, the period is everything up to it. */
+  fromDate: string | null;
+  toDate: string;
+  /** Null = leaf accounts; N = rolled up to level N. */
+  level: number | null;
+  branchId: string | null;
+  costCenterId: string | null;
   currency: string;
   rows: TrialBalanceRow[];
+  totals: TrialBalanceTotals;
   totalDebit: Money;
   totalCredit: Money;
   isBalanced: boolean;
@@ -62,8 +106,16 @@ export interface IncomeStatementReport {
   currency: string;
   revenueRows: IncomeStatementRow[];
   totalRevenue: Money;
+  /** Expense accounts flagged as cost of sales (chart_of_accounts.is_cost_of_sales, or under a flagged group). */
+  costOfSalesRows: IncomeStatementRow[];
+  totalCostOfSales: Money;
+  /** totalRevenue − totalCostOfSales (مجمل الربح). */
+  grossProfit: Money;
+  /** The remaining expense accounts (operating expenses). */
   expenseRows: IncomeStatementRow[];
+  /** Operating expenses only — cost of sales is not included. */
   totalExpense: Money;
+  /** grossProfit − totalExpense (صافي الربح). */
   netIncome: Money;
 }
 

@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTranslation } from 'react-i18next';
 import { reverseJournalEntrySchema, type ReverseJournalEntryDto } from '@erp-platform/contracts';
-import { Button, Form, FormControl, FormField, FormItem, FormLabel, FormMessage, Input, toast } from '@erp-platform/ui';
+import { AlertTriangle } from 'lucide-react';
+import { Button, Checkbox, Form, FormControl, FormField, FormItem, FormLabel, FormMessage, Input, toast } from '@erp-platform/ui';
 
-import { useReverseJournalEntry } from '../../api/journal-entries/queries';
+import { useJournalEntry, useReverseJournalEntry } from '../../api/journal-entries/queries';
 import { ApiError } from '../../../../lib/api-client';
 
 /**
@@ -18,6 +20,11 @@ import { ApiError } from '../../../../lib/api-client';
 export function ReverseJournalEntryForm({ entryId, onDone }: { entryId: string; onDone: () => void }) {
   const { t } = useTranslation();
   const reverseEntry = useReverseJournalEntry();
+  // A line already matched to the bank statement: reversing the entry leaves the bank
+  // reconciliation showing a movement the books no longer have — warn and ask for an explicit OK.
+  const { data: entry } = useJournalEntry(entryId);
+  const reconciledLines = entry?.lines.filter((line) => line.isReconciled).length ?? 0;
+  const [acknowledged, setAcknowledged] = useState(false);
 
   const form = useForm<ReverseJournalEntryDto>({
     resolver: zodResolver(reverseJournalEntrySchema),
@@ -44,6 +51,18 @@ export function ReverseJournalEntryForm({ entryId, onDone }: { entryId: string; 
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
         <p className="text-sm text-muted-foreground">{t('accounting.journalEntries.reverseDescription')}</p>
+        {reconciledLines > 0 ? (
+          <div role="alert" className="grid gap-2 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
+            <p className="flex items-center gap-2 font-medium text-warning">
+              <AlertTriangle className="h-4 w-4" />
+              {t('accounting.journalEntries.reverseReconciledWarning', { count: reconciledLines })}
+            </p>
+            <label className="flex items-center gap-2">
+              <Checkbox checked={acknowledged} onCheckedChange={(checked) => setAcknowledged(checked === true)} />
+              {t('accounting.journalEntries.reverseReconciledAcknowledge')}
+            </label>
+          </div>
+        ) : null}
         <FormField
           control={form.control}
           name="reversalDate"
@@ -70,7 +89,7 @@ export function ReverseJournalEntryForm({ entryId, onDone }: { entryId: string; 
             </FormItem>
           )}
         />
-        <Button type="submit" disabled={reverseEntry.isPending}>
+        <Button type="submit" disabled={reverseEntry.isPending || (reconciledLines > 0 && !acknowledged)}>
           {t('accounting.journalEntries.reverse')}
         </Button>
       </form>

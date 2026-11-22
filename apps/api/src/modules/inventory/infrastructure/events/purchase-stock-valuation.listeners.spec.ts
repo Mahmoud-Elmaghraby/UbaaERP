@@ -88,7 +88,11 @@ describe('GoodsReceiptStockListener — receipt after invoice', () => {
   it('adds the invoice price part to the stock just received (Dr Inventory / Cr GRNI), not the FX part', async () => {
     const d = deps(() => egp(0));
     const costCorrections = {
-      applyReceiptDifferences: jest.fn().mockResolvedValue({ toInventory: egp(50_000), toCogs: egp(0) }),
+      applyReceiptDifferences: jest.fn().mockResolvedValue({
+        toInventory: egp(50_000),
+        toCogs: egp(0),
+        entries: [{ kind: 'price_difference_inventory', amount: egp(50_000), productVariantId: 'v1' }],
+      }),
     } as unknown as jest.Mocked<PurchaseCostCorrectionsService>;
     const listener = new GoodsReceiptStockListener(d.stockMovements, d.locations, d.connections, d.valuationEvents, costCorrections);
     const invoicedDifferences = [

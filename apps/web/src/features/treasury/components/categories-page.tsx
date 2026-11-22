@@ -24,6 +24,7 @@ import {
   TableRow,
   toast,
   useHasFeature,
+  useHasPermission,
 } from '@erp-platform/ui';
 
 import { useDeleteTreasuryCategory, useSaveTreasuryCategory, useTreasuryCategories } from '../api/queries';
@@ -109,7 +110,8 @@ export function TreasuryCategoriesPage() {
 function AccountName({ id }: { id: string | null }) {
   const { t } = useTranslation();
   const { data: accounts } = useChartOfAccounts();
-  if (!id) return <span className="text-xs text-muted-foreground">{t('treasury.categories.noAccount')}</span>;
+  // Shown only while Accounting is on, where an item without an account cannot post its vouchers.
+  if (!id) return <span className="text-xs text-destructive">{t('treasury.categories.noAccount')}</span>;
   const account = accounts?.find((a) => a.id === id);
   return <span className="text-sm">{account ? `${account.code} — ${account.name}` : '…'}</span>;
 }
@@ -127,6 +129,10 @@ function CategoryDialog({
   const [name, setName] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [isActive, setIsActive] = useState(true);
+  // While Accounting is on an active item must name its account (the API enforces it too).
+  const accountingOn = useHasFeature(FEATURE_KEYS.ACCOUNTING);
+  const canPickAccount = useHasPermission('accounting.manage');
+  const accountMissing = accountingOn && isActive && !accountId;
 
   useEffect(() => {
     setName(existing?.name ?? '');
@@ -159,7 +165,14 @@ function CategoryDialog({
             <Label>{t('treasury.categories.name')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </div>
-          <ChartAccountSelect value={accountId} onChange={setAccountId} hint={t('treasury.categories.accountHint')} />
+          <ChartAccountSelect
+            value={accountId}
+            onChange={setAccountId}
+            hint={accountMissing ? t('treasury.categories.accountRequired') : t('treasury.categories.accountHint')}
+          />
+          {accountMissing && !canPickAccount ? (
+            <p className="text-sm text-destructive">{t('treasury.categories.accountRequiredNoAccess')}</p>
+          ) : null}
           {existing ? (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
@@ -170,7 +183,7 @@ function CategoryDialog({
             <Button variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={submit} disabled={!name.trim() || save.isPending}>
+            <Button onClick={submit} disabled={!name.trim() || accountMissing || save.isPending}>
               {t('common.save')}
             </Button>
           </div>

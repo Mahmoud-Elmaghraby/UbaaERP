@@ -88,6 +88,8 @@ export function OpenInvoicesAllocation({
   onChange,
   available,
   emptyText,
+  discounts,
+  onDiscountsChange,
 }: {
   invoices: OpenInvoiceRow[];
   isLoading?: boolean;
@@ -97,6 +99,12 @@ export function OpenInvoicesAllocation({
   /** What can be allocated (payment amount or unallocated remainder), minor units; null when unknown. */
   available: bigint | null;
   emptyText: string;
+  /**
+   * Optional settlement (early-payment) discount per invoice (migration 0135): settles part of the
+   * invoice without cash. Shown as its own column when given; cash + discount ≤ outstanding.
+   */
+  discounts?: AllocationDrafts;
+  onDiscountsChange?: (discounts: AllocationDrafts) => void;
 }) {
   const { t } = useTranslation();
   const sorted = [...invoices].sort(byAge);
@@ -117,13 +125,21 @@ export function OpenInvoicesAllocation({
             <TableHead className={AMOUNT_CELL}>{t('documents.allocation.total')}</TableHead>
             <TableHead className={AMOUNT_CELL}>{t('documents.allocation.outstanding')}</TableHead>
             <TableHead className="w-40 text-end">{t('documents.allocation.amount')}</TableHead>
+            {discounts && onDiscountsChange ? (
+              <TableHead className="w-36 text-end">{t('documents.allocation.settlementDiscount')}</TableHead>
+            ) : null}
           </TableRow>
         </TableHeader>
         <TableBody>
           {sorted.map((invoice) => {
             const text = drafts[invoice.id] ?? '';
             const value = parseAllocation(text);
-            const invalid = text.trim() !== '' && (value === null || value > BigInt(invoice.outstandingMinorUnits));
+            const discountText = discounts?.[invoice.id] ?? '';
+            const discountValue = parseAllocation(discountText);
+            const settled = (value ?? 0n) + (discountValue ?? 0n);
+            const invalid = text.trim() !== '' && (value === null || settled > BigInt(invoice.outstandingMinorUnits));
+            const discountInvalid =
+              discountText.trim() !== '' && (discountValue === null || settled > BigInt(invoice.outstandingMinorUnits));
             return (
               <TableRow key={invoice.id}>
                 <TableCell>
@@ -158,6 +174,20 @@ export function OpenInvoicesAllocation({
                     onChange={(event) => onChange({ ...drafts, [invoice.id]: event.target.value })}
                   />
                 </TableCell>
+                {discounts && onDiscountsChange ? (
+                  <TableCell>
+                    <Input
+                      inputMode="decimal"
+                      dir="ltr"
+                      placeholder="0.00"
+                      aria-label={t('documents.allocation.settlementDiscount')}
+                      aria-invalid={discountInvalid || undefined}
+                      className={cn('h-9 text-end tabular-nums', discountInvalid && 'border-destructive')}
+                      value={discountText}
+                      onChange={(event) => onDiscountsChange({ ...discounts, [invoice.id]: event.target.value })}
+                    />
+                  </TableCell>
+                ) : null}
               </TableRow>
             );
           })}
@@ -202,21 +232,32 @@ export function OpenInvoicesAllocation({
  * The allocations to send, or null when any typed amount is invalid, exceeds its invoice's
  * outstanding, or the total exceeds `available`. Callers map `invoiceId` to their DTO's field.
  */
+type MoneyDraft = { amountMinorUnits: string; currency: string };
+
 export function prepareAllocations(
   drafts: AllocationDrafts,
   invoices: OpenInvoiceRow[],
   currency: string,
   available: bigint,
-): Array<{ invoiceId: string; allocatedAmount: { amountMinorUnits: string; currency: string } }> | null {
-  const result: Array<{ invoiceId: string; allocatedAmount: { amountMinorUnits: string; currency: string } }> = [];
+  discounts?: AllocationDrafts,
+): Array<{ invoiceId: string; allocatedAmount: MoneyDraft; settlementDiscount?: MoneyDraft }> | null {
+  const result: Array<{ invoiceId: string; allocatedAmount: MoneyDraft; settlementDiscount?: MoneyDraft }> = [];
   let total = 0n;
   for (const invoice of invoices) {
-    const text = drafts[invoice.id];
-    if (!text || text.trim() === '') continue;
-    const value = parseAllocation(text);
-    if (value === null || value > BigInt(invoice.outstandingMinorUnits)) return null;
+    const text = drafts[invoice.id] ?? '';
+    const discountText = discounts?.[invoice.id] ?? '';
+    if (text.trim() === '' && discountText.trim() === '') continue;
+    const value = text.trim() === '' ? 0n : parseAllocation(text);
+    const discount = discountText.trim() === '' ? 0n : parseAllocation(discountText);
+    if (value === null || discount === null || value + discount > BigInt(invoice.outstandingMinorUnits)) return null;
+    if (value + discount === 0n) continue;
     total += value;
-    result.push({ invoiceId: invoice.id, allocatedAmount: { amountMinorUnits: value.toString(), currency } });
+    // allocatedAmount = what the invoice is settled by (cash + discount); only the cash counts against `available`.
+    result.push({
+      invoiceId: invoice.id,
+      allocatedAmount: { amountMinorUnits: (value + discount).toString(), currency },
+      ...(discount > 0n ? { settlementDiscount: { amountMinorUnits: discount.toString(), currency } } : {}),
+    });
   }
   return total > available ? null : result;
 }

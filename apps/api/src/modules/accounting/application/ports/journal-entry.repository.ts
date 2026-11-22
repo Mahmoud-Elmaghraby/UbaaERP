@@ -1,6 +1,13 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
-import type { JournalEntry, JournalEntryFilters, JournalEntryStatus, JournalEntrySource } from '../../domain/journal-entry.entity';
+import type {
+  JournalEntry,
+  JournalEntryFilters,
+  JournalEntryPage,
+  JournalEntryPageRequest,
+  JournalEntryStatus,
+  JournalEntrySource,
+} from '../../domain/journal-entry.entity';
 
 /** Repository-level create input — entryNumber/currency/source/reversalOfEntryId are decided by JournalEntriesService, not the caller-facing DTO. */
 export interface CreateJournalEntryRow {
@@ -26,6 +33,8 @@ export interface UpdateJournalEntryRow {
 
 export interface JournalEntryRepository {
   list(db: Kysely<TenantDatabase>, filters?: JournalEntryFilters): Promise<JournalEntry[]>;
+  /** One page of the filtered list, newest first, with the total count and each entry's total. */
+  listPage(db: Kysely<TenantDatabase>, filters: JournalEntryFilters, page: JournalEntryPageRequest): Promise<JournalEntryPage>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<JournalEntry | null>;
   /** The idempotency lookup Stage 6/7 auto-posting listeners use before creating a new entry — see migration 0051. */
   findBySourceReference(

@@ -68,6 +68,12 @@ export const fixedAssetSchema = z.object({
   /** Straight-line amount for a full month. */
   monthlyDepreciationMinorUnits: minor,
   lastDepreciatedThrough: isoDate.nullable(),
+  /**
+   * Migration 0134: why the asset's last depreciation attempt failed (Arabic message with its
+   * code), null once a month posts again. Other assets are not held back by it.
+   */
+  lastDepreciationError: z.string().nullable(),
+  lastDepreciationErrorAt: z.coerce.date().nullable(),
 });
 export type FixedAssetDto = z.infer<typeof fixedAssetSchema>;
 
@@ -111,6 +117,8 @@ export const depreciationRunResultSchema = z.object({
   assets: z.number().int(),
   entries: z.number().int(),
   totalMinorUnits: minor,
+  /** Assets whose depreciation failed this run (each keeps its error, see lastDepreciationError). */
+  failed: z.number().int(),
 });
 export type DepreciationRunResultDto = z.infer<typeof depreciationRunResultSchema>;
 
@@ -197,7 +205,14 @@ export const importBankStatementSchema = z.object({
 });
 export type ImportBankStatementDto = z.infer<typeof importBankStatementSchema>;
 
-export const matchBankStatementLineSchema = z.object({ journalLineId: z.string().uuid() });
+export const matchBankStatementLineSchema = z.object({
+  journalLineId: z.string().uuid(),
+  /**
+   * The book line must move the bank by the statement line's exact amount and direction. true
+   * accepts a different amount (same direction) on purpose — e.g. a bank fee netted from a deposit.
+   */
+  allowAmountDifference: z.boolean().optional(),
+});
 export type MatchBankStatementLineDto = z.infer<typeof matchBankStatementLineSchema>;
 
 /** Book an unmatched statement line (bank charges, interest…) against a counter account. */

@@ -311,6 +311,8 @@ export class StockTransfersService {
     );
 
     let shortageValue: Money | null = null;
+    // Per variant (migration 0135: each variant's category inventory account).
+    const shortages: { amount: Money; productVariantId: string }[] = [];
     for (const line of lines) {
       const dispatchedQuantity = line.dispatched.reduce((sum, piece) => sum + piece.quantity, 0);
       const received = requested.get(line.id) ?? dispatchedQuantity;
@@ -339,6 +341,7 @@ export class StockTransfersService {
       for (const piece of short) {
         const value = this.pieceValue(line, piece);
         shortageValue = shortageValue ? shortageValue.add(value) : value;
+        shortages.push({ amount: value, productVariantId: line.productVariantId });
       }
       await this.transfers.setReceivedQuantity(trx, line.id, received);
     }
@@ -351,7 +354,7 @@ export class StockTransfersService {
         sourceId: transfer.id,
         documentNumber: transfer.transferNumber,
         description: `عجز في استلام التحويل ${transfer.transferNumber}`,
-        entries: [{ kind: 'adjustment_loss', amount: shortageValue }],
+        entries: shortages.map((shortage) => ({ kind: 'adjustment_loss' as const, ...shortage })),
         entryDate: arrivalDate,
       });
     }

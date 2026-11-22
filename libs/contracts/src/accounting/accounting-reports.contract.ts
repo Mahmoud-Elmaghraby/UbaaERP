@@ -16,7 +16,15 @@ export const generalLedgerLineSchema = z.object({
   journalEntryId: z.string().uuid(),
   entryNumber: z.string(),
   entryDate: isoDate,
+  /** The line's own text, or its entry's description when the line has none. */
   description: z.string().nullable(),
+  /** The leaf account of the line — differs per line when the report is for a group account. */
+  accountId: z.string().uuid(),
+  accountCode: z.string(),
+  accountName: z.string(),
+  /** The document behind an automatic entry (e.g. 'sales_invoice' + its id), for a link. */
+  sourceReferenceType: z.string().nullable(),
+  sourceReferenceId: z.string().nullable(),
   debitAmount: moneySchema,
   creditAmount: moneySchema,
   /** Signed per the account's own normalBalance — a running total after this line. */
@@ -28,6 +36,10 @@ export const generalLedgerReportSchema = z.object({
   accountId: z.string().uuid(),
   accountCode: z.string(),
   accountName: z.string(),
+  /** True for a group account: the lines are all its leaf accounts combined. */
+  isGroup: z.boolean(),
+  branchId: z.string().uuid().nullable(),
+  costCenterId: z.string().uuid().nullable(),
   fromDate: isoDate.nullable(),
   toDate: isoDate.nullable(),
   openingBalance: moneySchema,
@@ -42,20 +54,53 @@ export const trialBalanceRowSchema = z.object({
   accountCode: z.string(),
   accountName: z.string(),
   accountType: z.enum(['asset', 'liability', 'equity', 'revenue', 'expense']),
+  /** 1 = root account. With a roll-up level, a group row carries its whole subtree. */
+  level: z.number().int(),
+  isGroup: z.boolean(),
+  /** Net balance before fromDate, shown on its debit or credit side (the other is zero). */
+  openingDebit: moneySchema,
+  openingCredit: moneySchema,
+  /** Movement within the period. */
+  periodDebit: moneySchema,
+  periodCredit: moneySchema,
+  /** Net balance at toDate, on its debit or credit side. */
+  closingDebit: moneySchema,
+  closingCredit: moneySchema,
+  /** Cumulative posted debit / credit up to toDate. */
   totalDebit: moneySchema,
   totalCredit: moneySchema,
-  /** Signed per the account's own normalBalance. */
+  /** Closing balance signed per the account category's canonical side. */
   balance: moneySchema,
 });
 export type TrialBalanceRowDto = z.infer<typeof trialBalanceRowSchema>;
 
+export const trialBalanceTotalsSchema = z.object({
+  openingDebit: moneySchema,
+  openingCredit: moneySchema,
+  periodDebit: moneySchema,
+  periodCredit: moneySchema,
+  closingDebit: moneySchema,
+  closingCredit: moneySchema,
+});
+export type TrialBalanceTotalsDto = z.infer<typeof trialBalanceTotalsSchema>;
+
 export const trialBalanceReportSchema = z.object({
+  /** Same as toDate (kept for the asOfDate-only form). */
   asOfDate: isoDate,
+  /** Null when only asOfDate was asked for: no opening, the period is everything up to it. */
+  fromDate: isoDate.nullable(),
+  toDate: isoDate,
+  /** Null = leaf accounts; N = rolled up to tree level N. */
+  level: z.number().int().nullable(),
+  branchId: z.string().uuid().nullable(),
+  costCenterId: z.string().uuid().nullable(),
   currency: z.string(),
   rows: z.array(trialBalanceRowSchema),
+  totals: trialBalanceTotalsSchema,
+  /** Cumulative posted debit / credit up to toDate across all rows. */
   totalDebit: moneySchema,
   totalCredit: moneySchema,
-  /** True when totalDebit === totalCredit — should always be true if every posted entry balanced. */
+  /** True when opening, period and closing debit/credit totals each agree. */
   isBalanced: z.boolean(),
 });
 export type TrialBalanceReportDto = z.infer<typeof trialBalanceReportSchema>;
@@ -75,8 +120,15 @@ export const incomeStatementReportSchema = z.object({
   currency: z.string(),
   revenueRows: z.array(incomeStatementRowSchema),
   totalRevenue: moneySchema,
+  /** Expense accounts marked cost of sales (isCostOfSales, or under a marked group). */
+  costOfSalesRows: z.array(incomeStatementRowSchema),
+  totalCostOfSales: moneySchema,
+  /** totalRevenue − totalCostOfSales (مجمل الربح). */
+  grossProfit: moneySchema,
+  /** Operating expenses: every other expense account. */
   expenseRows: z.array(incomeStatementRowSchema),
   totalExpense: moneySchema,
+  /** grossProfit − totalExpense (صافي الربح). */
   netIncome: moneySchema,
 });
 export type IncomeStatementReportDto = z.infer<typeof incomeStatementReportSchema>;

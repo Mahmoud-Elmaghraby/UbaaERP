@@ -49,6 +49,16 @@ export class PaymentReceivedPrintProvider implements PrintProvider {
         { label: 'طريقة الدفع', value: paymentMethodLabel(payment.paymentMethod) },
         ...(payment.referenceNumber ? [{ label: 'رقم المرجع', value: payment.referenceNumber }] : []),
         ...(treasuryName ? [{ label: 'الخزينة', value: treasuryName }] : []),
+        // Migration 0135: the invoices are settled by the cash plus this discount.
+        ...(payment.settlementDiscount.isZero()
+          ? []
+          : [
+              { label: 'خصم تعجيل سداد', value: `${payment.settlementDiscount.toDecimalString()} ${payment.settlementDiscount.currency}` },
+              {
+                label: 'إجمالي المسدد من الفواتير',
+                value: `${payment.amount.add(payment.settlementDiscount).toDecimalString()} ${payment.amount.currency}`,
+              },
+            ]),
       ],
       lines: allocationLinesDto(
         payment.allocations.map((allocation, index) => ({

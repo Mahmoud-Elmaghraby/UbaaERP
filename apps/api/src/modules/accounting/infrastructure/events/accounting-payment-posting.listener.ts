@@ -12,6 +12,8 @@ import { LedgerAmountService } from '../../application/services/ledger-amount.se
 import { BusinessRuleError } from '../../application/errors';
 import type { AccountingSettings } from '../../domain/accounting-settings.entity';
 import { resolveTreasuryAccount } from '../../application/services/treasury-account-resolver';
+import { paymentCustomerId, receivableAccountFor, refundCustomerId } from '../../application/services/posting-accounts';
+import type { CreateJournalEntryLineInput } from '../../domain/journal-entry.entity';
 
 /** PaymentsReceivedService.post()'s outbox metadata (sales.payment_received.posted). */
 export interface PaymentPostedMetadata {
@@ -23,6 +25,11 @@ export interface PaymentPostedMetadata {
   /** Outbox rows written before migration 0095. */
   bankAccountId?: string | null;
   amount: { amountMinorUnits: string; currency: string };
+  /**
+   * Migration 0135: settlement (early-payment) discount — settles the customer's invoices like
+   * the cash does, but nothing enters the treasury (Dr discount allowed / Cr receivables).
+   */
+  settlementDiscount?: { amountMinorUnits: string; currency: string } | null;
   allocations?: { allocationId?: string; salesInvoiceId: string; allocatedAmount: { amountMinorUnits: string; currency: string } }[];
 }
 
@@ -92,11 +99,15 @@ export class AccountingPaymentPostingListener {
       this.logger.warn(`Received 'sales.payment_received.posted' with no amount — ignoring.`);
       return;
     }
-    if (metadata.amount.amountMinorUnits === '0') return;
+    if (metadata.amount.amountMinorUnits === '0' && (metadata.settlementDiscount?.amountMinorUnits ?? '0') === '0') return;
 
     const db = this.connections.getClient(payload.schema);
     const settings = await this.accountingSettings.get(db);
-    const receivable = required(settings.accountsReceivableAccountId, 'حساب العملاء');
+    const receivable = await receivableAccountFor(
+      db,
+      metadata.customerId ?? (await paymentCustomerId(db, payload.entityId)),
+      required(settings.accountsReceivableAccountId, 'حساب العملاء'),
+    );
     // A cheque isn't money in the bank yet: it waits in أوراق قبض until collected.
     const treasury =
       metadata.paymentMethod === 'check'
@@ -109,20 +120,29 @@ export class AccountingPaymentPostingListener {
       metadata.amount,
       entryDate,
     );
+    const discountMinorUnits = await this.settlementDiscountInLedger(db, metadata.settlementDiscount, entryDate);
+    const discountAccount = discountMinorUnits !== '0' ? required(settings.salesDiscountAccountId, 'خصم مسموح به') : null;
     const number = metadata.paymentNumber ?? payload.entityId;
     await this.journalEntries.createAuto(db, {
       entryDate,
       description: wasConverted
         ? `تحصيل من عميل — ${number} (${metadata.amount.currency} → ${tenantCurrency})`
         : `تحصيل من عميل — ${number}`,
-      lines: [
-        { accountId: treasury, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
-        { accountId: receivable, debitAmountMinorUnits: '0', creditAmountMinorUnits: amountMinorUnits },
-      ],
+      lines: receiptLines(treasury, receivable, amountMinorUnits, discountAccount, discountMinorUnits),
       sourceReferenceType: 'payment_received',
       sourceReferenceId: payload.entityId,
     });
     await this.postExchangeDifferences(db, 'customer', payload.entityId, entryDate, metadata.allocations ?? []);
+  }
+
+  /** The settlement discount in the ledger currency ('0' when none). */
+  private async settlementDiscountInLedger(
+    db: Kysely<TenantDatabase>,
+    discount: { amountMinorUnits: string; currency: string } | null | undefined,
+    entryDate: string,
+  ): Promise<string> {
+    if (!discount || discount.amountMinorUnits === '0') return '0';
+    return (await this.ledgerAmounts.toLedger(db, discount, entryDate)).amountMinorUnits;
   }
 
   /** A later allocation of a posted customer payment to more invoices. */
@@ -214,7 +234,11 @@ export class AccountingPaymentPostingListener {
     if (!m?.amount || m.amount.amountMinorUnits === '0') return;
     const db = this.connections.getClient(payload.schema);
     const settings = await this.accountingSettings.get(db);
-    const receivable = required(settings.accountsReceivableAccountId, 'حساب العملاء');
+    const receivable = await receivableAccountFor(
+      db,
+      await refundCustomerId(db, payload.entityId),
+      required(settings.accountsReceivableAccountId, 'حساب العملاء'),
+    );
     const treasury = await this.treasuryAccount(db, settings, m);
     const { amountMinorUnits } = await this.ledgerAmounts.toLedger(db, m.amount, m.refundDate);
     const [debitAccount, creditAccount] = reverse ? [treasury, receivable] : [receivable, treasury];
@@ -250,7 +274,11 @@ export class AccountingPaymentPostingListener {
       db,
       payload,
       m,
-      required(settings.accountsReceivableAccountId, 'حساب العملاء'),
+      await receivableAccountFor(
+        db,
+        await paymentCustomerId(db, payload.entityId),
+        required(settings.accountsReceivableAccountId, 'حساب العملاء'),
+      ),
       required(settings.notesReceivableAccountId, 'حساب أوراق القبض'),
       'cheque_bounced',
       `شيك مرتد ${m.chequeNumber ?? ''} — ${m.paymentNumber}`,
@@ -338,7 +366,11 @@ export class AccountingPaymentPostingListener {
       const fx = required(settings.exchangeGainLossAccountId, 'حساب أرباح وخسائر فروق العملة');
       const partyAccount =
         party === 'customer'
-          ? required(settings.accountsReceivableAccountId, 'حساب العملاء')
+          ? await receivableAccountFor(
+              db,
+              await paymentCustomerId(db, paymentId),
+              required(settings.accountsReceivableAccountId, 'حساب العملاء'),
+            )
           : required(settings.accountsPayableAccountId, 'حساب الموردين');
       const abs = (diff < 0n ? -diff : diff).toString();
       // Customer: AR was credited by the payment's value — more than booked → debit AR back (gain).
@@ -395,4 +427,24 @@ function required(accountId: string | null, label: string): string {
 /** YYYY-MM-DD of a DATE column (pg hands it back as a local-midnight Date despite the string type). */
 function calendarDate(value: string | Date): string {
   return typeof value === 'string' ? value.slice(0, 10) : localIsoDate(value);
+}
+
+/**
+ * A customer receipt's lines: Dr the treasury (cash) + Dr discount allowed (settlement discount,
+ * migration 0135) / Cr receivables with both. Zero lines are left out.
+ */
+export function receiptLines(
+  treasury: string,
+  receivable: string,
+  cashMinorUnits: string,
+  discountAccount: string | null,
+  discountMinorUnits: string,
+): CreateJournalEntryLineInput[] {
+  const cash = BigInt(cashMinorUnits);
+  const discount = discountAccount ? BigInt(discountMinorUnits) : 0n;
+  const lines: CreateJournalEntryLineInput[] = [];
+  if (cash !== 0n) lines.push({ accountId: treasury, debitAmountMinorUnits: cash.toString(), creditAmountMinorUnits: '0' });
+  if (discount !== 0n) lines.push({ accountId: discountAccount!, debitAmountMinorUnits: discount.toString(), creditAmountMinorUnits: '0' });
+  lines.push({ accountId: receivable, debitAmountMinorUnits: '0', creditAmountMinorUnits: (cash + discount).toString() });
+  return lines;
 }

@@ -23,26 +23,46 @@ export function useGeneralLedgerReport(params: {
   accountId: string | undefined;
   fromDate?: string;
   toDate?: string;
+  /** Only lines of this branch (فرع). */
+  branchId?: string | null;
+  /** Only lines tagged with this cost center (مركز تكلفة). */
+  costCenterId?: string | null;
 }) {
-  const { accountId, fromDate, toDate } = params;
+  const { accountId, fromDate, toDate, branchId, costCenterId } = params;
   return useQuery({
-    queryKey: ['accounting-reports', 'general-ledger', accountId, fromDate, toDate],
+    queryKey: ['accounting-reports', 'general-ledger', accountId, fromDate, toDate, branchId ?? null, costCenterId ?? null],
     queryFn: () => {
       const qs = new URLSearchParams({ accountId: accountId as string });
       if (fromDate) qs.set('fromDate', fromDate);
       if (toDate) qs.set('toDate', toDate);
+      if (branchId) qs.set('branchId', branchId);
+      if (costCenterId) qs.set('costCenterId', costCenterId);
       return apiGet<GeneralLedgerReportDto>(`/accounting-reports/general-ledger?${qs.toString()}`);
     },
     enabled: Boolean(accountId),
   });
 }
 
-export function useTrialBalanceReport(asOfDate: string | undefined) {
+/**
+ * ميزان المراجعة up to `toDate`. With `fromDate` it also returns opening and period columns;
+ * `level` rolls accounts up to that tree level (null = leaf accounts).
+ */
+export function useTrialBalanceReport(
+  toDate: string | undefined,
+  options: { fromDate?: string | null; level?: number | null; branchId?: string | null; costCenterId?: string | null } = {},
+) {
+  const { fromDate, level, branchId, costCenterId } = options;
   return useQuery({
-    queryKey: ['accounting-reports', 'trial-balance', asOfDate],
-    queryFn: () =>
-      apiGet<TrialBalanceReportDto>(`/accounting-reports/trial-balance?asOfDate=${asOfDate}`),
-    enabled: Boolean(asOfDate),
+    queryKey: ['accounting-reports', 'trial-balance', toDate, fromDate ?? null, level ?? null, branchId ?? null, costCenterId ?? null],
+    queryFn: () => {
+      const qs = new URLSearchParams({ toDate: toDate as string });
+      if (fromDate) qs.set('fromDate', fromDate);
+      if (level) qs.set('level', String(level));
+      if (branchId) qs.set('branchId', branchId);
+      if (costCenterId) qs.set('costCenterId', costCenterId);
+      return apiGet<TrialBalanceReportDto>(`/accounting-reports/trial-balance?${qs.toString()}`);
+    },
+    enabled: Boolean(toDate),
   });
 }
 

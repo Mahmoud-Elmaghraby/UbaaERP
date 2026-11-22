@@ -22,6 +22,7 @@ import { Money } from '@erp-platform/shared-kernel';
 import {
   assertSingleCurrency,
   calculateSalesInvoiceTotals,
+  lineGrossAmount,
   type SalesInvoice,
   type SalesInvoiceWithLines,
   type CreateSalesInvoiceInput,
@@ -30,6 +31,7 @@ import { distributeOrderTotalAcrossLines, type SalesOrderLine } from '../../doma
 import { BusinessRuleError, isPostgresForeignKeyViolation } from '../errors';
 import { entityNotFound, statusChanged } from '../../../../shared/errors/entity-errors';
 import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import { TenantSettingsService } from '../../../settings/application/services/tenant-settings.service';
@@ -541,6 +543,8 @@ export class SalesInvoicesService {
     }
 
     return withTransaction(db, async (trx) => {
+      // A date inside a closed accounting period never posts (empty date = today).
+      await assertDocumentDate(trx, existing.invoiceDate);
       // Direct invoicing: the goods leave stock now, with the invoice
       // (a shortage stops the posting, the draft stays as it was).
       for (const delivery of await this.deliveriesService.listMadeByInvoice(trx, id)) {
@@ -557,6 +561,8 @@ export class SalesInvoicesService {
         updated.invoiceDate = today;
       }
 
+      // List price × quantity per line — Accounting posts revenue gross when the tenant wants (migration 0135).
+      const orderLineById = new Map((await this.salesOrderLines.listBySalesOrderId(trx, updated.salesOrderId)).map((l) => [l.id, l]));
       await this.outboxWriter.write(trx, 'sales.sales_invoice.posted', {
         schema,
         entityType: 'sales_invoice',
@@ -574,6 +580,9 @@ export class SalesInvoicesService {
             quantity: line.quantityInvoiced,
             unitPrice: { amountMinorUnits: line.unitPrice.toMinorUnits().toString(), currency: line.unitPrice.currency },
             netAmount: { amountMinorUnits: line.netAmount.toMinorUnits().toString(), currency: line.netAmount.currency },
+            grossAmount: moneyDto(
+              lineGrossAmount(line.netAmount, orderLineById.get(line.salesOrderLineId), line.quantityInvoiced, updated.pricesIncludeTax),
+            ),
             taxes: line.taxes,
           })),
         },
@@ -649,4 +658,8 @@ export class SalesInvoicesService {
       if (mode === 'delete' && delivery.status !== 'confirmed') await this.deliveriesService.delete(trx, delivery.id);
     }
   }
+}
+
+function moneyDto(money: Money): { amountMinorUnits: string; currency: string } {
+  return { amountMinorUnits: money.toMinorUnits().toString(), currency: money.currency };
 }

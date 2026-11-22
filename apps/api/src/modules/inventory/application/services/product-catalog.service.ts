@@ -12,6 +12,14 @@ import type {
 } from '../../domain/product-category.entity';
 import { BusinessRuleError, ConflictError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
+import { assertPostableAccountOfType } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
+
+/** Migration 0135: a category's posting accounts and the account type each must be. */
+const CATEGORY_ACCOUNTS = [
+  { key: 'revenueAccountId', types: ['revenue'], label: 'حساب إيرادات المبيعات' },
+  { key: 'cogsAccountId', types: ['expense'], label: 'حساب تكلفة البضاعة المباعة' },
+  { key: 'inventoryAccountId', types: ['asset'], label: 'حساب المخزون' },
+] as const;
 
 /**
  * Categories (a tree) and brands — plain CRUD (CLAUDE.md §2.1) plus the two
@@ -29,6 +37,7 @@ export class ProductCatalogService {
 
   async createCategory(db: Kysely<TenantDatabase>, input: CreateProductCategoryInput): Promise<ProductCategory> {
     if (input.parentId) await this.requireCategory(db, input.parentId);
+    await this.assertAccounts(db, input, null);
     try {
       return await this.repository.createCategory(db, input);
     } catch (err) {
@@ -42,8 +51,9 @@ export class ProductCatalogService {
     id: string,
     input: UpdateProductCategoryInput,
   ): Promise<ProductCategory> {
-    await this.requireCategory(db, id);
+    const current = await this.requireCategory(db, id);
     if (input.parentId) await this.assertNotDescendant(db, id, input.parentId);
+    await this.assertAccounts(db, input, current);
     try {
       const updated = await this.repository.updateCategory(db, id, input);
       if (!updated) throw entityNotFound('PRODUCT_CATEGORY', id);
@@ -101,6 +111,22 @@ export class ProductCatalogService {
         throw new ConflictError(`Brand "${id}" is still used by products.`, { code: 'PRODUCT_BRAND.IN_USE' });
       }
       throw err;
+    }
+  }
+
+  /**
+   * Each posting account given must take postings and be of its kind's type (revenue / expense /
+   * asset). Only accounts this request changes are checked, so an older choice never blocks a save.
+   */
+  private async assertAccounts(
+    db: Kysely<TenantDatabase>,
+    input: UpdateProductCategoryInput,
+    current: ProductCategory | null,
+  ): Promise<void> {
+    for (const { key, types, label } of CATEGORY_ACCOUNTS) {
+      const accountId = input[key];
+      if (!accountId || current?.[key] === accountId) continue;
+      await assertPostableAccountOfType(db, accountId, types, label);
     }
   }
 

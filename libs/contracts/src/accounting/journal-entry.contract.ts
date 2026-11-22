@@ -105,6 +105,92 @@ export const updateJournalEntrySchema = z.object({
 });
 export type UpdateJournalEntryDto = z.infer<typeof updateJournalEntrySchema>;
 
+/**
+ * GET /journal-entries query. With `limit` the answer is a page ({items, total, limit, offset},
+ * newest first); without it the old unpaged array (kept for the home / overview draft counters).
+ */
+const optionalUuid = z.preprocess((value) => (value === '' ? undefined : value), z.string().uuid().optional());
+const optionalIsoDate = z.preprocess((value) => (value === '' ? undefined : value), isoDate.optional());
+const optionalMinor = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().regex(/^\d+$/, 'Expected a non-negative integer string (minor units)').optional(),
+);
+const optionalText = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().max(200).optional(),
+);
+
+export const JOURNAL_ENTRIES_DEFAULT_PAGE_SIZE = 50;
+export const JOURNAL_ENTRIES_MAX_PAGE_SIZE = 200;
+
+export const listJournalEntriesQuerySchema = z.object({
+  status: z.preprocess((value) => (value === '' ? undefined : value), journalEntryStatusSchema.optional()),
+  source: z.preprocess((value) => (value === '' ? undefined : value), journalEntrySourceSchema.optional()),
+  /** An automatic entry's document type ('sales_invoice'…); also matches 'payment_fx:<id>' style keys. */
+  sourceType: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().regex(/^[a-z0-9_]{1,64}$/).optional(),
+  ),
+  fromDate: optionalIsoDate,
+  toDate: optionalIsoDate,
+  /** Part of the entry number. */
+  entryNumber: optionalText,
+  /** Part of the description (or the entry number). */
+  search: optionalText,
+  /** Entries with at least one line on this account. */
+  accountId: optionalUuid,
+  /** The entry's total (sum of its debits), in minor units. */
+  minAmountMinorUnits: optionalMinor,
+  maxAmountMinorUnits: optionalMinor,
+  branchId: optionalUuid,
+  limit: z.coerce.number().int().min(1).max(JOURNAL_ENTRIES_MAX_PAGE_SIZE).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+export type ListJournalEntriesQueryDto = z.infer<typeof listJournalEntriesQuerySchema>;
+
+/** One row of the paged list: the entry plus its total (sum of debits). */
+export const journalEntryListItemSchema = journalEntrySchema.extend({
+  totalAmount: moneySchema,
+});
+export type JournalEntryListItemDto = z.infer<typeof journalEntryListItemSchema>;
+
+export const journalEntryPageSchema = z.object({
+  items: z.array(journalEntryListItemSchema),
+  total: z.number().int(),
+  limit: z.number().int(),
+  offset: z.number().int(),
+});
+export type JournalEntryPageDto = z.infer<typeof journalEntryPageSchema>;
+
+/** POST /journal-entries/bulk-post — posts each draft with the same checks as a single post. */
+export const JOURNAL_ENTRIES_BULK_POST_MAX = 200;
+
+export const bulkPostJournalEntriesSchema = z.object({
+  ids: z
+    .array(z.string().uuid())
+    .min(1)
+    .max(JOURNAL_ENTRIES_BULK_POST_MAX)
+    .transform((ids) => [...new Set(ids)]),
+});
+export type BulkPostJournalEntriesDto = z.infer<typeof bulkPostJournalEntriesSchema>;
+
+export const bulkPostJournalEntryResultSchema = z.object({
+  id: z.string().uuid(),
+  ok: z.boolean(),
+  entryNumber: z.string().nullable(),
+  /** On failure: the error code and its (Arabic) message. */
+  code: z.string().nullable(),
+  message: z.string().nullable(),
+});
+export type BulkPostJournalEntryResultDto = z.infer<typeof bulkPostJournalEntryResultSchema>;
+
+export const bulkPostJournalEntriesResultSchema = z.object({
+  posted: z.number().int(),
+  failed: z.number().int(),
+  results: z.array(bulkPostJournalEntryResultSchema),
+});
+export type BulkPostJournalEntriesResultDto = z.infer<typeof bulkPostJournalEntriesResultSchema>;
+
 export const reverseJournalEntrySchema = z.object({
   reversalDate: isoDate.optional(),
   description: z.string().nullable().optional(),

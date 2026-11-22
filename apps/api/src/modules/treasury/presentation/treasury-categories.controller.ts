@@ -38,7 +38,7 @@ export class TreasuryCategoriesController {
     @CurrentTenantSchema() schema: string,
     @Body(new ZodValidationPipe(createTreasuryCategorySchema)) body: CreateTreasuryCategoryDto,
   ): Promise<TreasuryCategoryDto> {
-    return this.service.create(this.connections.getClient(schema), body);
+    return this.service.create(this.connections.getClient(schema), schema, body);
   }
 
   @Patch(':id')
@@ -47,7 +47,7 @@ export class TreasuryCategoriesController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodValidationPipe(updateTreasuryCategorySchema)) body: UpdateTreasuryCategoryDto,
   ): Promise<TreasuryCategoryDto> {
-    return this.service.update(this.connections.getClient(schema), id, body);
+    return this.service.update(this.connections.getClient(schema), schema, id, body);
   }
 
   @Delete(':id')

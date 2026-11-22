@@ -93,6 +93,17 @@ export class KyselyOutboxEventRepository implements OutboxEventRepository {
     return Object.fromEntries(rows.map((row) => [row.status, Number(row.count)]));
   }
 
+  async countUnprocessed(db: Kysely<TenantDatabase>, eventTypes: string[]): Promise<number> {
+    if (eventTypes.length === 0) return 0;
+    const row = await db
+      .selectFrom('outbox_events')
+      .select(sql<string>`count(*)`.as('count'))
+      .where('event_type', 'in', eventTypes)
+      .where('status', 'in', ['pending', 'processing', 'failed'])
+      .executeTakeFirst();
+    return Number(row?.count ?? 0);
+  }
+
   async requeueFailed(db: Kysely<TenantDatabase>, id: string): Promise<boolean> {
     const result = await db
       .updateTable('outbox_events')

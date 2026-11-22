@@ -26,7 +26,7 @@ import type {
 } from '../../domain/stock-count.entity';
 import { BusinessRuleError } from '../errors';
 import { StockMovementsService } from './stock-movements.service';
-import { InventoryValuationEventsService } from './inventory-valuation-events.service';
+import { InventoryValuationEventsService, type ValuationEntryInput } from './inventory-valuation-events.service';
 import { assertStockDocumentDate } from '../../../../shared/time/stock-document-date';
 
 const NUMBERING: Record<StockCountKind, { documentType: string; prefix: string }> = {
@@ -283,6 +283,15 @@ export class StockCountsService {
           if (change.quantityDelta > 0) increase = increase.add(change.value);
           else decrease = decrease.add(change.value);
         }
+        // One entry per variant and direction (migration 0135: its category's inventory account);
+        // the valuation service merges equal kinds of the same variant.
+        const entries: ValuationEntryInput[] = result
+          .filter((change) => change.value.currency === currency)
+          .map((change) => ({
+            kind: count.kind === 'opening' ? 'opening' : change.quantityDelta > 0 ? 'adjustment_gain' : 'adjustment_loss',
+            amount: change.value,
+            productVariantId: change.productVariantId,
+          }));
         // The journal entry: opening → Inventory / Opening balances; stocktake → gain / loss.
         await this.valuationEvents.write(trx, {
           schema,
@@ -293,13 +302,7 @@ export class StockCountsService {
           entryDate: count.countDate,
           description:
             count.kind === 'opening' ? `رصيد أول المدة ${count.countNumber}` : `فروق جرد ${count.countNumber}`,
-          entries:
-            count.kind === 'opening'
-              ? [{ kind: 'opening', amount: increase }]
-              : [
-                  { kind: 'adjustment_gain', amount: increase },
-                  { kind: 'adjustment_loss', amount: decrease },
-                ],
+          entries,
         });
         await this.outbox.write(trx, 'inventory.stock_count.posted', {
           schema,

@@ -7,8 +7,26 @@ export interface OnOutboxEventOptions {
    * The handler belongs to an optional module: it runs only for tenants
    * that have this feature enabled, and is skipped (event still marked
    * processed) for everyone else — see outbox-feature-gate.ts.
+   *
+   * Because a skipped event is consumed for good, a feature that gates
+   * outbox handlers cannot be switched off while events those handlers
+   * still have to process are waiting — FeatureTogglesService refuses it
+   * (and asks for explicit confirmation otherwise). It finds those events
+   * through featureGatedOutboxEvents() below.
    */
   requiresFeature?: FeatureKey;
+}
+
+/** featureKey → the outbox event types at least one of its gated handlers listens to. */
+const gatedEvents = new Map<FeatureKey, Set<string>>();
+
+/**
+ * The outbox event types a feature's gated handlers consume (filled as the
+ * listener classes are loaded, i.e. before the app serves any request).
+ * Empty for a feature that gates no outbox handler.
+ */
+export function featureGatedOutboxEvents(featureKey: FeatureKey): string[] {
+  return [...(gatedEvents.get(featureKey) ?? [])];
 }
 
 /**
@@ -28,6 +46,8 @@ export const OnOutboxEvent =
   (target, propertyKey, descriptor: PropertyDescriptor) => {
     const featureKey = options.requiresFeature;
     if (featureKey) {
+      if (!gatedEvents.has(featureKey)) gatedEvents.set(featureKey, new Set());
+      gatedEvents.get(featureKey)!.add(event);
       const handler = descriptor.value as (payload: { schema: string }, ...rest: unknown[]) => unknown;
       descriptor.value = async function gatedOutboxHandler(this: unknown, payload: { schema: string }, ...rest: unknown[]) {
         if (!(await isOutboxFeatureEnabled(payload.schema, featureKey))) return undefined;

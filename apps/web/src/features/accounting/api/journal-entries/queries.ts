@@ -1,6 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  BulkPostJournalEntriesResultDto,
   CreateJournalEntryDto,
+  JournalEntryPageDto,
+  JournalEntrySource,
   JournalEntryDto,
   JournalEntryStatus,
   JournalEntryWithLinesDto,
@@ -34,6 +37,51 @@ export function useJournalEntries(filters: JournalEntryFilters = {}) {
   return useQuery({
     queryKey: [...LIST_KEY, filters],
     queryFn: () => apiGet<JournalEntryDto[]>(`/journal-entries${buildQuery(filters)}`),
+  });
+}
+
+/** The journal list's filters — all applied on the server. */
+export interface JournalEntryPageFilters extends JournalEntryFilters {
+  source?: JournalEntrySource;
+  sourceType?: string;
+  entryNumber?: string;
+  search?: string;
+  accountId?: string;
+  minAmountMinorUnits?: string;
+  maxAmountMinorUnits?: string;
+  branchId?: string;
+}
+
+function buildPageQuery(filters: JournalEntryPageFilters, limit: number, offset: number): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+  }
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+  return `?${params.toString()}`;
+}
+
+/** One server page of journal entries (newest first) with the total count. */
+export function useJournalEntriesPage(filters: JournalEntryPageFilters, page: { limit: number; offset: number }) {
+  return useQuery({
+    queryKey: [...LIST_KEY, 'page', filters, page.limit, page.offset],
+    queryFn: () => apiGet<JournalEntryPageDto>(`/journal-entries${buildPageQuery(filters, page.limit, page.offset)}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** ترحيل المحدد — each draft posted on its own; the answer lists what posted and why the rest didn't. */
+export function useBulkPostJournalEntries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => apiPost<BulkPostJournalEntriesResultDto>('/journal-entries/bulk-post', { ids }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      for (const key of [['party-statement'], ['party-balances'], ['customers'], ['suppliers'], ['treasury'], ['ledger-integrity']]) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
   });
 }
 

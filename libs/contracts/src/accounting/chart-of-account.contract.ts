@@ -16,6 +16,8 @@ export const chartOfAccountSchema = z.object({
   isGroup: z.boolean(),
   isSystem: z.boolean(),
   isActive: z.boolean(),
+  /** An expense account counted as cost of sales (gross profit); a flagged group covers its subtree. */
+  isCostOfSales: z.boolean(),
   notes: z.string().nullable(),
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
@@ -30,6 +32,8 @@ export const createChartOfAccountSchema = z.object({
   normalBalance: normalBalanceSchema,
   parentId: z.string().uuid().nullable().optional(),
   isGroup: z.boolean().optional(),
+  /** Only valid on expense accounts (checked by the server). */
+  isCostOfSales: z.boolean().optional(),
   notes: z.string().nullable().optional(),
   customFields: z.record(z.unknown()).optional(),
 });
@@ -39,13 +43,16 @@ export type CreateChartOfAccountDto = z.infer<typeof createChartOfAccountSchema>
 // accountType/normalBalance/parentId/isGroup are immutable after creation
 // (ChartOfAccountsService — changing an account's type or place in the
 // tree after it may already be in use would silently corrupt reporting).
-// Renaming (code, name), deactivating, and custom fields remain editable,
+// Renaming (code, name), deactivating, the cost-of-sales flag (expense
+// accounts only — a reporting classification, it moves no balance) and
+// custom fields remain editable,
 // matching the master doc's "fully editable afterward" for the seeded
 // template (root accounts excepted — see the service's own guard).
 export const updateChartOfAccountSchema = z.object({
   code: z.string().min(1).optional(),
   name: z.string().min(1).optional(),
   isActive: z.boolean().optional(),
+  isCostOfSales: z.boolean().optional(),
   notes: z.string().nullable().optional(),
   customFields: z.record(z.unknown()).optional(),
 });

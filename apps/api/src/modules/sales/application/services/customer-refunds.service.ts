@@ -15,6 +15,7 @@ import { NumberingSequencesService } from '../../../settings/application/service
 import { CustomerLedgerSource } from '../../infrastructure/statements/customer-ledger.source';
 import { BusinessRuleError } from '../errors';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 
 export const CUSTOMER_REFUND_POSTED = 'sales.customer_refund.posted';
 export const CUSTOMER_REFUND_CANCELLED = 'sales.customer_refund.cancelled';
@@ -97,6 +98,7 @@ export class CustomerRefundsService {
 
     await withTransaction(db, async (trx) => {
       // One refund at a time per customer, so two can't both spend the same credit.
+      await assertDocumentDate(trx, input.refundDate);
       await lockRowsForUpdate(trx, 'customers', [input.customerId]);
       const customer = await trx.selectFrom('customers').select(['id', 'name']).where('id', '=', input.customerId).executeTakeFirst();
       if (!customer) throw entityNotFound('CUSTOMER', input.customerId);
@@ -173,6 +175,8 @@ export class CustomerRefundsService {
       if (row.status !== 'posted') {
         throw new BusinessRuleError('The refund is already cancelled.', { code: 'CUSTOMER_REFUND.ALREADY_CANCELLED' });
       }
+      // The reversal is dated today.
+      await assertDocumentDate(trx, null);
       if (row.pos_session_id) {
         const session = await trx.selectFrom('pos_sessions').select('status').where('id', '=', row.pos_session_id).executeTakeFirst();
         // A closed shift's cash count is final — its refunds stay.

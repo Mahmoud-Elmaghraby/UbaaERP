@@ -48,7 +48,7 @@ export class FeatureTogglesController {
     @Body(new ZodValidationPipe(updateFeatureToggleSchema)) body: UpdateFeatureToggleDto,
   ): Promise<FeatureToggleDto> {
     const db = this.connections.getClient(schema);
-    const row = await this.service.setEnabled(db, schema, featureKey, body.enabled);
+    const row = await this.service.setEnabled(db, schema, featureKey, body.enabled, { confirm: body.confirm });
     return featureToggleSchema.parse(row);
   }
 }

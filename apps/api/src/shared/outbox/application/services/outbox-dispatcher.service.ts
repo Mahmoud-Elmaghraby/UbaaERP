@@ -128,6 +128,9 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
       try {
         const payload = event.payload as unknown as DomainEventPayload & { occurredAt: string };
         const revived: DomainEventPayload = { ...payload, occurredAt: new Date(payload.occurredAt) };
+        // A listener gated by a feature that is off for this tenant returns without doing
+        // anything and the row is still marked processed — by design, see the decision note in
+        // shared/events/outbox-feature-gate.ts (the Modules toggle guards against losing postings).
         await this.emitter.emitAsync(event.eventType, revived);
         await this.repository.markProcessed(db, event.id);
       } catch (err) {

@@ -7,6 +7,15 @@ import { useFeatureToggles, useUpdateFeatureToggle } from './queries';
 import { ModuleSettingsLinks } from './module-settings-links';
 import { ApiError, refreshSession } from '../../lib/api-client';
 import { SectionCard } from '../../components/document/document-layout';
+import { confirmDialog } from '../../components/feedback/confirm-dialog';
+
+/**
+ * Modules whose documents feed the ledger. Switching one off is confirmed in a dialog that says
+ * what happens to the books. For Accounting the API also refuses while events are still waiting
+ * to be posted, and requires the confirmation (`confirm: true`) — documents recorded while it is
+ * off are never posted, not even after it is switched back on.
+ */
+const FINANCIAL_FEATURES = ['accounting', 'pos', 'cheques', 'sales.sales_orders', 'sales.deliveries'];
 
 /** How the switches are grouped on screen. A key missing here still shows, under "other". */
 const GROUPS: { key: string; features: string[] }[] = [
@@ -54,8 +63,20 @@ export function ModulesTab() {
   }, [toggles]);
 
   async function handleToggle(toggle: FeatureToggleDto, enabled: boolean) {
+    const financial = !enabled && FINANCIAL_FEATURES.includes(toggle.featureKey);
+    if (financial) {
+      const confirmed = await confirmDialog(t(`settings.modules.disableConfirm.${toggle.featureKey.replace(/\./g, '__')}`), {
+        title: t('settings.modules.disableConfirmTitle', { name: t(`settings.modules.features.${toggle.featureKey}`) }),
+        confirmLabel: t('settings.modules.disableConfirmAction'),
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+    }
     try {
-      await updateToggle.mutateAsync({ featureKey: toggle.featureKey, input: { enabled } });
+      await updateToggle.mutateAsync({
+        featureKey: toggle.featureKey,
+        input: financial ? { enabled, confirm: true } : { enabled },
+      });
       await refreshSession();
       toast.success(enabled ? t('settings.modules.turnedOn') : t('settings.modules.turnedOff'));
     } catch (err) {

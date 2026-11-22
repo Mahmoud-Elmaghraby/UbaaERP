@@ -5,12 +5,15 @@ import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { companyCurrency, LedgerCheckRegistry, type LedgerCheckRow } from '../../../../shared/integrity/ledger-checks';
 import { AccountingSettingsService } from './accounting-settings.service';
 import { resolveTreasuryAccount } from './treasury-account-resolver';
+import { inventoryAccountsInUse, receivableAccountsInUse } from './posting-accounts';
 
 const MAX_LISTED = 15;
 
 interface Group {
   key: LedgerCheckRow['key'];
   accountId: string | null;
+  /** Every ledger account the sub-ledger posts to: accountId, plus category / customer-group accounts (migration 0135). */
+  accountIds: string[];
   labels: string[];
   side: LedgerCheckRow['side'];
   subledgerMinor: bigint;
@@ -40,6 +43,13 @@ export class LedgerIntegrityService {
       companyCurrency(db),
     ]);
 
+    // Stock and receivables may sit on several accounts (product categories / customer groups,
+    // migration 0135): the row compares the sub-ledger with all of them together.
+    const extraAccounts: Partial<Record<string, string[]>> = {
+      inventoryAccountId: await inventoryAccountsInUse(db, settings),
+      accountsReceivableAccountId: await receivableAccountsInUse(db, settings),
+    };
+
     // Treasuries sharing one account (e.g. several cash boxes on the cash mapping) are one row.
     const groups = new Map<string, Group>();
     for (const check of checks) {
@@ -62,9 +72,16 @@ export class LedgerIntegrityService {
         if (group.link !== check.link) group.link = check.key === 'treasury' ? '/treasury' : group.link;
         continue;
       }
+      const accountIds =
+        'setting' in check.account && extraAccounts[check.account.setting]?.length
+          ? extraAccounts[check.account.setting]!
+          : accountId
+            ? [accountId]
+            : [];
       groups.set(id, {
         key: check.key,
-        accountId,
+        accountId: accountId ?? accountIds[0] ?? null,
+        accountIds,
         labels: check.label ? [check.label] : [],
         side: check.side,
         subledgerMinor: check.subledgerMinor,
@@ -96,13 +113,16 @@ export class LedgerIntegrityService {
       };
     }
     const accountId = group.accountId;
-    const account = await db.selectFrom('chart_of_accounts').select(['code', 'name']).where('id', '=', accountId).executeTakeFirst();
+    const accountIds = group.accountIds.length ? group.accountIds : [accountId];
+    const accounts = await db.selectFrom('chart_of_accounts').select(['id', 'code', 'name']).where('id', 'in', accountIds).execute();
+    const ordered = accountIds.map((id) => accounts.find((a) => a.id === id)).filter((a) => !!a);
+    const account = ordered.length ? { code: ordered.map((a) => a.code).join('، '), name: ordered.map((a) => a.name).join('، ') } : undefined;
 
     const posted = db
       .selectFrom('journal_entry_lines as l')
       .innerJoin('journal_entries as e', 'e.id', 'l.journal_entry_id')
       .where('e.status', '=', 'posted')
-      .where('l.account_id', '=', accountId);
+      .where('l.account_id', 'in', accountIds);
     const sumOf = (rows: { debit: string | null; credit: string | null } | undefined) =>
       BigInt(rows?.debit ?? '0') - BigInt(rows?.credit ?? '0');
     const totals = await posted

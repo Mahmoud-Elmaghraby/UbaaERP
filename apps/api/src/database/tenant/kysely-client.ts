@@ -291,6 +291,20 @@ export interface ProductCategoriesTable {
   is_active: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Migration 0135: posting accounts of the category (null = parent's, else the accounting default). */
+  revenue_account_id: Generated<string | null>;
+  cogs_account_id: Generated<string | null>;
+  inventory_account_id: Generated<string | null>;
+}
+
+/** Migration 0135: customer groups — a group may have its own receivable account. */
+export interface CustomerGroupsTable {
+  id: string;
+  name: string;
+  receivable_account_id: string | null;
+  is_active: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
 }
 
 /** Migration 0075. */
@@ -523,6 +537,8 @@ export interface CustomersTable {
   credit_limit_amount: Generated<string | null>;
   /** Migration 0110 — default sales rep. */
   sales_rep_id: Generated<string | null>;
+  /** Migration 0135 — its customer group (receivable account). */
+  customer_group_id: Generated<string | null>;
 }
 
 export interface SalesOrdersTable {
@@ -1063,6 +1079,8 @@ export interface PaymentsReceivedTable {
   cheque_endorsed_to_payment_id: Generated<string | null>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0135 — settlement (early-payment) discount: Σ of its allocations' discounts. */
+  settlement_discount_amount: Generated<string>;
 }
 
 /** Migration 0111 — installment schedule (التقسيط) of a sales invoice. */
@@ -1084,6 +1102,8 @@ export interface PaymentAllocationsTable {
   allocated_amount_amount: string;
   allocated_amount_currency: string;
   created_at: Generated<Date>;
+  /** Migration 0135 — part of allocated_amount that is a settlement discount, not cash. */
+  settlement_discount_amount: Generated<string>;
 }
 
 /** Migration 0090 — Supplier Payments (Purchases mirror of payments_received). */
@@ -1626,6 +1646,38 @@ export interface FixedAssetsTable {
   updated_at: Generated<Date>;
 }
 
+/** Migration 0136 — prepaid expense / deferred revenue schedules. Amounts in minor units (tenant currency). */
+export interface AmortisationSchedulesTable {
+  id: string;
+  kind: string;
+  name: string;
+  total_amount: string;
+  start_month: string;
+  months: number;
+  balance_account_id: string;
+  pnl_account_id: string;
+  cost_center_id: string | null;
+  branch_id: string | null;
+  status: Generated<string>;
+  notes: string | null;
+  activated_at: Date | null;
+  cancelled_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface AmortisationScheduleLinesTable {
+  id: string;
+  schedule_id: string;
+  line_no: number;
+  period_end: string;
+  amount: string;
+  journal_entry_id: string | null;
+  posted_at: Date | null;
+  last_error: string | null;
+  last_attempt_at: Date | null;
+}
+
 export interface FixedAssetDepreciationsTable {
   id: string;
   fixed_asset_id: string;
@@ -1773,6 +1825,7 @@ export interface TenantDatabase {
   sales_invoice_lines: SalesInvoiceLinesTable;
   payments_received: PaymentsReceivedTable;
   payment_allocations: PaymentAllocationsTable;
+  customer_groups: CustomerGroupsTable;
   sales_invoice_installments: SalesInvoiceInstallmentsTable;
   supplier_payments: SupplierPaymentsTable;
   supplier_payment_allocations: SupplierPaymentAllocationsTable;
@@ -1791,6 +1844,8 @@ export interface TenantDatabase {
   recurring_journal_entries: RecurringJournalEntriesTable;
   fixed_assets: FixedAssetsTable;
   fixed_asset_depreciations: FixedAssetDepreciationsTable;
+  amortisation_schedules: AmortisationSchedulesTable;
+  amortisation_schedule_lines: AmortisationScheduleLinesTable;
   budgets: BudgetsTable;
   budget_lines: BudgetLinesTable;
   bank_statement_lines: BankStatementLinesTable;
@@ -1870,6 +1925,8 @@ export interface ChartOfAccountsTable {
   custom_fields: unknown;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Migration 0133: an expense account counted as cost of sales (gross profit); covers its subtree. */
+  is_cost_of_sales: Generated<boolean>;
 }
 
 export interface FiscalYearsTable {
@@ -1985,6 +2042,9 @@ export interface AccountingSettingsTable {
   employee_advances_account_id: Generated<string | null>;
   salaries_expense_account_id: Generated<string | null>;
   salaries_payable_account_id: Generated<string | null>;
+  /** Migration 0135 — post sales revenue before discounts; discounts to sales_discount_account_id. */
+  show_discounts_gross: Generated<boolean>;
+  sales_discount_account_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

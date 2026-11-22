@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
@@ -7,6 +7,7 @@ import type { AccountingPeriod } from '../../domain/accounting-period.entity';
 import { BusinessRuleError } from '../errors';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { FiscalYearsService } from './fiscal-years.service';
+import { countPeriodPendingWork, hasPendingWork, type PeriodPendingWork } from './period-pending-work';
 
 /**
  * Accounting periods (CLAUDE.md §10 — step 5, Accounting, Stage 1). No
@@ -17,6 +18,7 @@ import { FiscalYearsService } from './fiscal-years.service';
  */
 @Injectable()
 export class AccountingPeriodsService {
+  private readonly logger = new Logger(AccountingPeriodsService.name);
   constructor(
     @Inject(ACCOUNTING_PERIOD_REPOSITORY) private readonly repository: AccountingPeriodRepository,
     // Optional so unit tests that build the service by hand keep working; Nest always provides it.
@@ -33,7 +35,13 @@ export class AccountingPeriodsService {
     return period;
   }
 
-  async close(db: Kysely<TenantDatabase>, id: string): Promise<AccountingPeriod> {
+  /**
+   * Closes a period. Refused (ACCOUNTING_PERIOD.HAS_PENDING, with the counts in `data`) while the
+   * period still has draft journal entries or outbox events that have not reached the ledger —
+   * closing would strand them: a draft could no longer be posted, a pending event would fail.
+   * `force` closes anyway (the accountant saw the counts and confirmed).
+   */
+  async close(db: Kysely<TenantDatabase>, id: string, options: { force?: boolean } = {}): Promise<AccountingPeriod> {
     const period = await this.getById(db, id);
     if (period.status === 'closed') {
       throw new BusinessRuleError(`Period "${period.name}" is already closed.`, {
@@ -41,8 +49,35 @@ export class AccountingPeriodsService {
         params: { name: period.name },
       });
     }
-    const updated = await this.repository.updateStatus(db, id, 'closed');
-    return updated!;
+    return withTransaction(db, async (trx) => {
+      // Lock the period first: postings dated in it hold FOR SHARE on the same row (document-date
+      // guard), so this waits for in-flight ones and the count below sees their outbox rows.
+      await trx.selectFrom('accounting_periods').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+      const work = await this.pendingWork(trx, period.startDate, period.endDate);
+      if (hasPendingWork(work)) {
+        if (!options.force) {
+          throw new BusinessRuleError(
+            `Period "${period.name}" still has ${work.drafts} draft entr(y/ies), ${work.pending} pending and ` +
+              `${work.failed} failed accounting event(s).`,
+            {
+              code: 'ACCOUNTING_PERIOD.HAS_PENDING',
+              params: { name: period.name, ...work },
+              data: { ...work },
+            },
+          );
+        }
+        this.logger.warn(
+          `Period "${period.name}" closed with force over ${work.drafts} draft(s), ${work.pending} pending and ${work.failed} failed event(s).`,
+        );
+      }
+      const updated = await this.repository.updateStatus(trx, id, 'closed');
+      return updated!;
+    });
+  }
+
+  /** Draft entries and unprocessed / failed accounting events dated inside [startDate, endDate]. */
+  pendingWork(db: Kysely<TenantDatabase>, startDate: string, endDate: string): Promise<PeriodPendingWork> {
+    return countPeriodPendingWork(db, startDate, endDate);
   }
 
   async reopen(db: Kysely<TenantDatabase>, id: string): Promise<AccountingPeriod> {

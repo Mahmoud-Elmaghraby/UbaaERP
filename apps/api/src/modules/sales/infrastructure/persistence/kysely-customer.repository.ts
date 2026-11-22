@@ -23,6 +23,7 @@ function toDomain(row: Selectable<CustomersTable>): Customer {
     isSystemDefault: row.is_system_default,
     priceListId: row.price_list_id,
     salesRepId: row.sales_rep_id,
+    customerGroupId: row.customer_group_id ?? null,
     creditLimitMinor: row.credit_limit_amount === null ? null : BigInt(row.credit_limit_amount),
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     createdAt: row.created_at,
@@ -67,6 +68,7 @@ export class KyselyCustomerRepository implements CustomerRepository {
         is_system_default: false,
         price_list_id: input.priceListId ?? null,
         sales_rep_id: input.salesRepId ?? null,
+        customer_group_id: input.customerGroupId ?? null,
         credit_limit_amount: input.creditLimitMinor == null ? null : input.creditLimitMinor.toString(),
         custom_fields: JSON.stringify(input.customFields ?? {}),
       })
@@ -94,6 +96,7 @@ export class KyselyCustomerRepository implements CustomerRepository {
         ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
         ...(input.priceListId !== undefined ? { price_list_id: input.priceListId } : {}),
         ...(input.salesRepId !== undefined ? { sales_rep_id: input.salesRepId } : {}),
+        ...(input.customerGroupId !== undefined ? { customer_group_id: input.customerGroupId } : {}),
         ...(input.creditLimitMinor !== undefined
           ? { credit_limit_amount: input.creditLimitMinor === null ? null : input.creditLimitMinor.toString() }
           : {}),

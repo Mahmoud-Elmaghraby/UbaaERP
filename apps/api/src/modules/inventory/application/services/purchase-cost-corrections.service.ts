@@ -5,7 +5,7 @@ import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { STOCK_MOVEMENT_REPOSITORY, type StockMovementRepository } from '../ports/stock-movement.repository';
 import { STOCK_LEVEL_REPOSITORY, type StockLevelRepository } from '../ports/stock-level.repository';
 import { StockMovementsService } from './stock-movements.service';
-import { InventoryValuationEventsService } from './inventory-valuation-events.service';
+import { InventoryValuationEventsService, type ValuationEntryInput } from './inventory-valuation-events.service';
 import {
   INVENTORY_VALUATION_POSTED,
   type InventoryValuationSource,
@@ -66,14 +66,15 @@ export class PurchaseCostCorrectionsService {
     if (differences.length === 0) return;
     await this.stockLevels.lockVariants(trx, variantIds);
 
-    const currency = differences[0].amount.currency;
-    let toInventory = Money.zero(currency);
-    let toCogs = Money.zero(currency);
+    // Per variant (migration 0135: its category's inventory / COGS account).
+    const entries: ValuationEntryInput[] = [];
     for (const difference of differences) {
       const amount = Money.fromMinorUnits(BigInt(difference.amount.amountMinorUnits), difference.amount.currency);
       const result = await this.revalue(trx, difference, amount);
-      toInventory = toInventory.add(result.toInventory);
-      toCogs = toCogs.add(result.toCogs);
+      entries.push(
+        { kind: 'price_difference_inventory', amount: result.toInventory, productVariantId: difference.productVariantId },
+        { kind: 'price_difference_cogs', amount: result.toCogs, productVariantId: difference.productVariantId },
+      );
     }
 
     await this.valuationEvents.write(trx, {
@@ -84,10 +85,7 @@ export class PurchaseCostCorrectionsService {
       documentNumber: input.invoiceNumber,
       entryDate: input.entryDate,
       description: `فرق سعر الشراء — ${input.invoiceNumber ?? ''}`.trim(),
-      entries: [
-        { kind: 'price_difference_inventory', amount: toInventory },
-        { kind: 'price_difference_cogs', amount: toCogs },
-      ],
+      entries,
     });
   }
 
@@ -102,7 +100,7 @@ export class PurchaseCostCorrectionsService {
   async applyReceiptDifferences(
     trx: Kysely<TenantDatabase>,
     differences: readonly PurchasePriceDifference[],
-  ): Promise<{ toInventory: Money; toCogs: Money } | null> {
+  ): Promise<{ toInventory: Money; toCogs: Money; entries: ValuationEntryInput[] } | null> {
     const priced = differences.filter((d) => d.amount.amountMinorUnits !== '0');
     if (priced.length === 0) return null;
     const stockItems = await this.stockMovements.stockItemVariantIds(
@@ -115,13 +113,18 @@ export class PurchaseCostCorrectionsService {
     const currency = applicable[0].amount.currency;
     let toInventory = Money.zero(currency);
     let toCogs = Money.zero(currency);
+    const entries: ValuationEntryInput[] = [];
     for (const difference of applicable) {
       const amount = Money.fromMinorUnits(BigInt(difference.amount.amountMinorUnits), difference.amount.currency);
       const result = await this.revalue(trx, difference, amount);
       toInventory = toInventory.add(result.toInventory);
       toCogs = toCogs.add(result.toCogs);
+      entries.push(
+        { kind: 'price_difference_inventory', amount: result.toInventory, productVariantId: difference.productVariantId },
+        { kind: 'price_difference_cogs', amount: result.toCogs, productVariantId: difference.productVariantId },
+      );
     }
-    return { toInventory, toCogs };
+    return { toInventory, toCogs, entries };
   }
 
   /**
@@ -151,7 +154,7 @@ export class PurchaseCostCorrectionsService {
     const lines = input.lines.filter((line) => stockItems.has(line.productVariantId));
     if (lines.length === 0) return;
 
-    let difference = Money.zero(lines[0].value.currency);
+    const entries: ValuationEntryInput[] = [];
     for (const line of lines) {
       const returned = await this.movements.sumForReference(
         trx,
@@ -173,7 +176,7 @@ export class PurchaseCostCorrectionsService {
         Math.min(line.baseQuantity, returned.quantity),
         returned.quantity,
       );
-      difference = difference.add(line.value.subtract(cost));
+      entries.push({ kind: 'return_price_difference', amount: line.value.subtract(cost), productVariantId: line.productVariantId });
     }
 
     await this.valuationEvents.write(trx, {
@@ -184,7 +187,7 @@ export class PurchaseCostCorrectionsService {
       documentNumber: input.debitNoteNumber,
       entryDate: input.entryDate,
       description: `فرق تكلفة مرتجع مشتريات — ${input.debitNoteNumber ?? ''}`.trim(),
-      entries: [{ kind: 'return_price_difference', amount: difference }],
+      entries,
     });
   }
 

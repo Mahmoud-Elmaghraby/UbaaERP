@@ -65,6 +65,10 @@ export interface AccountingSettings {
   employeeAdvancesAccountId: string | null;
   salariesExpenseAccountId: string | null;
   salariesPayableAccountId: string | null;
+  /** Migration 0135: sales revenue before discounts, the discounts debited to salesDiscountAccountId (خصم مسموح به). */
+  showDiscountsGross: boolean;
+  /** Migration 0135: discounts allowed — gross-posted invoice discounts and receipts' settlement discounts. */
+  salesDiscountAccountId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -99,4 +103,6 @@ export interface UpdateAccountingSettingsInput {
   employeeAdvancesAccountId?: string | null;
   salariesExpenseAccountId?: string | null;
   salariesPayableAccountId?: string | null;
+  showDiscountsGross?: boolean;
+  salesDiscountAccountId?: string | null;
 }

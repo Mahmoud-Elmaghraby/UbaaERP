@@ -26,7 +26,7 @@ import { AccountPicker } from '../account-picker';
 import { usePostableAccounts } from '../../hooks/use-postable-accounts';
 import { ApiError } from '../../../../lib/api-client';
 
-type MappingName = Exclude<keyof UpdateAccountingSettingsDto, 'requireEntryApproval' | 'reviewAutoEntries'>;
+type MappingName = Exclude<keyof UpdateAccountingSettingsDto, 'requireEntryApproval' | 'reviewAutoEntries' | 'showDiscountsGross'>;
 
 /** Grouped the way an accountant thinks about them; every mapping the auto-posting listeners read. */
 const MAPPING_GROUPS: { titleKey: string; fields: { name: MappingName; labelKey: string }[] }[] = [
@@ -36,6 +36,7 @@ const MAPPING_GROUPS: { titleKey: string; fields: { name: MappingName; labelKey:
       { name: 'accountsReceivableAccountId', labelKey: 'accounting.settings.accountsReceivable' },
       { name: 'revenueAccountId', labelKey: 'accounting.settings.revenue' },
       { name: 'salesReturnsContraAccountId', labelKey: 'accounting.settings.salesReturnsContra' },
+      { name: 'salesDiscountAccountId', labelKey: 'accounting.settings.salesDiscount' },
     ],
   },
   {
@@ -98,6 +99,8 @@ const MAPPING_FIELDS = MAPPING_GROUPS.flatMap((group) => group.fields);
 const CONTROL_FIELDS = [
   { name: 'requireEntryApproval', labelKey: 'accounting.settings.requireEntryApproval' },
   { name: 'reviewAutoEntries', labelKey: 'accounting.settings.reviewAutoEntries' },
+  /** Migration 0135: sales revenue before discounts, the discounts on خصم مسموح به. */
+  { name: 'showDiscountsGross', labelKey: 'accounting.settings.showDiscountsGross' },
 ] as const;
 const CONTROLS_ID = 'accounting.settings.groups.controls';
 

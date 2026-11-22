@@ -1,7 +1,7 @@
 import { AccountingSettingsService } from './accounting-settings.service';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
@@ -14,6 +14,8 @@ import type {
   JournalEntry,
   JournalEntryWithLines,
   JournalEntryFilters,
+  JournalEntryPage,
+  JournalEntryPageRequest,
   CreateJournalEntryInput,
   UpdateJournalEntryInput,
   CreateJournalEntryLineInput,
@@ -22,6 +24,8 @@ import type {
   JournalLineParties,
 } from '../../domain/journal-entry.entity';
 import { BusinessRuleError, isPostgresUniqueViolation } from '../errors';
+import { DomainError } from '../../../../shared/errors/domain-errors';
+import { mainBranchId } from '../../../../shared/branches/branch-resolver';
 import { applyLineRules, loadLineRules, type LineRule } from './journal-line-rules';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { ChartOfAccountsService } from './chart-of-accounts.service';
@@ -39,8 +43,15 @@ import { TenantSettingsService } from '../../../settings/application/services/te
  * the one-way door that actually makes it count — see post()'s own
  * comment for why it re-validates the period, not just the balance.
  */
+/** One id's outcome in bulkPost(): the posted entry, or the domain error that stopped it. */
+export type BulkPostOutcome =
+  | { id: string; ok: true; entry: JournalEntryWithLines }
+  | { id: string; ok: false; entryNumber: string | null; error: DomainError | null };
+
 @Injectable()
 export class JournalEntriesService {
+  private readonly logger = new Logger(JournalEntriesService.name);
+
   constructor(
     @Inject(JOURNAL_ENTRY_REPOSITORY) private readonly entries: JournalEntryRepository,
     @Inject(JOURNAL_ENTRY_LINE_REPOSITORY) private readonly lines: JournalEntryLineRepository,
@@ -65,6 +76,22 @@ export class JournalEntriesService {
 
   list(db: Kysely<TenantDatabase>, filters?: JournalEntryFilters): Promise<JournalEntry[]> {
     return this.entries.list(db, filters);
+  }
+
+  /** One page of the list, newest first, with the total count (GET /journal-entries?limit=…). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: JournalEntryFilters,
+    page: JournalEntryPageRequest,
+  ): Promise<JournalEntryPage> {
+    if (
+      filters.minAmountMinorUnits !== undefined &&
+      filters.maxAmountMinorUnits !== undefined &&
+      filters.minAmountMinorUnits > filters.maxAmountMinorUnits
+    ) {
+      return Promise.resolve({ items: [], total: 0, limit: page.limit, offset: page.offset });
+    }
+    return this.entries.listPage(db, filters, page);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<JournalEntryWithLines> {
@@ -281,6 +308,53 @@ export class JournalEntriesService {
     return { ...updated, lines: entry.lines };
   }
 
+  /**
+   * Posts several drafts one by one with exactly post()'s checks (approval, open period, balance,
+   * line rules). Each entry stands alone: one failing doesn't stop or undo the others, and every
+   * id gets its own outcome. A branch-limited user (allowedBranchIds) can only post their
+   * branches' entries — the others come back as BRANCH.ACCESS_DENIED.
+   */
+  async bulkPost(
+    db: Kysely<TenantDatabase>,
+    ids: readonly string[],
+    options: { canApprove: boolean; allowedBranchIds?: string[] | null },
+  ): Promise<BulkPostOutcome[]> {
+    const allowed = options.allowedBranchIds && options.allowedBranchIds.length > 0 ? options.allowedBranchIds : null;
+    const mainBranch = allowed ? await mainBranchId(db) : null;
+    const outcomes: BulkPostOutcome[] = [];
+    for (const id of new Set(ids)) {
+      const entry = await this.entries.findById(db, id);
+      if (!entry) {
+        outcomes.push({ id, ok: false, entryNumber: null, error: entityNotFound('JOURNAL_ENTRY', id) });
+        continue;
+      }
+      if (allowed && !allowed.includes(entry.branchId ?? mainBranch ?? '')) {
+        outcomes.push({
+          id,
+          ok: false,
+          entryNumber: entry.entryNumber,
+          error: new BusinessRuleError(`Journal entry "${entry.entryNumber}" belongs to another branch.`, {
+            code: 'BRANCH.ACCESS_DENIED',
+          }),
+        });
+        continue;
+      }
+      try {
+        const posted = await this.post(db, id, { canApprove: options.canApprove });
+        outcomes.push({ id, ok: true, entry: posted });
+      } catch (err) {
+        if (err instanceof DomainError) {
+          outcomes.push({ id, ok: false, entryNumber: entry.entryNumber, error: err });
+        } else {
+          // Not a business rule (e.g. a lost connection): reported for this id, the rest still run.
+          this.logger.error(`Bulk post of journal entry ${id} failed`, err instanceof Error ? err.stack : String(err));
+          outcomes.push({ id, ok: false, entryNumber: entry.entryNumber, error: null });
+        }
+      }
+    }
+    return outcomes;
+  }
+
   async cancel(db: Kysely<TenantDatabase>, id: string): Promise<JournalEntry> {
     const entry = await this.entries.findById(db, id);
     if (!entry) throw entityNotFound('JOURNAL_ENTRY', id);
@@ -316,6 +390,9 @@ export class JournalEntriesService {
     options?: { reversalDate?: string; description?: string | null },
   ): Promise<JournalEntryWithLines> {
     const original = await this.getById(db, id);
+    // An automatic entry mirrors its document: reversing it by hand would leave the document
+    // out of the ledger. The document's own cancel / return / credit note undoes it.
+    assertManual(original);
     if (original.status !== 'posted') {
       throw new BusinessRuleError(
         `Journal entry "${original.entryNumber}" is "${original.status}" — only a posted entry can be reversed.`,

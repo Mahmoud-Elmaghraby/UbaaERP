@@ -32,6 +32,9 @@ export const accountingSettingsSchema = z.object({
   employeeAdvancesAccountId: z.string().uuid().nullable(),
   salariesExpenseAccountId: z.string().uuid().nullable(),
   salariesPayableAccountId: z.string().uuid().nullable(),
+  /** Migration 0135: revenue before discounts; discounts debited to salesDiscountAccountId. */
+  showDiscountsGross: z.boolean(),
+  salesDiscountAccountId: z.string().uuid().nullable(),
   notesPayableAccountId: z.string().uuid().nullable(),
   requireEntryApproval: z.boolean(),
   reviewAutoEntries: z.boolean(),
@@ -67,6 +70,8 @@ export const updateAccountingSettingsSchema = z.object({
   employeeAdvancesAccountId: z.string().uuid().nullable().optional(),
   salariesExpenseAccountId: z.string().uuid().nullable().optional(),
   salariesPayableAccountId: z.string().uuid().nullable().optional(),
+  showDiscountsGross: z.boolean().optional(),
+  salesDiscountAccountId: z.string().uuid().nullable().optional(),
   notesPayableAccountId: z.string().uuid().nullable().optional(),
   requireEntryApproval: z.boolean().optional(),
   reviewAutoEntries: z.boolean().optional(),

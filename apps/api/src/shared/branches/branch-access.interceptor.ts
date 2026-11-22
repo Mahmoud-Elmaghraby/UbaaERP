@@ -66,19 +66,19 @@ const PRINT_TYPES: Record<string, string> = {
   goods_receipt: 'goods-receipts',
   supplier_payment: 'supplier-payments',
   treasury_voucher: 'treasury-vouchers',
+  journal_entry: 'journal-entries',
 };
 
 /** Whole-company balance reports a branch-limited user can't open. */
 const COMPANY_WIDE = new Set([
   'accounting-reports/trial-balance',
   'accounting-reports/balance-sheet',
-  'accounting-reports/general-ledger',
   'accounting-reports/cash-flow-statement',
   'accounting-reports/vat-return',
   'ledger-integrity',
 ]);
 /** Reports that take a `branchId` and must be given one of the user's branches. */
-const BRANCH_REPORTS = new Set(['accounting-reports/income-statement', 'sales-reports/analysis', 'purchase-reports/analysis']);
+const BRANCH_REPORTS = new Set(['accounting-reports/income-statement', 'accounting-reports/general-ledger', 'sales-reports/analysis', 'purchase-reports/analysis']);
 
 /** Request fields naming a place the user must own. Destinations (toWarehouseId…) may be anywhere. */
 const PLACE_KEYS: Record<string, 'warehouses' | 'treasuries' | 'branches' | 'pos_sessions'> = {

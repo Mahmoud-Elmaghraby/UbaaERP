@@ -88,6 +88,11 @@ export const treasuryCategorySchema = z.object({
 });
 export type TreasuryCategoryDto = z.infer<typeof treasuryCategorySchema>;
 
+/**
+ * chartOfAccountId stays optional here because it depends on the tenant: while the Accounting
+ * module is on, the API requires it on every active item (TREASURY_CATEGORY.ACCOUNT_REQUIRED) and
+ * the item form marks it required; with Accounting off an item has no account.
+ */
 export const createTreasuryCategorySchema = z.object({
   kind: treasuryCategoryKindSchema,
   name: z.string().trim().min(1).max(120),

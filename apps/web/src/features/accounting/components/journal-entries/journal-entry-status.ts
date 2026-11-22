@@ -15,3 +15,41 @@ export function journalEntryStatusLabelKey(status: JournalEntryStatus): string {
 export function sourceRefKey(type: string): string {
   return type.split(':')[0]!;
 }
+
+/** The document types an automatic entry can come from (labels: accounting.journalEntries.sourceRef.<type>). */
+export const JOURNAL_SOURCE_TYPES = [
+  'sales_invoice',
+  'sales_credit_note',
+  'payment_received',
+  'customer_refund',
+  'cheque_collected',
+  'cheque_bounced',
+  'channel_settlement',
+  'pos_session',
+  'purchase_invoice',
+  'purchase_debit_note',
+  'supplier_payment',
+  'cheque_cleared',
+  'treasury_voucher',
+  'treasury_opening_balance',
+  'customer_opening_balance',
+  'supplier_opening_balance',
+  'stock_consumption',
+  'stock_restoration',
+  'inventory_goods_receipt',
+  'inventory_purchase_return',
+  'inventory_stock_adjustment',
+  'inventory_stock_count',
+  'inventory_opening_balance',
+  'inventory_stock_transfer',
+  'inventory_landed_cost',
+  'fixed_asset_depreciation',
+  'fixed_asset_disposal',
+  'bank_statement_line',
+  'payment_fx',
+  'hr_loan',
+  'hr_loan_repayment',
+  'hr_payroll',
+  'hr_payroll_payment',
+  'fiscal_year_closing',
+] as const;

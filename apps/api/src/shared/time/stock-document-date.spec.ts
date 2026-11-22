@@ -6,12 +6,16 @@ import { localIsoDate } from './local-date';
 /** A Kysely stand-in: accounting_periods returns `period`; app_settings returns 'documents.allowFutureDates'. */
 function dbWithPeriod(period: { name: string; status: string } | undefined, allowFutureDates?: boolean) {
   const query = (row: unknown) => {
-    const q = { select: () => q, where: () => q, executeTakeFirst: async () => row };
+    const q = { select: () => q, where: () => q, forShare: () => q, forUpdate: () => q, executeTakeFirst: async () => row };
     return q;
   };
   return {
     selectFrom: (table: string) =>
-      table === 'app_settings' ? query(allowFutureDates === undefined ? undefined : { value: allowFutureDates }) : query(period),
+      table === 'app_settings'
+        ? query(allowFutureDates === undefined ? undefined : { value: allowFutureDates })
+        : table === 'tenant_feature_toggles'
+          ? query(undefined)
+          : query(period),
   } as unknown as Kysely<TenantDatabase>;
 }
 

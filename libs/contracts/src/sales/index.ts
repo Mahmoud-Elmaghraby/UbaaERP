@@ -1,4 +1,5 @@
 export * from './customer.contract';
+export * from './customer-group.contract';
 export * from './eta-credentials.contract';
 export * from './quotation.contract';
 export * from './sales-order.contract';

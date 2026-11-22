@@ -15,7 +15,10 @@ export interface PaymentAllocation {
   id: string;
   paymentReceivedId: string;
   salesInvoiceId: string;
+  /** What the allocation settles on the invoice: cash + settlementDiscount. */
   allocatedAmount: Money;
+  /** Migration 0135: the part of allocatedAmount that is a settlement (early-payment) discount, not cash. */
+  settlementDiscount: Money;
   createdAt: Date;
 }
 
@@ -30,6 +33,8 @@ export interface PaymentReceived {
   paymentMethod: PaymentMethod;
   referenceNumber: string | null;
   amount: Money;
+  /** Migration 0135: settlement discount given with this receipt (Σ of its allocations'); no cash. */
+  settlementDiscount: Money;
   notes: string | null;
   customFields: Record<string, unknown>;
   /** Migration 0060 — set when this payment was recorded within a POS cash session (Stage 3 checkout); null otherwise. */
@@ -63,7 +68,10 @@ export interface PaymentReceivedWithAllocations extends PaymentReceived {
 
 export interface CreatePaymentAllocationInput {
   salesInvoiceId: string;
+  /** Cash + settlement discount settled on the invoice. */
   allocatedAmount: Money;
+  /** Migration 0135: part of allocatedAmount given as a settlement discount (default zero). */
+  settlementDiscount?: Money;
 }
 
 /**
@@ -87,9 +95,35 @@ export interface CreatePaymentReceivedInput {
   cheque?: { number: string; bank?: string | null; dueDate: string } | null;
 }
 
+/** The cash left to allocate: amount − Σ (allocated − settlement discount) — a discount settles without cash. */
 export function calculateUnallocatedAmount(
   amount: Money,
-  allocations: { allocatedAmount: Money }[],
+  allocations: { allocatedAmount: Money; settlementDiscount?: Money }[],
 ): Money {
-  return allocations.reduce((remaining, allocation) => remaining.subtract(allocation.allocatedAmount), amount);
+  return allocations.reduce(
+    (remaining, allocation) => remaining.subtract(cashPart(allocation)),
+    amount,
+  );
+}
+
+/** The cash part of an allocation (allocated − settlement discount). */
+export function cashPart(allocation: { allocatedAmount: Money; settlementDiscount?: Money }): Money {
+  return allocation.settlementDiscount ? allocation.allocatedAmount.subtract(allocation.settlementDiscount) : allocation.allocatedAmount;
+}
+
+/**
+ * The settlement discount as a percentage of the settled invoices' totals (migration 0135) —
+ * compared with 'sales.maxDiscountPercent'. Invoices without a discount don't count.
+ */
+export function settlementDiscountPercent(lines: { discountMinor: bigint; invoiceTotalMinor: bigint }[]): number {
+  let discount = 0n;
+  let base = 0n;
+  for (const line of lines) {
+    if (line.discountMinor <= 0n) continue;
+    discount += line.discountMinor;
+    base += line.invoiceTotalMinor;
+  }
+  if (discount === 0n) return 0;
+  if (base <= 0n) return 100;
+  return Number((discount * 10_000n) / base) / 100;
 }

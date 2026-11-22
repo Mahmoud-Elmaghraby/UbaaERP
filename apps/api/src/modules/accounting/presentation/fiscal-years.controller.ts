@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards, Query } from '@nestjs/common';
 import {
   fiscalYearSchema,
   createFiscalYearSchema,
@@ -93,9 +93,10 @@ export class FiscalYearsController {
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Param('id') id: string,
+    @Query('force') force?: string,
   ): Promise<FiscalYearDto> {
     const db = this.connections.getClient(schema);
-    const fiscalYear = await this.closing.close(db, id);
+    const fiscalYear = await this.closing.close(db, id, { force: force === 'true' });
     this.events.publish('fiscal_year', 'closed', { schema, entityId: fiscalYear.id, actorUserId: user.sub });
     return fiscalYearSchema.parse(fiscalYear);
   }

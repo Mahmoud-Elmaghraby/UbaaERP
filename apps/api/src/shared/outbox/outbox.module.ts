@@ -24,6 +24,8 @@ import { OutboxEventsController } from './presentation/outbox-events.controller'
     OutboxWriterService,
     OutboxDispatcherService,
   ],
-  exports: [OutboxWriterService],
+  // The repository token is exported for FeatureTogglesService (settings), which must count the
+  // events a module's gated listeners have not consumed yet before that module is switched off.
+  exports: [OutboxWriterService, OUTBOX_EVENT_REPOSITORY],
 })
 export class OutboxModule {}

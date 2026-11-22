@@ -20,5 +20,10 @@ export type FeatureToggleDto = z.infer<typeof featureToggleSchema>;
 
 export const updateFeatureToggleSchema = z.object({
   enabled: z.boolean(),
+  /**
+   * Turning off a module whose listeners book the ledger (Accounting) is refused unless this is
+   * true: documents recorded while it is off are never posted (FEATURE_TOGGLES.CONFIRMATION_REQUIRED).
+   */
+  confirm: z.boolean().optional(),
 });
 export type UpdateFeatureToggleDto = z.infer<typeof updateFeatureToggleSchema>;

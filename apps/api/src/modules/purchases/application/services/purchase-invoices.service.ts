@@ -48,6 +48,7 @@ import { PurchaseLimitsService, type PurchaseLimitsDocument } from './purchase-l
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
 import { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 
 /**
  * Purchase Invoices (master doc §10, step 3 — Purchases, Stage 7). This
@@ -562,6 +563,8 @@ export class PurchaseInvoicesService {
       await lockRowsForUpdate(trx, 'purchase_invoices', [id]);
       const current = await this.invoices.findById(trx, id);
       if (!current || current.status !== 'draft') throw statusChanged('PURCHASE_INVOICE', id);
+      // A date inside a closed accounting period never posts (empty date = today).
+      await assertDocumentDate(trx, current.invoiceDate);
       // Direct invoicing: the goods enter stock now, with the invoice. First,
       // so the lock order stays document → PO → PO lines (as in a plain receipt confirm).
       for (const receipt of await this.goodsReceiptsService.listMadeByInvoice(trx, id)) {

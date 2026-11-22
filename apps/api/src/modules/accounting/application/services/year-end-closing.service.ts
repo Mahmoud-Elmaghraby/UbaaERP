@@ -10,6 +10,8 @@ import { FiscalYearsService } from './fiscal-years.service';
 import { JournalEntriesService } from './journal-entries.service';
 import { AccountingSettingsService } from './accounting-settings.service';
 import { requiredAccount } from './treasury-account-resolver';
+import { countPeriodPendingWork, type PeriodPendingWork } from './period-pending-work';
+import { BusinessRuleError } from '../errors';
 
 /**
  * إقفال السنة المالية. Closing a fiscal year (all its periods already
@@ -33,9 +35,11 @@ export class YearEndClosingService {
     @Inject(JOURNAL_ENTRY_LINE_REPOSITORY) private readonly lines: JournalEntryLineRepository,
   ) {}
 
-  async close(db: Kysely<TenantDatabase>, fiscalYearId: string): Promise<FiscalYear> {
+  async close(db: Kysely<TenantDatabase>, fiscalYearId: string, options: { force?: boolean } = {}): Promise<FiscalYear> {
     return withTransaction(db, async (trx) => {
       const fiscalYear = await this.fiscalYears.getById(trx, fiscalYearId);
+      // force: an explicit, confirmed override for a failed event that can never succeed.
+      if (!options.force) await this.assertNothingStranded(trx, fiscalYear);
       // Validates (all periods closed, not already closed) and flips the status.
       const closed = await this.fiscalYears.close(trx, fiscalYearId);
       const closingLines = await this.closingLines(trx, fiscalYear);
@@ -59,6 +63,30 @@ export class YearEndClosingService {
       await this.journalEntries.removeAutoEntry(trx, YEAR_END_CLOSING_SOURCE, fiscalYearId);
       return reopened;
     });
+  }
+
+  /**
+   * The closing entry sums the year's posted entries: a draft entry or a failed accounting event
+   * dated inside the year would be left out of it for good (no override — fix them first).
+   */
+  private async assertNothingStranded(trx: Kysely<TenantDatabase>, fiscalYear: FiscalYear): Promise<void> {
+    const work = await this.pendingWork(trx, fiscalYear.startDate, fiscalYear.endDate);
+    if (work.drafts > 0 || work.failed > 0) {
+      throw new BusinessRuleError(
+        `Cannot close fiscal year "${fiscalYear.name}" — ${work.drafts} draft entr(y/ies) and ${work.failed} failed ` +
+          'accounting event(s) are dated inside it.',
+        {
+          code: 'FISCAL_YEAR.HAS_PENDING',
+          params: { name: fiscalYear.name, drafts: work.drafts, failed: work.failed },
+          data: { ...work },
+        },
+      );
+    }
+  }
+
+  /** Draft entries and unprocessed / failed accounting events dated inside the range (read-only). */
+  protected pendingWork(trx: Kysely<TenantDatabase>, startDate: string, endDate: string): Promise<PeriodPendingWork> {
+    return countPeriodPendingWork(trx, startDate, endDate);
   }
 
   /** Zeroes each revenue/expense account's balance for the year; the net goes to retained earnings. */

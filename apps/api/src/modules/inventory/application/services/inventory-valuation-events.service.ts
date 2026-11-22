@@ -15,6 +15,8 @@ export interface ValuationEntryInput {
   kind: InventoryValuationKind;
   amount: Money;
   counterAccountId?: string | null;
+  /** Migration 0135: the variant (Accounting picks its category's inventory / COGS account). */
+  productVariantId?: string | null;
 }
 
 import { localIsoDate } from '../../../../shared/time/local-date';
@@ -46,15 +48,20 @@ export class InventoryValuationEventsService {
       entries: ValuationEntryInput[];
     },
   ): Promise<boolean> {
-    const merged = new Map<string, { kind: InventoryValuationKind; amount: Money; counterAccountId: string | null }>();
+    const merged = new Map<
+      string,
+      { kind: InventoryValuationKind; amount: Money; counterAccountId: string | null; productVariantId: string | null }
+    >();
     for (const entry of input.entries) {
       if (entry.amount.isZero()) continue;
       const counterAccountId = entry.counterAccountId ?? null;
-      const key = `${entry.kind}|${counterAccountId ?? ''}|${entry.amount.currency}`;
+      const productVariantId = entry.productVariantId ?? null;
+      const key = `${entry.kind}|${counterAccountId ?? ''}|${productVariantId ?? ''}|${entry.amount.currency}`;
       const existing = merged.get(key);
       merged.set(key, {
         kind: entry.kind,
         counterAccountId,
+        productVariantId,
         amount: existing ? existing.amount.add(entry.amount) : entry.amount,
       });
     }
@@ -63,6 +70,7 @@ export class InventoryValuationEventsService {
       .map((entry) => ({
         kind: entry.kind,
         counterAccountId: entry.counterAccountId,
+        ...(entry.productVariantId ? { productVariantId: entry.productVariantId } : {}),
         amount: { amountMinorUnits: entry.amount.toMinorUnits().toString(), currency: entry.amount.currency },
       }));
     if (entries.length === 0) return false;

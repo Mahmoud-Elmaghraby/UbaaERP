@@ -41,6 +41,7 @@ import {
 import { ApiError } from '../../../../lib/api-client';
 import { INV } from '../../../../lib/permissions';
 import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
+import { OptionalAccountField } from '../../../accounting/components/optional-account-field';
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
@@ -161,6 +162,10 @@ function CategoriesCard() {
   );
 }
 
+const REVENUE_TYPES = ['revenue'] as const;
+const EXPENSE_TYPES = ['expense'] as const;
+const ASSET_TYPES = ['asset'] as const;
+
 function CategoryForm({
   category,
   defaultParentId,
@@ -178,6 +183,10 @@ function CategoryForm({
   const [name, setName] = useState(category?.name ?? '');
   const [parentId, setParentId] = useState<string | null>(category ? category.parentId : defaultParentId);
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
+  // Migration 0135: posting accounts (empty = the parent's, else Accounting › Settings).
+  const [revenueAccountId, setRevenueAccountId] = useState<string | null>(category?.revenueAccountId ?? null);
+  const [cogsAccountId, setCogsAccountId] = useState<string | null>(category?.cogsAccountId ?? null);
+  const [inventoryAccountId, setInventoryAccountId] = useState<string | null>(category?.inventoryAccountId ?? null);
 
   // A category can't be its own parent or sit under its own descendants.
   const parentOptions = useMemo(() => {
@@ -190,8 +199,9 @@ function CategoryForm({
     event.preventDefault();
     if (!name.trim()) return;
     try {
-      if (category) await update.mutateAsync({ id: category.id, input: { name: name.trim(), parentId, isActive } });
-      else await create.mutateAsync({ name: name.trim(), parentId, isActive });
+      const input = { name: name.trim(), parentId, isActive, revenueAccountId, cogsAccountId, inventoryAccountId };
+      if (category) await update.mutateAsync({ id: category.id, input });
+      else await create.mutateAsync(input);
       toast.success(t('inventory.catalog.saved'));
       onDone();
     } catch (err) {
@@ -225,6 +235,25 @@ function CategoryForm({
           ) : null}
         </div>
       </div>
+      <OptionalAccountField
+        label={t('inventory.catalog.revenueAccount')}
+        hint={t('inventory.catalog.accountHint')}
+        value={revenueAccountId}
+        onChange={setRevenueAccountId}
+        types={REVENUE_TYPES}
+      />
+      <OptionalAccountField
+        label={t('inventory.catalog.cogsAccount')}
+        value={cogsAccountId}
+        onChange={setCogsAccountId}
+        types={EXPENSE_TYPES}
+      />
+      <OptionalAccountField
+        label={t('inventory.catalog.inventoryAccount')}
+        value={inventoryAccountId}
+        onChange={setInventoryAccountId}
+        types={ASSET_TYPES}
+      />
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
         {t('common.active')}

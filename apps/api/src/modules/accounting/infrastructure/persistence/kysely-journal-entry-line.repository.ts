@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { JournalEntryLinesTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type {
@@ -7,6 +7,7 @@ import type {
   JournalEntryLineRepository,
   AccountMoneyTotals,
   PostedLedgerLine,
+  PostedLedgerOptions,
 } from '../../application/ports/journal-entry-line.repository';
 import type { JournalEntryLine, JournalEntryLineToPersist } from '../../domain/journal-entry.entity';
 
@@ -144,36 +145,59 @@ export class KyselyJournalEntryLineRepository implements JournalEntryLineReposit
     fromDate?: string,
     toDate?: string,
   ): Promise<PostedLedgerLine[]> {
+    return this.listPostedByAccounts(db, [accountId], { fromDate, toDate });
+  }
+
+  async listPostedByAccounts(
+    db: Kysely<TenantDatabase>,
+    accountIds: string[],
+    options: PostedLedgerOptions = {},
+  ): Promise<PostedLedgerLine[]> {
+    if (accountIds.length === 0) return [];
     let query = db
       .selectFrom('journal_entry_lines')
       .innerJoin('journal_entries', 'journal_entries.id', 'journal_entry_lines.journal_entry_id')
-      .select([
+      .select((eb) => [
         'journal_entry_lines.id as id',
         'journal_entry_lines.journal_entry_id as journal_entry_id',
+        'journal_entry_lines.account_id as account_id',
         'journal_entries.entry_number as entry_number',
         'journal_entries.entry_date as entry_date',
-        'journal_entry_lines.description as description',
+        // Auto-posting writes its text on the entry header only — fall back to it.
+        sql<string | null>`coalesce(nullif(btrim(${eb.ref('journal_entry_lines.description')}), ''), ${eb.ref('journal_entries.description')})`.as(
+          'description',
+        ),
+        'journal_entries.source_reference_type as source_reference_type',
+        'journal_entries.source_reference_id as source_reference_id',
         'journal_entry_lines.debit_amount as debit_amount_minor_units',
         'journal_entry_lines.credit_amount as credit_amount_minor_units',
         'journal_entry_lines.is_reconciled as is_reconciled',
         'journal_entry_lines.reconciled_at as reconciled_at',
       ])
       .where('journal_entries.status', '=', 'posted')
-      .where('journal_entry_lines.account_id', '=', accountId);
-    if (fromDate) query = query.where('journal_entries.entry_date', '>=', fromDate);
-    if (toDate) query = query.where('journal_entries.entry_date', '<=', toDate);
+      .where('journal_entry_lines.account_id', 'in', accountIds);
+    if (options.fromDate) query = query.where('journal_entries.entry_date', '>=', options.fromDate);
+    if (options.toDate) query = query.where('journal_entries.entry_date', '<=', options.toDate);
+    if (options.costCenterId) query = query.where('journal_entry_lines.cost_center_id', '=', options.costCenterId);
+    if (options.branchId) query = query.where('journal_entry_lines.branch_id', '=', options.branchId);
+    if (options.branchIds?.length) query = query.where('journal_entry_lines.branch_id', 'in', options.branchIds);
 
     const rows = await query
       .orderBy('journal_entries.entry_date')
+      .orderBy('journal_entries.created_at')
+      .orderBy('journal_entries.id')
       .orderBy('journal_entry_lines.line_order')
       .execute();
 
     return rows.map((row) => ({
       id: row.id,
       journalEntryId: row.journal_entry_id,
+      accountId: row.account_id,
       entryNumber: row.entry_number,
       entryDate: row.entry_date,
-      description: row.description,
+      description: row.description ?? null,
+      sourceReferenceType: row.source_reference_type,
+      sourceReferenceId: row.source_reference_id,
       debitAmountMinorUnits: row.debit_amount_minor_units,
       creditAmountMinorUnits: row.credit_amount_minor_units,
       isReconciled: row.is_reconciled,

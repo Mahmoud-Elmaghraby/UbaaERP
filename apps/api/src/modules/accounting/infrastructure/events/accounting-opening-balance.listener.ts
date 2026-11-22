@@ -8,6 +8,7 @@ import { AccountingSettingsService } from '../../application/services/accounting
 import { LedgerAmountService } from '../../application/services/ledger-amount.service';
 import { BusinessRuleError } from '../../application/errors';
 import type { CreateJournalEntryLineInput } from '../../domain/journal-entry.entity';
+import { receivableAccountFor } from '../../application/services/posting-accounts';
 
 /** shared/statements/party-statements.ts setOpeningBalance()'s outbox metadata. */
 export interface OpeningBalanceSetMetadata {
@@ -56,10 +57,13 @@ export class AccountingOpeningBalanceListener {
     }
     const db = this.connections.getClient(payload.schema);
     const settings = await this.accountingSettings.get(db);
-    const partyAccount = required(
+    const defaultPartyAccount = required(
       party === 'customer' ? settings.accountsReceivableAccountId : settings.accountsPayableAccountId,
       party === 'customer' ? 'حساب العملاء' : 'حساب الموردين',
     );
+    // A customer in a group with its own receivable account (migration 0135) opens there.
+    const partyAccount =
+      party === 'customer' ? await receivableAccountFor(db, payload.entityId, defaultPartyAccount) : defaultPartyAccount;
     const equity = required(settings.openingBalanceEquityAccountId, 'حساب الأرصدة الافتتاحية');
 
     // The change in the party's sense, in the ledger currency: reverse the old balance, add the new one.

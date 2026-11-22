@@ -23,6 +23,11 @@ const SettlementEditorPage = lazy(() =>
     default: m.SettlementEditorPage,
   })),
 );
+const CustomerGroupsPage = lazy(() =>
+  import("./components/customer-groups").then((m) => ({
+    default: m.CustomerGroupsPage,
+  })),
+);
 const PriceListsPage = lazy(() =>
   import("./components/price-lists").then((m) => ({
     default: m.PriceListsPage,
@@ -190,6 +195,7 @@ export const salesRoutes: RouteObject[] = [
       { path: "customers/:id/edit", element: <CustomerEditorPage /> },
       { path: "channels", element: <ChannelsPage /> },
       { path: "price-lists", element: <PriceListsPage /> },
+      { path: "customer-groups", element: <CustomerGroupsPage /> },
       { path: "price-lists/:id", element: <PriceListEditorPage /> },
       { path: "sales-reps", element: <SalesRepsPage /> },
       { path: "reports/analysis", element: <SalesAnalysisPage /> },

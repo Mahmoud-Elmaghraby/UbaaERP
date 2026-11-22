@@ -15,7 +15,7 @@ import type {
 import { BusinessRuleError } from '../errors';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
-import { InventoryValuationEventsService } from './inventory-valuation-events.service';
+import { InventoryValuationEventsService, type ValuationEntryInput } from './inventory-valuation-events.service';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
 import { moneyToDto } from '../../presentation/money.mapper';
 import { moneyShare } from '../../domain/money-share';
@@ -110,6 +110,7 @@ export class LandedCostsService {
       const currency = input.totalCost.currency;
       let toInventory = Money.zero(currency);
       let toCogs = Money.zero(currency);
+      const valuationEntries: ValuationEntryInput[] = [];
       const allocations: LandedCostAllocation[] = [];
       for (let i = 0; i < movements.length; i += 1) {
         const movement = movements[i];
@@ -150,6 +151,11 @@ export class LandedCostsService {
         }
         toInventory = toInventory.add(inStock);
         toCogs = toCogs.add(expensed);
+        // Per variant (migration 0135: its category's inventory / COGS account).
+        valuationEntries.push(
+          { kind: 'landed_cost_inventory', amount: inStock, productVariantId: movement.productVariantId },
+          { kind: 'landed_cost_cogs', amount: expensed, productVariantId: movement.productVariantId },
+        );
 
         const allocation = await this.landedCosts.createAllocation(trx, {
           landedCostId: header.id,
@@ -191,10 +197,7 @@ export class LandedCostsService {
           sourceId: header.id,
           documentNumber: null,
           description: header.notes ? `مصاريف شراء إضافية — ${header.notes}` : 'مصاريف شراء إضافية',
-          entries: [
-            { kind: 'landed_cost_inventory', amount: toInventory },
-            { kind: 'landed_cost_cogs', amount: toCogs },
-          ],
+          entries: valuationEntries,
         });
       }
 

@@ -11,7 +11,10 @@ import {
 import { DEFAULT_LOCATION_CODE } from '../../domain/warehouse-location.entity';
 import type { DomainEventPayload } from '../../../../shared/events/domain-event';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
-import { InventoryValuationEventsService } from '../../application/services/inventory-valuation-events.service';
+import {
+  InventoryValuationEventsService,
+  type ValuationEntryInput,
+} from '../../application/services/inventory-valuation-events.service';
 
 interface PurchaseReturnConfirmedLine {
   productVariantId: string;
@@ -117,7 +120,8 @@ export class PurchaseReturnStockListener {
         const stockLines = metadata.lines.filter((line) => stockItems.has(line.productVariantId));
         let returnedValue: Money | null = null;
         // Uninvoiced part: receipt's frozen value − average cost actually removed (→ COGS).
-        let uninvoicedDifference: Money | null = null;
+        // Per variant (migration 0135: its category's inventory / COGS account).
+        const returnEntries: ValuationEntryInput[] = [];
 
         for (const line of stockLines) {
           let lineCost: Money | null = null;
@@ -153,13 +157,14 @@ export class PurchaseReturnStockListener {
             if (movement.totalCost) {
               returnedValue = returnedValue ? returnedValue.add(movement.totalCost) : movement.totalCost;
               lineCost = lineCost ? lineCost.add(movement.totalCost) : movement.totalCost;
+              returnEntries.push({ kind: 'purchase_return', amount: movement.totalCost, productVariantId: line.productVariantId });
             }
           }
           const frozen = line.uninvoicedReceiptValue;
           if (lineCost && frozen && (line.uninvoicedBaseQuantity ?? 0) > 0 && frozen.currency === lineCost.currency) {
             const removed = moneyShare(lineCost, Math.min(line.uninvoicedBaseQuantity!, line.quantity), line.quantity);
             const difference = Money.fromMinorUnits(BigInt(frozen.amountMinorUnits), frozen.currency).subtract(removed);
-            uninvoicedDifference = uninvoicedDifference ? uninvoicedDifference.add(difference) : difference;
+            returnEntries.push({ kind: 'return_price_difference', amount: difference, productVariantId: line.productVariantId });
           }
         }
 
@@ -176,10 +181,7 @@ export class PurchaseReturnStockListener {
             documentNumber: metadata.returnNumber ?? null,
             entryDate: metadata.returnDate ?? null,
             description: `مرتجع مشتريات ${metadata.returnNumber ?? ''}`.trim(),
-            entries: [
-              { kind: 'purchase_return', amount: returnedValue },
-              ...(uninvoicedDifference ? [{ kind: 'return_price_difference' as const, amount: uninvoicedDifference }] : []),
-            ],
+            entries: returnEntries,
           });
         }
       });

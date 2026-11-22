@@ -39,6 +39,7 @@ export class CustomersService {
       }
       if (isPriceListViolation(err) && input.priceListId) throw entityNotFound('PRICE_LIST', input.priceListId);
       if (isSalesRepViolation(err) && input.salesRepId) throw entityNotFound('SALES_REP', input.salesRepId);
+      if (isCustomerGroupViolation(err) && input.customerGroupId) throw entityNotFound('CUSTOMER_GROUP', input.customerGroupId);
       throw err;
     }
   }
@@ -54,6 +55,7 @@ export class CustomersService {
       }
       if (isPriceListViolation(err) && input.priceListId) throw entityNotFound('PRICE_LIST', input.priceListId);
       if (isSalesRepViolation(err) && input.salesRepId) throw entityNotFound('SALES_REP', input.salesRepId);
+      if (isCustomerGroupViolation(err) && input.customerGroupId) throw entityNotFound('CUSTOMER_GROUP', input.customerGroupId);
       throw err;
     }
   }
@@ -70,6 +72,14 @@ export class CustomersService {
     const deleted = await this.repository.delete(db, id);
     if (!deleted) throw entityNotFound('CUSTOMER', id);
   }
+}
+
+/** The customer's group FK (migration 0135). */
+function isCustomerGroupViolation(err: unknown): boolean {
+  return (
+    isPostgresForeignKeyViolation(err) &&
+    String((err as { constraint?: unknown }).constraint ?? '').includes('customer_group')
+  );
 }
 
 /** The customer's default sales rep FK (migration 0110). */

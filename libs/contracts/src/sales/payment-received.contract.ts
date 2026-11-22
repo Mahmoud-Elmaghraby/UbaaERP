@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { moneySchema, positiveMoneySchema } from '../inventory/money.contract';
+import { moneySchema, nonNegativeMoneySchema, positiveMoneySchema } from '../inventory/money.contract';
 
 export const paymentReceivedStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'bounced']);
 export type PaymentReceivedStatusDto = z.infer<typeof paymentReceivedStatusSchema>;
@@ -11,7 +11,10 @@ export const paymentAllocationSchema = z.object({
   id: z.string().uuid(),
   paymentReceivedId: z.string().uuid(),
   salesInvoiceId: z.string().uuid(),
+  /** Cash + settlement discount settled on the invoice. */
   allocatedAmount: moneySchema,
+  /** Migration 0135: part of allocatedAmount given as a settlement (early-payment) discount. */
+  settlementDiscount: moneySchema.optional(),
   createdAt: z.coerce.date(),
 });
 export type PaymentAllocationDto = z.infer<typeof paymentAllocationSchema>;
@@ -27,6 +30,8 @@ export const paymentReceivedSchema = z.object({
   paymentMethod: paymentMethodSchema,
   referenceNumber: z.string().nullable(),
   amount: moneySchema,
+  /** Migration 0135: settlement discount given with the receipt (no cash; Σ of its allocations'). */
+  settlementDiscount: moneySchema.optional(),
   notes: z.string().nullable(),
   customFields: z.record(z.unknown()),
   /** Migration 0060 — set when this payment was recorded within a POS cash session (Stage 3 checkout); read-only, never accepted on create. */
@@ -62,13 +67,22 @@ export const createPaymentAllocationSchema = z.object({
 });
 export type CreatePaymentAllocationDto = z.infer<typeof createPaymentAllocationSchema>;
 
+/**
+ * An allocation given with a new receipt: may carry a settlement (early-payment) discount
+ * (migration 0135) — allocatedAmount is what it settles on the invoice (cash + discount).
+ */
+export const createReceiptAllocationSchema = createPaymentAllocationSchema.extend({
+  settlementDiscount: nonNegativeMoneySchema.optional(),
+});
+export type CreateReceiptAllocationDto = z.infer<typeof createReceiptAllocationSchema>;
+
 export const createPaymentReceivedSchema = z.object({
   customerId: z.string().uuid(),
   amount: positiveMoneySchema,
   paymentMethod: paymentMethodSchema,
   paymentDate: z.string().nullable().optional(),
   referenceNumber: z.string().nullable().optional(),
-  allocations: z.array(createPaymentAllocationSchema).optional(),
+  allocations: z.array(createReceiptAllocationSchema).optional(),
   treasuryId: z.string().uuid().nullable().optional(),
   /** Required when paymentMethod is 'check'. */
   cheque: z

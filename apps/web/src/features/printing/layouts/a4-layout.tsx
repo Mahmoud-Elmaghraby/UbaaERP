@@ -1,4 +1,4 @@
-import type { PrintDocumentDto, PrintLedgerDto, PrintTemplateConfigDto } from '@erp-platform/contracts';
+import type { PrintDocumentDto, PrintJournalDto, PrintLedgerDto, PrintTemplateConfigDto } from '@erp-platform/contracts';
 
 import { amount, formatDate, formatQuantity, shortTaxes } from './format';
 
@@ -92,7 +92,9 @@ export function A4Layout({ document: doc, template }: { document: PrintDocumentD
         ) : null}
       </section>
 
-      {doc.ledger ? (
+      {doc.journal ? (
+        <JournalTable journal={doc.journal} accent={accent} currency={doc.currency} />
+      ) : doc.ledger ? (
         <LedgerTable ledger={doc.ledger} accent={accent} currency={doc.currency} />
       ) : (
         <table className="mt-4 w-full border-collapse">
@@ -151,6 +153,7 @@ export function A4Layout({ document: doc, template }: { document: PrintDocumentD
               <p className="rounded bg-neutral-100 p-2 font-medium">{totals.amountInWords}</p>
             ) : null}
           </div>
+          {doc.journal ? null : (
           <table className="w-72 border-collapse">
             <tbody>
               <TotalRow label="الإجمالي قبل الضريبة" value={totals.netAmount} />
@@ -168,6 +171,7 @@ export function A4Layout({ document: doc, template }: { document: PrintDocumentD
               <TotalRow label="المتبقي" value={totals.balanceAmount} />
             </tbody>
           </table>
+          )}
         </section>
       ) : null}
 
@@ -186,7 +190,7 @@ export function A4Layout({ document: doc, template }: { document: PrintDocumentD
 
       {template.showSignatures ? (
         <section className="mt-10 grid grid-cols-3 gap-8 text-center text-[11px] text-neutral-600">
-          {['المُعِد', 'المراجع', 'المستلم'].map((role) => (
+          {(doc.signatureLabels ?? ['المُعِد', 'المراجع', 'المستلم']).map((role) => (
             <div key={role} className="border-t border-neutral-400 pt-1">
               {role}
             </div>
@@ -326,5 +330,62 @@ function LedgerTable({ ledger, accent, currency }: { ledger: PrintLedgerDto; acc
         </table>
       </section>
     </>
+  );
+}
+
+/** سند قيد body: account, party / treasury, line description, cost center, debit and credit, with totals. */
+function JournalTable({ journal, accent, currency }: { journal: PrintJournalDto; accent: string; currency: string }) {
+  const hasCostCenter = journal.rows.some((row) => row.costCenter);
+  return (
+    <table className="mt-4 w-full border-collapse">
+      <thead>
+        <tr className="text-white" style={{ backgroundColor: accent }}>
+          <Th className="w-8">#</Th>
+          <Th>الحساب</Th>
+          <Th>البيان</Th>
+          {hasCostCenter ? <Th className="w-32">مركز التكلفة</Th> : null}
+          <Th className="w-28 text-left">مدين</Th>
+          <Th className="w-28 text-left">دائن</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {journal.rows.map((row, index) => (
+          <tr key={index} className="border-b border-neutral-200 align-top">
+            <Td className="text-neutral-500">{index + 1}</Td>
+            <Td>
+              <span className="font-medium">
+                {row.accountCode ? (
+                  <bdi dir="ltr" className="me-2 text-neutral-500">
+                    {row.accountCode}
+                  </bdi>
+                ) : null}
+                {row.accountName}
+              </span>
+              {row.party ? <span className="block text-[11px] text-neutral-500">{row.party}</span> : null}
+            </Td>
+            <Td className="text-neutral-700">{row.description ?? ''}</Td>
+            {hasCostCenter ? <Td className="text-[11px]">{row.costCenter ?? ''}</Td> : null}
+            <Td className="text-left" ltr>
+              {row.debit ? amount(row.debit) : ''}
+            </Td>
+            <Td className="text-left" ltr>
+              {row.credit ? amount(row.credit) : ''}
+            </Td>
+          </tr>
+        ))}
+        <tr className="border-t-2 border-neutral-400 font-semibold">
+          <Td />
+          <Td>الإجمالي ({currency})</Td>
+          <Td />
+          {hasCostCenter ? <Td /> : null}
+          <Td className="text-left" ltr>
+            {amount(journal.totalDebit)}
+          </Td>
+          <Td className="text-left" ltr>
+            {amount(journal.totalCredit)}
+          </Td>
+        </tr>
+      </tbody>
+    </table>
   );
 }

@@ -181,7 +181,7 @@ function useStatementMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResu
 
 export function useImportBankStatement(bankAccountId: string | undefined) {
   return useStatementMutation((input: ImportBankStatementDto) =>
-    apiPost<{ imported: number; matched: number }>(`/bank-accounts/${bankAccountId}/statement/import`, input),
+    apiPost<{ imported: number; matched: number; skipped: number }>(`/bank-accounts/${bankAccountId}/statement/import`, input),
   );
 }
 

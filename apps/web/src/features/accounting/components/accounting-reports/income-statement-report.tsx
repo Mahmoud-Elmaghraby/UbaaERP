@@ -15,7 +15,7 @@ import { downloadXlsx } from '../../../../lib/xlsx';
 import { StatementTable, mergeAccountRows, type StatementLine } from './statement-table';
 import { previousPeriod } from './period-math';
 
-/** قائمة الدخل — revenue, expenses and net profit for a period, optionally next to the previous period. */
+/** قائمة الدخل — revenue, cost of sales, gross profit, operating expenses and net profit for a period, optionally next to the previous period. */
 export function IncomeStatementReport() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -54,11 +54,25 @@ export function IncomeStatementReport() {
           values: reports.map((r) => r?.totalRevenue.amountMinorUnits),
           level: 'subtotal',
         },
-        { key: 'exp-h', label: t('accounting.reports.expenses'), values: [], level: 'subtotal' },
+        { key: 'cos-h', label: t('accounting.reports.costOfSales'), values: [], level: 'subtotal' },
+        ...mergeAccountRows(reports.map((r) => r?.costOfSalesRows), openLedger),
+        {
+          key: 'cos-t',
+          label: t('accounting.reports.totalCostOfSales'),
+          values: reports.map((r) => r?.totalCostOfSales.amountMinorUnits),
+          level: 'subtotal',
+        },
+        {
+          key: 'gross',
+          label: t('accounting.reports.grossProfit'),
+          values: reports.map((r) => r?.grossProfit.amountMinorUnits),
+          level: 'total',
+        },
+        { key: 'exp-h', label: t('accounting.reports.operatingExpenses'), values: [], level: 'subtotal' },
         ...mergeAccountRows(reports.map((r) => r?.expenseRows), openLedger),
         {
           key: 'exp-t',
-          label: t('accounting.reports.totalExpense'),
+          label: t('accounting.reports.totalOperatingExpenses'),
           values: reports.map((r) => r?.totalExpense.amountMinorUnits),
           level: 'subtotal',
         },

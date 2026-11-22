@@ -20,6 +20,11 @@ export interface OutboxEventRepository {
   list(db: Kysely<TenantDatabase>, filter: { statuses: OutboxEventStatus[]; limit: number }): Promise<OutboxEvent[]>;
   /** Counts per status (pending / processing / failed) — badge numbers. */
   countByStatus(db: Kysely<TenantDatabase>): Promise<Record<string, number>>;
+  /**
+   * Rows of these event types not yet consumed for good — pending, processing or failed (a failed
+   * row can still be retried from Settings › Background operations). 0 for an empty list.
+   */
+  countUnprocessed(db: Kysely<TenantDatabase>, eventTypes: string[]): Promise<number>;
   /** Puts a failed row back in the queue with a fresh attempt budget; false if it wasn't failed. */
   requeueFailed(db: Kysely<TenantDatabase>, id: string): Promise<boolean>;
   /** Increments attempts and records the error; status becomes 'failed' once attempts reaches maxAttempts, else back to 'pending' for a later retry. */

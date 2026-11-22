@@ -2,6 +2,16 @@ import { lazy } from "react";
 import { Navigate, Outlet, type RouteObject } from "react-router-dom";
 import { LegacyBankAccountRedirect } from "../treasury/routes";
 
+const AmortisationSchedulesPage = lazy(() =>
+  import("./components/amortisation-schedules").then((m) => ({
+    default: m.AmortisationSchedulesPage,
+  })),
+);
+const AmortisationSchedulePage = lazy(() =>
+  import("./components/amortisation-schedules").then((m) => ({
+    default: m.AmortisationSchedulePage,
+  })),
+);
 const LedgerIntegrityPage = lazy(() =>
   import("./components/ledger-integrity").then((m) => ({
     default: m.LedgerIntegrityPage,
@@ -123,6 +133,9 @@ export const accountingRoutes: RouteObject[] = [
       { path: "settings", element: <AccountingSettingsPage /> },
       { path: "cost-centers", element: <CostCentersPage /> },
       { path: "integrity", element: <LedgerIntegrityPage /> },
+      { path: "amortisation", element: <AmortisationSchedulesPage /> },
+      { path: "amortisation/new", element: <AmortisationSchedulePage /> },
+      { path: "amortisation/:id", element: <AmortisationSchedulePage /> },
       { path: "bank-accounts", element: <LegacyBankAccountRedirect /> },
       { path: "bank-accounts/:id", element: <LegacyBankAccountRedirect /> },
       { path: "recurring-entries", element: <RecurringEntriesPage /> },

@@ -20,6 +20,7 @@ function toDomain(row: Selectable<ChartOfAccountsTable>): ChartOfAccount {
     isGroup: row.is_group,
     isSystem: row.is_system,
     isActive: row.is_active,
+    isCostOfSales: row.is_cost_of_sales,
     notes: row.notes,
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     createdAt: row.created_at,
@@ -68,6 +69,7 @@ export class KyselyChartOfAccountRepository implements ChartOfAccountRepository 
         parent_id: input.parentId ?? null,
         is_group: input.isGroup ?? false,
         is_system: false,
+        is_cost_of_sales: input.isCostOfSales ?? false,
         notes: input.notes ?? null,
         custom_fields: JSON.stringify(input.customFields ?? {}),
       })
@@ -87,6 +89,7 @@ export class KyselyChartOfAccountRepository implements ChartOfAccountRepository 
         ...(input.code !== undefined ? { code: input.code } : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+        ...(input.isCostOfSales !== undefined ? { is_cost_of_sales: input.isCostOfSales } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),
         updated_at: new Date(),

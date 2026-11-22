@@ -25,6 +25,8 @@ export const customerSchema = z.object({
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable(),
   /** Default sales rep (migration 0110). */
   salesRepId: z.string().uuid().nullable().default(null),
+  /** Customer group (migration 0135) — its receivable account, if it has one. */
+  customerGroupId: z.string().uuid().nullable().default(null),
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
@@ -48,6 +50,7 @@ export const createCustomerSchema = z.object({
   isActive: z.boolean().optional(),
   priceListId: z.string().uuid().nullable().optional(),
   salesRepId: z.string().uuid().nullable().optional(),
+  customerGroupId: z.string().uuid().nullable().optional(),
   /** Minor units of defaultCurrency; null = unlimited. */
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
   customFields: z.record(z.unknown()).optional(),

@@ -33,6 +33,7 @@ import { FileQuestion } from 'lucide-react';
 import { useCustomFieldDefinitions, useTenantSettings } from '../../../settings/queries';
 import { useCreateCustomer, useCustomer, useUpdateCustomer } from '../../api/customers/queries';
 import { PriceListSelect } from '../price-lists/price-list-select';
+import { CustomerGroupSelect } from '../customer-groups';
 import { SalesRepSelect } from '../sales-reps/sales-rep-select';
 import { ApiError } from '../../../../lib/api-client';
 import { decimalToMinorUnits, minorUnitsToDecimalString } from '../../../../lib/money';
@@ -107,6 +108,7 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
       defaultCurrency: customer?.defaultCurrency ?? '',
       paymentTermsDays: customer?.paymentTermsDays ?? null,
       priceListId: customer?.priceListId ?? null,
+      customerGroupId: customer?.customerGroupId ?? null,
       creditLimitMinorUnits: customer?.creditLimitMinorUnits ?? null,
       salesRepId: customer?.salesRepId ?? null,
       notes: customer?.notes ?? '',
@@ -326,6 +328,20 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
                           />
                         </FormControl>
                         <p className="text-xs text-muted-foreground">{t('priceLists.customerDefaultHint')}</p>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="customerGroupId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('customerGroups.field')}</FormLabel>
+                        <FormControl>
+                          <CustomerGroupSelect value={field.value ?? null} onChange={field.onChange} />
+                        </FormControl>
+                        <p className="text-xs text-muted-foreground">{t('customerGroups.fieldHint')}</p>
                         <FormMessage />
                       </FormItem>
                     )}

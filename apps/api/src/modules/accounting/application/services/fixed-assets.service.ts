@@ -13,6 +13,8 @@ import type { FixedAssetsTable, TenantDatabase } from '../../../../database/tena
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { BusinessRuleError, isPostgresUniqueViolation } from '../errors';
+import { DomainError, LEGACY_ERROR_CODE } from '../../../../shared/errors/domain-errors';
+import { formatArMessage } from '../../../../shared/errors/error-messages.ar';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
 import { JournalEntriesService } from './journal-entries.service';
 import { monthEnd, monthEndsBetween, previousMonthEnd } from './date-math';
@@ -141,74 +143,132 @@ export class FixedAssetsService {
   /**
    * Depreciates every active asset for each whole month ending on or before
    * `through` (default: last month's end) that it wasn't depreciated for yet.
+   *
+   * Resilient per asset and per month (pre-go-live audit 2026-11-20): each
+   * month is first posted as one entry for all its assets; if that fails
+   * (an asset's account deactivated, a cost center gone…) the month is
+   * retried asset by asset, so one bad asset no longer holds back everyone
+   * else. A failed asset skips its later months (they must be booked in
+   * order) and keeps the error in fixed_assets.last_depreciation_error
+   * (migration 0134), shown on the fixed assets page; its next successful
+   * month clears it.
    */
   async runDepreciation(db: Kysely<TenantDatabase>, through = previousMonthEnd(localIsoDate())): Promise<DepreciationRunResultDto> {
-    const assets = await db.selectFrom('fixed_assets').selectAll().where('status', '=', 'active').execute();
-    if (assets.length === 0) return { assets: 0, entries: 0, totalMinorUnits: '0' };
-    const totals = await this.depreciationTotals(db);
+    return (await this.depreciate(db, through)).result;
+  }
 
-    // period end → that month's shares
-    const byMonth = new Map<string, { asset: AssetRow; amount: bigint }[]>();
-    const touched = new Set<string>();
-    for (const asset of assets) {
-      const state = totals.get(asset.id);
-      const firstMonth = state?.lastPeriodEnd ? nextMonthEnd(state.lastPeriodEnd) : monthEnd(toDate(asset.depreciation_start));
-      if (firstMonth > through) continue;
-      let accumulated = BigInt(asset.opening_accumulated_amount) + (state?.total ?? 0n);
-      let monthsDone = (state?.count ?? 0) + openingMonths(asset);
-      for (const periodEnd of monthEndsBetween(firstMonth, through)) {
-        const amount = monthlyAmount(asset, accumulated, monthsDone);
-        if (amount <= 0n) break;
-        byMonth.set(periodEnd, [...(byMonth.get(periodEnd) ?? []), { asset, amount }]);
-        accumulated += amount;
-        monthsDone += 1;
-        touched.add(asset.id);
+  private async depreciate(
+    db: Kysely<TenantDatabase>,
+    through: string,
+    onlyAssetId?: string,
+  ): Promise<{ result: DepreciationRunResultDto; failures: Map<string, unknown> }> {
+    let query = db.selectFrom('fixed_assets').selectAll().where('status', '=', 'active');
+    if (onlyAssetId) query = query.where('id', '=', onlyAssetId);
+    const assets = await query.execute();
+    const failures = new Map<string, unknown>();
+    if (assets.length === 0) return { result: { assets: 0, entries: 0, totalMinorUnits: '0', failed: 0 }, failures };
+    const totals = await this.depreciationTotals(db);
+    const byMonth = planDepreciation(assets, totals, through);
+
+    const posted = new Set<string>();
+    let total = 0n;
+    let entries = 0;
+    const book = async (periodEnd: string, shares: DepreciationShare[]) => {
+      await this.postDepreciationMonth(db, periodEnd, shares);
+      entries += 1;
+      for (const share of shares) {
+        total += share.amount;
+        posted.add(share.asset.id);
+      }
+    };
+    for (const periodEnd of [...byMonth.keys()].sort()) {
+      const shares = byMonth.get(periodEnd)!.filter((share) => !failures.has(share.asset.id));
+      if (shares.length === 0) continue;
+      try {
+        await book(periodEnd, shares);
+      } catch (batchError) {
+        if (shares.length === 1) {
+          failures.set(shares[0]!.asset.id, batchError);
+          continue;
+        }
+        for (const share of shares) {
+          try {
+            await book(periodEnd, [share]);
+          } catch (error) {
+            failures.set(share.asset.id, error);
+          }
+        }
       }
     }
 
-    let total = 0n;
-    let entries = 0;
-    for (const periodEnd of [...byMonth.keys()].sort()) {
-      const shares = byMonth.get(periodEnd)!;
-      await withTransaction(db, async (trx) => {
-        const runId = randomUUID();
-        const lines = depreciationLines(shares);
-        const entry = await this.journalEntries.createAuto(trx, {
-          entryDate: periodEnd,
-          description: `إهلاك الأصول الثابتة — ${periodEnd.slice(0, 7)}`,
-          lines,
-          sourceReferenceType: DEPRECIATION_SOURCE,
-          sourceReferenceId: runId,
-        });
-        await trx
-          .insertInto('fixed_asset_depreciations')
-          .values(
-            shares.map((share) => ({
-              id: randomUUID(),
-              fixed_asset_id: share.asset.id,
-              period_end: periodEnd,
-              amount: share.amount.toString(),
-              journal_entry_id: entry.id,
-            })),
-          )
-          .execute();
-      });
-      entries += 1;
-      total += shares.reduce((sum, share) => sum + share.amount, 0n);
-    }
+    await this.recordDepreciationErrors(db, posted, failures);
 
     // Assets that reached their salvage value are done.
-    if (touched.size > 0) {
+    if (posted.size > 0) {
       const after = await this.depreciationTotals(db);
       for (const asset of assets) {
-        if (!touched.has(asset.id)) continue;
+        if (!posted.has(asset.id)) continue;
         const accumulated = BigInt(asset.opening_accumulated_amount) + (after.get(asset.id)?.total ?? 0n);
         if (accumulated >= BigInt(asset.cost_amount) - BigInt(asset.salvage_amount)) {
           await db.updateTable('fixed_assets').set({ status: 'fully_depreciated', updated_at: new Date() }).where('id', '=', asset.id).execute();
         }
       }
     }
-    return { assets: touched.size, entries, totalMinorUnits: total.toString() };
+    return {
+      result: { assets: posted.size, entries, totalMinorUnits: total.toString(), failed: failures.size },
+      failures,
+    };
+  }
+
+  /** One depreciation entry (and the assets' shares) for a month, atomically. */
+  private async postDepreciationMonth(db: Kysely<TenantDatabase>, periodEnd: string, shares: DepreciationShare[]): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const runId = randomUUID();
+      const entry = await this.journalEntries.createAuto(trx, {
+        entryDate: periodEnd,
+        description:
+          shares.length === 1
+            ? `إهلاك ${shares[0]!.asset.code} — ${shares[0]!.asset.name} — ${periodEnd.slice(0, 7)}`
+            : `إهلاك الأصول الثابتة — ${periodEnd.slice(0, 7)}`,
+        lines: depreciationLines(shares),
+        sourceReferenceType: DEPRECIATION_SOURCE,
+        sourceReferenceId: runId,
+      });
+      await trx
+        .insertInto('fixed_asset_depreciations')
+        .values(
+          shares.map((share) => ({
+            id: randomUUID(),
+            fixed_asset_id: share.asset.id,
+            period_end: periodEnd,
+            amount: share.amount.toString(),
+            journal_entry_id: entry.id,
+          })),
+        )
+        .execute();
+    });
+  }
+
+  /**
+   * Keeps each failed asset's latest error, clears it on an asset that posted without failing.
+   * Raw SQL: the columns come from migration 0134.
+   */
+  private async recordDepreciationErrors(db: Kysely<TenantDatabase>, posted: Set<string>, failures: Map<string, unknown>): Promise<void> {
+    for (const [assetId, error] of failures) {
+      await sql`
+        UPDATE fixed_assets
+           SET last_depreciation_error = ${describeDepreciationError(error)}, last_depreciation_error_at = now()
+         WHERE id = ${assetId}
+      `.execute(db);
+    }
+    const cleared = [...posted].filter((id) => !failures.has(id));
+    if (cleared.length > 0) {
+      await sql`
+        UPDATE fixed_assets
+           SET last_depreciation_error = NULL, last_depreciation_error_at = NULL
+         WHERE id IN (${sql.join(cleared)}) AND last_depreciation_error IS NOT NULL
+      `.execute(db);
+    }
   }
 
   /**
@@ -225,7 +285,11 @@ export class FixedAssetsService {
     if (proceeds > 0n && !input.proceedsAccountId) {
       throw new BusinessRuleError('Choose the account that received the sale proceeds.', { code: 'FIXED_ASSET.PROCEEDS_ACCOUNT_REQUIRED' });
     }
-    if (asset.status === 'active') await this.runDepreciation(db, previousMonthEnd(input.date));
+    if (asset.status === 'active') {
+      // Bring this asset (only) up to date first; its gain or loss is wrong without it.
+      const { failures } = await this.depreciate(db, previousMonthEnd(input.date), id);
+      if (failures.has(id)) throw failures.get(id);
+    }
 
     return withTransaction(db, async (trx) => {
       const accumulated =
@@ -339,6 +403,46 @@ function depreciationLines(shares: { asset: AssetRow; amount: bigint }[]): Creat
   ];
 }
 
+interface DepreciationShare {
+  asset: AssetRow;
+  amount: bigint;
+}
+
+/**
+ * period end → that month's shares, for every whole month after an asset's last depreciated
+ * month up to `through`. Pure (exported for its unit test).
+ */
+export function planDepreciation(
+  assets: AssetRow[],
+  totals: Map<string, { total: bigint; count: number; lastPeriodEnd: string | null }>,
+  through: string,
+): Map<string, DepreciationShare[]> {
+  const byMonth = new Map<string, DepreciationShare[]>();
+  for (const asset of assets) {
+    const state = totals.get(asset.id);
+    const firstMonth = state?.lastPeriodEnd ? nextMonthEnd(state.lastPeriodEnd) : monthEnd(toDate(asset.depreciation_start));
+    if (firstMonth > through) continue;
+    let accumulated = BigInt(asset.opening_accumulated_amount) + (state?.total ?? 0n);
+    let monthsDone = (state?.count ?? 0) + openingMonths(asset);
+    for (const periodEnd of monthEndsBetween(firstMonth, through)) {
+      const amount = monthlyAmount(asset, accumulated, monthsDone);
+      if (amount <= 0n) break;
+      byMonth.set(periodEnd, [...(byMonth.get(periodEnd) ?? []), { asset, amount }]);
+      accumulated += amount;
+      monthsDone += 1;
+    }
+  }
+  return byMonth;
+}
+
+/** What the fixed assets page shows: the Arabic message of a coded error, with its code. */
+export function describeDepreciationError(error: unknown): string {
+  if (error instanceof DomainError && error.code !== LEGACY_ERROR_CODE) {
+    return `${formatArMessage(error.code, error.params)} [${error.code}]`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 function nextMonthEnd(periodEnd: string): string {
   const [y, m] = periodEnd.split('-').map(Number);
   const nextFirst = m === 12 ? `${y! + 1}-01-01` : `${y}-${String(m! + 1).padStart(2, '0')}-01`;
@@ -374,5 +478,13 @@ function toDto(row: AssetRow, depreciation: { total: bigint; lastPeriodEnd: stri
     bookValueMinorUnits: (cost - accumulated).toString(),
     monthlyDepreciationMinorUnits: ((cost - salvage) / BigInt(row.useful_life_months)).toString(),
     lastDepreciatedThrough: depreciation?.lastPeriodEnd ?? null,
+    lastDepreciationError: (row as DepreciationErrorColumns).last_depreciation_error ?? null,
+    lastDepreciationErrorAt: (row as DepreciationErrorColumns).last_depreciation_error_at ?? null,
   };
+}
+
+/** Migration 0134 — read through selectAll() whether or not the generated row type lists them yet. */
+interface DepreciationErrorColumns {
+  last_depreciation_error?: string | null;
+  last_depreciation_error_at?: Date | null;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -46,6 +46,28 @@ const CHART_OF_ACCOUNT_ENTITY_TYPE = 'chart_of_account';
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
 const NORMAL_BALANCES = ['debit', 'credit'] as const;
 
+/** تكلفة مبيعات — expense accounts only; a ticked group covers every account under it. */
+function CostOfSalesField<T extends FieldValues>({ control }: { control: Control<T> }) {
+  const { t } = useTranslation();
+  return (
+    <FormField
+      control={control}
+      name={'isCostOfSales' as FieldPath<T>}
+      render={({ field }) => (
+        <FormItem className="flex flex-row items-start gap-2 space-y-0">
+          <FormControl>
+            <Checkbox checked={field.value ?? false} onCheckedChange={(v) => field.onChange(v === true)} />
+          </FormControl>
+          <div className="grid gap-1 leading-none">
+            <FormLabel>{t('accounting.chartOfAccounts.isCostOfSales')}</FormLabel>
+            <FormDescription>{t('accounting.chartOfAccounts.isCostOfSalesDescription')}</FormDescription>
+          </div>
+        </FormItem>
+      )}
+    />
+  );
+}
+
 /**
  * Create only — accountType/normalBalance/parentId/isGroup are all immutable after
  * creation (updateChartOfAccountSchema deliberately omits them — see that schema's own
@@ -87,15 +109,19 @@ export function CreateChartOfAccountForm({
       normalBalance: parent?.normalBalance ?? 'debit',
       parentId: parentId ?? null,
       isGroup: false,
+      isCostOfSales: false,
       notes: '',
       customFields: {},
     },
   });
+  const accountType = form.watch('accountType');
 
   async function onSubmit(values: CreateChartOfAccountDto) {
     try {
       await createAccount.mutateAsync({
         ...values,
+        // Cost of sales is a classification of expense accounts only (the server refuses others).
+        isCostOfSales: values.accountType === 'expense' ? Boolean(values.isCostOfSales) : false,
         notes: values.notes || undefined,
       });
       toast.success(t('accounting.chartOfAccounts.createSuccess'));
@@ -240,6 +266,7 @@ export function CreateChartOfAccountForm({
             </FormItem>
           )}
         />
+        {accountType === 'expense' ? <CostOfSalesField control={form.control} /> : null}
         <FormField
           control={form.control}
           name="notes"
@@ -265,7 +292,7 @@ export function CreateChartOfAccountForm({
 }
 
 /**
- * Edit only touches code/name/isActive/notes/customFields — everything else is
+ * Edit only touches code/name/isActive/isCostOfSales/notes/customFields — everything else is
  * immutable, matching updateChartOfAccountSchema exactly (see its own comment).
  * The five system root accounts can never be deactivated (ChartOfAccountsService),
  * so isActive is hidden entirely for those rather than rendered-but-rejected.
@@ -295,6 +322,7 @@ export function EditChartOfAccountForm({
       code: account.code,
       name: account.name,
       isActive: account.isActive,
+      isCostOfSales: account.isCostOfSales,
       notes: account.notes ?? '',
       customFields: account.customFields,
     },
@@ -305,6 +333,7 @@ export function EditChartOfAccountForm({
       code: account.code,
       name: account.name,
       isActive: account.isActive,
+      isCostOfSales: account.isCostOfSales,
       notes: account.notes ?? '',
       customFields: account.customFields,
     });
@@ -372,6 +401,7 @@ export function EditChartOfAccountForm({
             )}
           />
         ) : null}
+        {account.accountType === 'expense' ? <CostOfSalesField control={form.control} /> : null}
         <FormField
           control={form.control}
           name="notes"

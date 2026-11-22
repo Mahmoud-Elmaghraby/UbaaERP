@@ -52,6 +52,11 @@ export interface InventoryValuationEntry {
   amount: { amountMinorUnits: string; currency: string };
   /** Chart-of-accounts id chosen for this entry (an adjustment reason's account); null = Accounting's default. */
   counterAccountId: string | null;
+  /**
+   * Migration 0135: the variant the value belongs to — Accounting posts the inventory / COGS side
+   * on its category's account. Absent / null (older events, document-wide amounts) = the defaults.
+   */
+  productVariantId?: string | null;
 }
 
 export interface InventoryValuationPostedMetadata {

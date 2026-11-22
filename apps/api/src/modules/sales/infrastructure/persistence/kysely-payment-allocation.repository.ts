@@ -14,6 +14,7 @@ function toDomain(row: Selectable<PaymentAllocationsTable>): PaymentAllocation {
     paymentReceivedId: row.payment_received_id,
     salesInvoiceId: row.sales_invoice_id,
     allocatedAmount: Money.fromMinorUnits(BigInt(row.allocated_amount_amount), row.allocated_amount_currency),
+    settlementDiscount: Money.fromMinorUnits(BigInt(row.settlement_discount_amount ?? '0'), row.allocated_amount_currency),
     createdAt: row.created_at,
   };
 }
@@ -45,6 +46,7 @@ export class KyselyPaymentAllocationRepository implements PaymentAllocationRepos
         sales_invoice_id: input.salesInvoiceId,
         allocated_amount_amount: input.allocatedAmount.toMinorUnits().toString(),
         allocated_amount_currency: input.allocatedAmount.currency,
+        settlement_discount_amount: (input.settlementDiscount?.toMinorUnits() ?? 0n).toString(),
       })
       .returningAll()
       .executeTakeFirstOrThrow();

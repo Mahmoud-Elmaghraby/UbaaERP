@@ -16,6 +16,14 @@ import { LedgerAmountService, type LedgerAmount } from '../../application/servic
 import { BusinessRuleError } from '../../application/errors';
 import { stockItemVariantIds } from '../../../../shared/catalog/stock-item-reader';
 import type { CreateJournalEntryLineInput } from '../../domain/journal-entry.entity';
+import type { AccountingSettings } from '../../domain/accounting-settings.entity';
+import {
+  invoiceCustomerId,
+  loadVariantAccounts,
+  receivableAccountFor,
+  splitByWeights,
+  type VariantAccountResolver,
+} from '../../application/services/posting-accounts';
 import type {
   PurchasePriceDifference,
   ReceiptInvoiceDifference,
@@ -52,6 +60,16 @@ interface SalesCreditNoteIssuedMetadata {
   tableTaxAmount?: { amountMinorUnits: string; currency: string };
   vatAmount?: { amountMinorUnits: string; currency: string };
   withholdingAmount?: { amountMinorUnits: string; currency: string };
+  /** Since migration 0135: per line net and gross (before discounts), for category accounts and gross discounts. */
+  lines?: SalesPostingLine[];
+}
+
+/** A sales invoice / credit note line as Sales writes it to the outbox (document currency). */
+interface SalesPostingLine {
+  productVariantId: string;
+  netAmount?: { amountMinorUnits: string; currency: string };
+  /** Since migration 0135: the line before its line and document discounts (≥ net). */
+  grossAmount?: { amountMinorUnits: string; currency: string };
 }
 
 /**
@@ -72,6 +90,12 @@ interface InvoicePostedMetadata {
   tableTaxAmount?: { amountMinorUnits: string; currency: string };
   vatAmount?: { amountMinorUnits: string; currency: string };
   withholdingAmount?: { amountMinorUnits: string; currency: string };
+  /** Sales invoices since migration 0135 (purchase documents have their own line shape). */
+  salesOrderId?: string;
+}
+
+interface SalesInvoicePostedMetadata extends InvoicePostedMetadata {
+  lines?: SalesPostingLine[];
 }
 
 interface PurchaseInvoicePostedMetadata extends InvoicePostedMetadata {
@@ -233,6 +257,31 @@ export class AccountingAutoPostingListeners {
     return accountId;
   }
 
+  /**
+   * Discounts allowed on a sales invoice / credit note in the ledger currency, when the tenant
+   * posts discounts gross (migration 0135) — Σ(line gross − line net); 0 when the setting is off
+   * or the event predates line gross amounts.
+   */
+  private async grossDiscount(
+    db: Kysely<TenantDatabase>,
+    settings: AccountingSettings,
+    lines: SalesPostingLine[] | undefined,
+    entryDate: string,
+  ): Promise<bigint> {
+    if (!settings.showDiscountsGross || !lines?.length) return 0n;
+    let discount = 0n;
+    let currency: string | null = null;
+    for (const line of lines) {
+      if (!line.grossAmount || !line.netAmount) continue;
+      const diff = BigInt(line.grossAmount.amountMinorUnits) - BigInt(line.netAmount.amountMinorUnits);
+      if (diff > 0n) discount += diff;
+      currency = line.netAmount.currency;
+    }
+    if (discount === 0n || !currency) return 0n;
+    this.mapped(settings.salesDiscountAccountId, 'salesDiscount');
+    return BigInt((await this.convertToTenantCurrency(db, { amountMinorUnits: discount.toString(), currency }, entryDate)).amountMinorUnits);
+  }
+
   /** COGS recognition: debit COGS, credit Inventory. */
   @OnOutboxEvent('inventory.stock_consumption.recorded', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
   async handleStockConsumption(payload: DomainEventPayload): Promise<void> {
@@ -252,18 +301,11 @@ export class AccountingAutoPostingListeners {
       );
     }
 
-    const lines: CreateJournalEntryLineInput[] = [
-      {
-        accountId: settings.cogsAccountId,
-        debitAmountMinorUnits: metadata.totalCost.amountMinorUnits,
-        creditAmountMinorUnits: '0',
-      },
-      {
-        accountId: settings.inventoryAccountId,
-        debitAmountMinorUnits: '0',
-        creditAmountMinorUnits: metadata.totalCost.amountMinorUnits,
-      },
-    ];
+    // Dr COGS / Cr Inventory, each on the line's category account (migration 0135).
+    const lines = costOfSalesLines(metadata, await loadVariantAccounts(db, (metadata.lines ?? []).map((l) => l.productVariantId)), {
+      cogs: settings.cogsAccountId,
+      inventory: settings.inventoryAccountId,
+    }, 'consumption');
 
     await this.journalEntries.createAuto(db, {
       // Dated on the delivery (a back-dated sale costs in its own month), not on when this ran.
@@ -294,18 +336,11 @@ export class AccountingAutoPostingListeners {
       );
     }
 
-    const lines: CreateJournalEntryLineInput[] = [
-      {
-        accountId: settings.inventoryAccountId,
-        debitAmountMinorUnits: metadata.totalCost.amountMinorUnits,
-        creditAmountMinorUnits: '0',
-      },
-      {
-        accountId: settings.cogsAccountId,
-        debitAmountMinorUnits: '0',
-        creditAmountMinorUnits: metadata.totalCost.amountMinorUnits,
-      },
-    ];
+    // Dr Inventory / Cr COGS, each on the line's category account (migration 0135).
+    const lines = costOfSalesLines(metadata, await loadVariantAccounts(db, (metadata.lines ?? []).map((l) => l.productVariantId)), {
+      cogs: settings.cogsAccountId,
+      inventory: settings.inventoryAccountId,
+    }, 'restoration');
 
     await this.journalEntries.createAuto(db, {
       entryDate: metadata.entryDate ?? localIsoDate(payload.occurredAt),
@@ -342,13 +377,17 @@ export class AccountingAutoPostingListeners {
       metadata.totalAmount,
       entryDate,
     );
+    const receivable = await receivableAccountFor(db, metadata.customerId, settings.accountsReceivableAccountId);
 
     // The exact reverse of the invoice's share: Dr returns (net) + output VAT + table tax /
     // Cr receivables (total) + the withholding receivable the customer no longer keeps.
+    // With gross discounts on, returns are at gross and the discount allowed is credited back.
     const taxes = await this.convertTaxes(db, metadata, entryDate);
     const returnsNet = BigInt(amountMinorUnits) + taxes.withholding - taxes.vat - taxes.table;
+    const discount = await this.grossDiscount(db, settings, metadata.lines, entryDate);
     const lines = compactLines([
-      { accountId: settings.salesReturnsContraAccountId, debit: returnsNet },
+      { accountId: settings.salesReturnsContraAccountId, debit: returnsNet + discount },
+      { accountId: discount ? settings.salesDiscountAccountId! : '', credit: discount },
       { accountId: taxes.vat ? this.mapped(settings.vatOutputAccountId, 'vatOutput') : '', debit: taxes.vat },
       {
         accountId: taxes.table ? this.mapped(settings.tableTaxOutputAccountId, 'tableTaxOutput') : '',
@@ -360,7 +399,7 @@ export class AccountingAutoPostingListeners {
           : '',
         credit: taxes.withholding,
       },
-      { accountId: settings.accountsReceivableAccountId, credit: BigInt(amountMinorUnits) },
+      { accountId: receivable, credit: BigInt(amountMinorUnits) },
     ]);
 
     await this.journalEntries.createAuto(db, {
@@ -383,7 +422,7 @@ export class AccountingAutoPostingListeners {
    */
   @OnOutboxEvent('sales.sales_invoice.posted', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
   async handleSalesInvoicePosted(payload: DomainEventPayload): Promise<void> {
-    const metadata = payload.metadata as unknown as InvoicePostedMetadata | undefined;
+    const metadata = payload.metadata as unknown as SalesInvoicePostedMetadata | undefined;
     if (!metadata) {
       this.logger.warn(`Received 'sales.sales_invoice.posted' with no metadata — ignoring.`);
       return;
@@ -406,15 +445,22 @@ export class AccountingAutoPostingListeners {
       metadata.totalAmount,
       entryDate,
     );
+    const customerId = await invoiceCustomerId(db, payload.entityId, metadata.salesOrderId);
+    const receivable = await receivableAccountFor(db, customerId, settings.accountsReceivableAccountId);
 
     // Dr receivables (what the customer owes) + withholding the customer keeps for the
     // tax authority / Cr output VAT, table tax, and revenue = the rest (so the entry
-    // balances to the piaster even after currency conversion).
+    // balances to the piaster even after currency conversion). Revenue goes to each line's
+    // category account (migration 0135); with gross discounts on it is before discounts and
+    // the discount allowed is debited.
     const taxes = await this.convertTaxes(db, metadata, entryDate);
+    const discount = await this.grossDiscount(db, settings, metadata.lines, entryDate);
     const revenue =
-      BigInt(amountMinorUnits) + taxes.withholding - taxes.vat - taxes.table;
+      BigInt(amountMinorUnits) + taxes.withholding - taxes.vat - taxes.table + discount;
+    const revenueByAccount = await revenueSplit(db, settings.revenueAccountId, metadata.lines, revenue, discount > 0n);
     const lines = compactLines([
-      { accountId: settings.accountsReceivableAccountId, debit: BigInt(amountMinorUnits) },
+      { accountId: receivable, debit: BigInt(amountMinorUnits) },
+      { accountId: discount ? settings.salesDiscountAccountId! : '', debit: discount },
       {
         accountId: taxes.withholding ? this.mapped(settings.withholdingReceivableAccountId, 'withholdingReceivable') : '',
         debit: taxes.withholding,
@@ -424,7 +470,7 @@ export class AccountingAutoPostingListeners {
         accountId: taxes.table ? this.mapped(settings.tableTaxOutputAccountId, 'tableTaxOutput') : '',
         credit: taxes.table,
       },
-      { accountId: settings.revenueAccountId, credit: revenue },
+      ...[...revenueByAccount].map(([accountId, amount]) => ({ accountId, credit: amount })),
     ]);
 
     await this.journalEntries.createAuto(db, {
@@ -776,7 +822,77 @@ const TAX_ACCOUNT_LABELS: Record<string, string> = {
   purchaseExpense: 'حساب مصروفات المشتريات',
   exchangeGainLoss: 'حساب أرباح وخسائر فروق العملة',
   grni: 'حساب بضاعة مستلمة لم تصل فواتيرها',
+  salesDiscount: 'خصم مسموح به',
 };
+
+/**
+ * COGS (consumption) / its reversal (restoration) per category account pair: each line's cost
+ * goes to its variant's COGS and inventory accounts, netted per account. Events without lines,
+ * or whose lines don't add up to the total, put the rest on the defaults.
+ */
+export function costOfSalesLines(
+  metadata: Pick<StockCostEventMetadata, 'totalCost' | 'lines'>,
+  accounts: VariantAccountResolver,
+  defaults: { cogs: string; inventory: string },
+  direction: 'consumption' | 'restoration',
+): CreateJournalEntryLineInput[] {
+  const total = BigInt(metadata.totalCost.amountMinorUnits);
+  const cogs = new Map<string, bigint>();
+  const inventory = new Map<string, bigint>();
+  const add = (map: Map<string, bigint>, accountId: string, amount: bigint) => map.set(accountId, (map.get(accountId) ?? 0n) + amount);
+  let covered = 0n;
+  for (const line of metadata.lines ?? []) {
+    const amount = BigInt(line.totalCost.amountMinorUnits);
+    if (amount === 0n) continue;
+    add(cogs, accounts.accountFor(line.productVariantId, 'cogs', defaults.cogs), amount);
+    add(inventory, accounts.accountFor(line.productVariantId, 'inventory', defaults.inventory), amount);
+    covered += amount;
+  }
+  if (covered !== total) {
+    add(cogs, defaults.cogs, total - covered);
+    add(inventory, defaults.inventory, total - covered);
+  }
+  const [debit, credit] = direction === 'consumption' ? [cogs, inventory] : [inventory, cogs];
+  return compactLines([
+    ...[...debit].map(([accountId, amount]) => ({ accountId, debit: amount })),
+    ...[...credit].map(([accountId, amount]) => ({ accountId, credit: amount })),
+  ]);
+}
+
+/**
+ * Revenue per category account (migration 0135): `revenue` (ledger currency, already balancing
+ * the entry) split in proportion to each line's net — or gross when discounts are posted gross —
+ * so the parts add up exactly. No lines (older events): all on the default.
+ */
+async function revenueSplit(
+  db: Kysely<TenantDatabase>,
+  defaultRevenue: string,
+  lines: SalesPostingLine[] | undefined,
+  revenue: bigint,
+  gross: boolean,
+): Promise<Map<string, bigint>> {
+  if (!lines?.length) return new Map([[defaultRevenue, revenue]]);
+  const accounts = await loadVariantAccounts(db, lines.map((l) => l.productVariantId));
+  return splitRevenue(lines, accounts, defaultRevenue, revenue, gross);
+}
+
+/** Pure part of revenueSplit (unit-tested). */
+export function splitRevenue(
+  lines: SalesPostingLine[],
+  accounts: VariantAccountResolver,
+  defaultRevenue: string,
+  revenue: bigint,
+  gross: boolean,
+): Map<string, bigint> {
+  const weights = new Map<string, bigint>();
+  for (const line of lines) {
+    const amount = (gross ? (line.grossAmount ?? line.netAmount) : line.netAmount)?.amountMinorUnits;
+    if (!amount) continue;
+    const accountId = accounts.accountFor(line.productVariantId, 'revenue', defaultRevenue);
+    weights.set(accountId, (weights.get(accountId) ?? 0n) + BigInt(amount));
+  }
+  return splitByWeights(revenue, weights, defaultRevenue);
+}
 
 /** A purchase document line's net (document currency); lines before migration 0092: unit price × quantity. */
 function lineNet(line: NonNullable<PurchaseInvoicePostedMetadata['lines']>[number]): bigint {

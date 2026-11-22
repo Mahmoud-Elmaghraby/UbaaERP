@@ -15,7 +15,7 @@ const REPORTS = {
   'trial-balance': { label: 'accounting.reports.trialBalance', Component: TrialBalanceReport, companyWide: true },
   'income-statement': { label: 'accounting.reports.incomeStatement', Component: IncomeStatementReport, companyWide: false },
   'balance-sheet': { label: 'accounting.reports.balanceSheet', Component: BalanceSheetReport, companyWide: true },
-  'general-ledger': { label: 'accounting.reports.generalLedger', Component: GeneralLedgerReport, companyWide: true },
+  'general-ledger': { label: 'accounting.reports.generalLedger', Component: GeneralLedgerReport, companyWide: false },
   'cash-flow': { label: 'accounting.reports.cashFlow', Component: CashFlowReport, companyWide: true },
   'vat-return': { label: 'accounting.reports.vatReturn', Component: VatReturnReport, companyWide: true },
 } as const;

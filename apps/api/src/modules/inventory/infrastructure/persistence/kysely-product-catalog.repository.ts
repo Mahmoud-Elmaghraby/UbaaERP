@@ -21,6 +21,9 @@ function categoryToDomain(row: Selectable<ProductCategoriesTable>): ProductCateg
     name: row.name,
     parentId: row.parent_id,
     isActive: row.is_active,
+    revenueAccountId: row.revenue_account_id ?? null,
+    cogsAccountId: row.cogs_account_id ?? null,
+    inventoryAccountId: row.inventory_account_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -49,6 +52,9 @@ export class KyselyProductCatalogRepository implements ProductCatalogRepository 
         name: input.name,
         parent_id: input.parentId ?? null,
         is_active: input.isActive ?? true,
+        revenue_account_id: input.revenueAccountId ?? null,
+        cogs_account_id: input.cogsAccountId ?? null,
+        inventory_account_id: input.inventoryAccountId ?? null,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -66,6 +72,9 @@ export class KyselyProductCatalogRepository implements ProductCatalogRepository 
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.parentId !== undefined ? { parent_id: input.parentId } : {}),
         ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+        ...(input.revenueAccountId !== undefined ? { revenue_account_id: input.revenueAccountId } : {}),
+        ...(input.cogsAccountId !== undefined ? { cogs_account_id: input.cogsAccountId } : {}),
+        ...(input.inventoryAccountId !== undefined ? { inventory_account_id: input.inventoryAccountId } : {}),
         updated_at: sql`now()`,
       })
       .where('id', '=', id)

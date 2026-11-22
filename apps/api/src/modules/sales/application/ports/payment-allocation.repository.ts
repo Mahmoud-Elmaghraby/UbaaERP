@@ -6,6 +6,8 @@ import type { PaymentAllocation } from '../../domain/payment-received.entity';
 export interface CreatePaymentAllocationRow {
   salesInvoiceId: string;
   allocatedAmount: Money;
+  /** Migration 0135 — defaults to zero. */
+  settlementDiscount?: Money;
 }
 
 export interface PaymentAllocationRepository {

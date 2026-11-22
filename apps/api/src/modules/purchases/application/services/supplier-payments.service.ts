@@ -31,6 +31,7 @@ import {
   type SupplierPaymentWithAllocations,
 } from '../../domain/supplier-payment.entity';
 import { BusinessRuleError, isPostgresForeignKeyViolation } from '../errors';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 
 type AllocationRequest = { purchaseInvoiceId: string; allocatedAmount: Money };
 
@@ -301,6 +302,8 @@ export class SupplierPaymentsService {
           { code: 'SUPPLIER_PAYMENT.NOT_POSTABLE', params: { id, status: existing.status } },
         );
       }
+      // A date inside a closed accounting period never posts (empty date = today).
+      await assertDocumentDate(trx, existing.paymentDate);
 
       const allocations = await this.allocations.listBySupplierPaymentId(trx, id);
       await lockRowsForUpdate(trx, 'purchase_invoices', allocations.map((a) => a.purchaseInvoiceId));
@@ -372,6 +375,7 @@ export class SupplierPaymentsService {
       }
       await this.treasuryMovements.assertCanWithdraw(trx, row.treasury_id, BigInt(row.amount_amount));
       const clearedOn = date || localIsoDate();
+      await assertDocumentDate(trx, clearedOn);
       await trx.updateTable('supplier_payments').set({ cheque_status: 'cleared', cheque_status_date: clearedOn, updated_at: new Date() }).where('id', '=', id).execute();
       await this.outboxWriter.write(trx, 'purchases.cheque.cleared', {
         schema: ctx.schema,
@@ -457,6 +461,9 @@ export class SupplierPaymentsService {
       const existingAllocations = await this.allocations.listBySupplierPaymentId(trx, id);
       const unallocated = calculateSupplierPaymentUnallocated(existing.amount, existingAllocations);
       await this.validateAllocations(trx, existing.supplierId, existing.amount.currency, unallocated, newAllocations);
+      // A foreign-currency allocation books realized exchange differences dated on the payment date:
+      // that period must still be open (pre-go-live audit).
+      if (existing.amount.currency !== (await companyCurrencyOf(trx))) await assertDocumentDate(trx, existing.paymentDate);
 
       const created: SupplierPaymentAllocation[] = [];
       for (const allocation of newAllocations) {
@@ -510,4 +517,10 @@ export class SupplierPaymentsService {
       if (!(await this.payments.delete(trx, id))) throw statusChanged('SUPPLIER_PAYMENT', id);
     });
   }
+}
+
+/** Company currency (tenant settings), read-only. */
+async function companyCurrencyOf(db: Kysely<TenantDatabase>): Promise<string> {
+  const row = await db.selectFrom('tenant_settings').select('currency_code').limit(1).executeTakeFirst();
+  return row?.currency_code ?? 'EGP';
 }

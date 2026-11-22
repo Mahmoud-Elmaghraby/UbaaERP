@@ -9,6 +9,7 @@ import { localIsoDate } from '../../../../shared/time/local-date';
 import { resolvePaymentTreasury } from '../../../../shared/treasury/treasury-reader';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { BusinessRuleError } from '../errors';
+import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 
 /**
  * أوراق القبض — the cheques customers paid with (receipts with payment
@@ -135,6 +136,8 @@ export class ReceivedChequesService {
     treasuryId: string | null,
     ctx: { schema: string; actorUserId: string | null },
   ): Promise<void> {
+    // Collect / bounce dated inside a closed accounting period never reach the books (the transaction rolls back).
+    await assertDocumentDate(trx, date);
     await this.outbox.write(trx, eventType, {
       schema: ctx.schema,
       entityType: 'payment_received',

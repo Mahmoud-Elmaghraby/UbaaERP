@@ -139,6 +139,11 @@ export function ChartOfAccountsTab() {
               )}
               <span className="w-14 shrink-0 tabular-nums font-normal text-muted-foreground">{account.code}</span>
               <span className="truncate">{account.name}</span>
+              {account.isCostOfSales ? (
+                <Badge variant="neutral" className="font-normal">
+                  {t('accounting.chartOfAccounts.costOfSalesBadge')}
+                </Badge>
+              ) : null}
               {!account.isActive ? (
                 <Badge variant="neutral" className="font-normal">
                   {t('accounting.chartOfAccounts.inactive')}

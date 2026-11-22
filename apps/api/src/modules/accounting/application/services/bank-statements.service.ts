@@ -52,11 +52,34 @@ export class BankStatementsService {
     return result;
   }
 
-  async import(db: Kysely<TenantDatabase>, treasuryId: string, input: ImportBankStatementDto): Promise<{ imported: number; matched: number }> {
+  /**
+   * Imports statement lines, skipping the ones already imported for this treasury: same date,
+   * amount and reference — or description when the line has no reference (pre-go-live audit
+   * 2026-11-20: re-importing an overlapping export doubled every line and let the auto-match pair
+   * the copies with book lines). Counted per key, so a file with two genuinely identical charges
+   * where one was imported before still brings in the second one.
+   */
+  async import(
+    db: Kysely<TenantDatabase>,
+    treasuryId: string,
+    input: ImportBankStatementDto,
+  ): Promise<{ imported: number; matched: number; skipped: number }> {
     const treasury = await db.selectFrom('treasuries').select('id').where('id', '=', treasuryId).executeTakeFirst();
     if (!treasury) throw entityNotFound('TREASURY', treasuryId);
+    const dates = [...new Set(input.lines.map((line) => line.date))];
+    const existing = await db
+      .selectFrom('bank_statement_lines')
+      .select(['line_date', 'amount', 'reference', 'description'])
+      .where('treasury_id', '=', treasuryId)
+      .where('line_date', 'in', dates)
+      .execute();
+    const { fresh, skipped } = dropAlreadyImported(
+      input.lines,
+      existing.map((row) => ({ date: toIso(row.line_date), amountMinorUnits: String(row.amount), reference: row.reference, description: row.description })),
+    );
+
     const batch = randomUUID();
-    const rows = input.lines.map((line) => ({
+    const rows = fresh.map((line) => ({
       id: randomUUID(),
       treasury_id: treasuryId,
       line_date: line.date,
@@ -65,7 +88,7 @@ export class BankStatementsService {
       amount: line.amountMinorUnits,
       import_batch: batch,
     }));
-    await db.insertInto('bank_statement_lines').values(rows).execute();
+    if (rows.length > 0) await db.insertInto('bank_statement_lines').values(rows).execute();
 
     // Auto-match the lines with exactly one candidate.
     const accountId = await this.treasuryAccount(db, treasuryId);
@@ -77,10 +100,21 @@ export class BankStatementsService {
         matched += 1;
       }
     }
-    return { imported: rows.length, matched };
+    return { imported: rows.length, matched, skipped };
   }
 
-  async match(db: Kysely<TenantDatabase>, statementLineId: string, journalLineId: string): Promise<void> {
+  /**
+   * Pairs a statement line with the book line it is. The book line must move the bank account by
+   * the same amount in the same direction (deposit = debit, withdrawal = credit); a different
+   * amount is accepted only with the explicit `allowAmountDifference` override — the direction
+   * never (a deposit can not be a payment).
+   */
+  async match(
+    db: Kysely<TenantDatabase>,
+    statementLineId: string,
+    journalLineId: string,
+    options: { allowAmountDifference?: boolean } = {},
+  ): Promise<void> {
     await withTransaction(db, async (trx) => {
       const line = await this.find(trx, statementLineId);
       const accountId = await this.treasuryAccount(trx, line.treasury_id);
@@ -93,6 +127,11 @@ export class BankStatementsService {
       if (!bookLine || bookLine.account_id !== accountId || bookLine.status !== 'posted') {
         throw new BusinessRuleError('That entry line is not a posted movement of this bank account.', { code: 'BANK_STATEMENT.LINE_MISMATCH' });
       }
+      assertMatchingAmount(
+        BigInt(line.amount),
+        BigInt(String(bookLine.debit_amount)) - BigInt(String(bookLine.credit_amount)),
+        options.allowAmountDifference === true,
+      );
       const taken = await trx
         .selectFrom('bank_statement_lines')
         .select('id')
@@ -188,6 +227,49 @@ export class BankStatementsService {
     if (!row) throw entityNotFound('BANK_STATEMENT_LINE', id);
     return row;
   }
+}
+
+interface StatementLineKey {
+  date: string;
+  amountMinorUnits: string;
+  reference?: string | null;
+  description?: string | null;
+}
+
+/** Same date + amount + reference (or description when there is no reference), whitespace/case-insensitive. */
+function statementKey(line: StatementLineKey): string {
+  const text = (line.reference?.trim() || line.description?.trim() || '').replace(/\s+/g, ' ').toLowerCase();
+  return `${line.date}|${BigInt(line.amountMinorUnits).toString()}|${text}`;
+}
+
+/** The incoming lines not imported before (see BankStatementsService.import()). Pure, exported for its test. */
+export function dropAlreadyImported<T extends StatementLineKey>(incoming: T[], existing: StatementLineKey[]): { fresh: T[]; skipped: number } {
+  const remaining = new Map<string, number>();
+  for (const line of existing) remaining.set(statementKey(line), (remaining.get(statementKey(line)) ?? 0) + 1);
+  const fresh: T[] = [];
+  let skipped = 0;
+  for (const line of incoming) {
+    const key = statementKey(line);
+    const left = remaining.get(key) ?? 0;
+    if (left > 0) {
+      remaining.set(key, left - 1);
+      skipped += 1;
+    } else {
+      fresh.push(line);
+    }
+  }
+  return { fresh, skipped };
+}
+
+/** statement: + deposit / − withdrawal; book: debit − credit on the bank account. Exported for its test. */
+export function assertMatchingAmount(statement: bigint, book: bigint, allowAmountDifference: boolean): void {
+  if (statement === book) return;
+  const sameDirection = (statement > 0n && book > 0n) || (statement < 0n && book < 0n);
+  if (sameDirection && allowAmountDifference) return;
+  throw new BusinessRuleError('The statement line and the book line do not move the bank by the same amount.', {
+    code: sameDirection ? 'BANK_STATEMENT.AMOUNT_MISMATCH' : 'BANK_STATEMENT.DIRECTION_MISMATCH',
+    params: { statement: statement.toString(), book: book.toString() },
+  });
 }
 
 function toIso(value: string | Date): string {

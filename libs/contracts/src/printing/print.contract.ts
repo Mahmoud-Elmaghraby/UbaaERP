@@ -120,6 +120,27 @@ export const printLedgerSchema = z.object({
 });
 export type PrintLedgerDto = z.infer<typeof printLedgerSchema>;
 
+/**
+ * سند قيد: one row per journal line — account, the party / treasury it names, cost center and the
+ * debit or credit side — with both totals. Rendered by the A4 layout instead of `lines`.
+ */
+export const printJournalRowSchema = z.object({
+  accountCode: z.string(),
+  accountName: z.string(),
+  /** The customer / supplier / employee or treasury the line names. */
+  party: z.string().nullable(),
+  description: z.string().nullable(),
+  costCenter: z.string().nullable(),
+  debit: moneySchema.nullable(),
+  credit: moneySchema.nullable(),
+});
+export const printJournalSchema = z.object({
+  rows: z.array(printJournalRowSchema),
+  totalDebit: moneySchema,
+  totalCredit: moneySchema,
+});
+export type PrintJournalDto = z.infer<typeof printJournalSchema>;
+
 export const printDocumentSchema = z.object({
   documentType: z.string(),
   id: z.string(),
@@ -140,6 +161,10 @@ export const printDocumentSchema = z.object({
   notes: z.string().nullable(),
   /** Statements only — replaces `lines`/`totals`. */
   ledger: printLedgerSchema.nullable().optional(),
+  /** Journal vouchers only — replaces `lines`. */
+  journal: printJournalSchema.nullable().optional(),
+  /** Overrides the signature boxes' titles (default: المُعِد / المراجع / المستلم). */
+  signatureLabels: z.array(z.string()).max(4).nullable().optional(),
   /** Which paper sizes this document type supports (a receipt fits a thermal roll; a PO doesn't). */
   paperSizes: z.array(paperSizeSchema),
 });

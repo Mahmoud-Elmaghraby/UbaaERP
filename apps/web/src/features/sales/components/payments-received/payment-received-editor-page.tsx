@@ -106,6 +106,8 @@ function PaymentReceivedEditor() {
   const [cheque, setCheque] = useState<ChequeDraft>(EMPTY_CHEQUE_DRAFT);
   const [chequeErrors, setChequeErrors] = useState<ChequeDraftErrors>({});
   const [drafts, setDrafts] = useState<AllocationDrafts>({});
+  // Settlement (early-payment) discount per invoice — settles without cash (migration 0135).
+  const [discounts, setDiscounts] = useState<AllocationDrafts>({});
   const [error, setError] = useState<string | null>(null);
   const submitIntent = useRef<'draft' | 'post'>('draft');
   const preselected = useRef(false);
@@ -191,7 +193,7 @@ function PaymentReceivedEditor() {
       chequePayload = prepared.cheque;
     }
     setChequeErrors({});
-    const allocations = prepareAllocations(drafts, invoices, values.currency, amount);
+    const allocations = prepareAllocations(drafts, invoices, values.currency, amount, discounts);
     if (allocations === null) {
       setError(t('sales.paymentsReceived.allocationsOverError'));
       return;
@@ -211,7 +213,11 @@ function PaymentReceivedEditor() {
         customFields: values.customFields,
         allocations:
           allocations.length > 0
-            ? allocations.map((a) => ({ salesInvoiceId: a.invoiceId, allocatedAmount: a.allocatedAmount }))
+            ? allocations.map((a) => ({
+                salesInvoiceId: a.invoiceId,
+                allocatedAmount: a.allocatedAmount,
+                ...(a.settlementDiscount ? { settlementDiscount: a.settlementDiscount } : {}),
+              }))
             : undefined,
       });
       toast.success(t('sales.paymentsReceived.createSuccess'));
@@ -395,6 +401,8 @@ function PaymentReceivedEditor() {
               >
                 {customerId ? (
                   <OpenInvoicesAllocation
+                    discounts={discounts}
+                    onDiscountsChange={setDiscounts}
                     invoices={invoices}
                     isLoading={invoicesLoading}
                     currency={currency}

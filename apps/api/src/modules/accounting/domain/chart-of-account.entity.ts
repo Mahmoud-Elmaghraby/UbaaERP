@@ -19,6 +19,12 @@ export interface ChartOfAccount {
   /** True only for the five root accounts — cannot be deactivated or deleted. */
   isSystem: boolean;
   isActive: boolean;
+  /**
+   * Migration 0133: an expense account whose activity is cost of sales (تكلفة المبيعات) — the
+   * income statement subtracts it from revenue to get gross profit. A flag on a group covers its
+   * whole subtree (see isCostOfSalesAccount in account-tree.ts). Only expense accounts may carry it.
+   */
+  isCostOfSales: boolean;
   notes: string | null;
   customFields: Record<string, unknown>;
   createdAt: Date;
@@ -32,6 +38,7 @@ export interface CreateChartOfAccountInput {
   normalBalance: NormalBalance;
   parentId?: string | null;
   isGroup?: boolean;
+  isCostOfSales?: boolean;
   notes?: string | null;
   customFields?: Record<string, unknown>;
 }
@@ -41,6 +48,7 @@ export interface UpdateChartOfAccountInput {
   code?: string;
   name?: string;
   isActive?: boolean;
+  isCostOfSales?: boolean;
   notes?: string | null;
   customFields?: Record<string, unknown>;
 }

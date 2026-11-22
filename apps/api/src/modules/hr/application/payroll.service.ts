@@ -29,6 +29,10 @@ import { computePayroll, type DayRateBasis, type PayrollRules } from '../domain/
 import { computeSalary, type SalaryComponentCalculation, type SalaryComponentKind } from '../domain/salary';
 import { closeIfRepaid } from './loans.service';
 import { loadHolidays, loadShiftRules } from './shift-rules';
+import { assertDocumentDate } from '../../../shared/time/document-date-guard';
+import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
+import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { assertMappingsConfigured, type RequiredMapping } from '../../../shared/accounting-mappings/accounting-mapping-guard';
 
 export const HR_PAYROLL_POSTED = 'hr.payroll.posted';
 export const HR_PAYROLL_PAID = 'hr.payroll.paid';
@@ -93,6 +97,7 @@ export class PayrollService {
     private readonly settings: AppSettingsRepository,
     private readonly outbox: OutboxWriterService,
     private readonly treasuryMovements: TreasuryMovementRegistry,
+    private readonly features: FeatureAvailabilityService,
   ) {}
 
   async list(db: Kysely<TenantDatabase>, query: PayrollRunQueryDto = {}): Promise<PayrollRunSummaryDto[]> {
@@ -281,7 +286,10 @@ export class PayrollService {
    */
   async post(db: Kysely<TenantDatabase>, id: string, ctx: Ctx): Promise<PayrollRunDto> {
     const run = await this.requireRun(db, id, 'draft');
+    await this.assertPayrollMappings(db, id, ctx.schema);
     await withTransaction(db, async (trx) => {
+      // The run is booked on the last day of its month.
+      await assertDocumentDate(trx, addDays(addMonths(run.pay_month, 1), -1));
       const lines = await trx.selectFrom('hr_payroll_lines').selectAll().where('run_id', '=', id).execute();
       if (lines.length === 0) throw new BusinessRuleError('The run has no employees.', { code: 'HR_PAYROLL.NO_EMPLOYEES' });
       for (const line of lines) {
@@ -326,6 +334,29 @@ export class PayrollService {
     return this.get(db, id);
   }
 
+  /**
+   * Fail fast on the accounts the payroll entry needs (AccountingHrPostingListener): salaries
+   * expense and payable, and employee advances when the run deducts loan installments. Without it
+   * the run posts, installments and adjustments settle, and the journal entry fails later in the
+   * outbox with nobody told. Only while Accounting is effectively on (plan + Modules toggle).
+   */
+  private async assertPayrollMappings(db: Kysely<TenantDatabase>, runId: string, schema: string): Promise<void> {
+    if (!(await this.features.isEnabled(db, schema, FEATURE_KEYS.ACCOUNTING))) return;
+    const mappings: RequiredMapping[] = [
+      { column: 'salaries_expense_account_id', label: 'حساب الرواتب والأجور' },
+      { column: 'salaries_payable_account_id', label: 'حساب الرواتب المستحقة' },
+    ];
+    const withLoans = await db
+      .selectFrom('hr_payroll_lines')
+      .select('id')
+      .where('run_id', '=', runId)
+      .where('loan_minor', '>', '0')
+      .limit(1)
+      .executeTakeFirst();
+    if (withLoans) mappings.push({ column: 'employee_advances_account_id', label: 'حساب عهد وسلف الموظفين' });
+    await assertMappingsConfigured(db, mappings);
+  }
+
   /** Pays the unpaid lines (all, or the ones given) from one treasury. */
   async pay(db: Kysely<TenantDatabase>, id: string, input: PayPayrollDto, ctx: Ctx): Promise<PayrollRunDto> {
     const run = await this.requireRun(db, id, 'posted');
@@ -342,6 +373,7 @@ export class PayrollService {
       throw new BusinessRuleError('Salaries are paid on or after the start of their month.', { code: 'HR_PAYROLL.PAY_BEFORE_MONTH' });
     }
     await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, input.date);
       let q = trx.selectFrom('hr_payroll_lines').select(['id', 'net_minor']).where('run_id', '=', id).where('payment_id', 'is', null).forUpdate();
       if (input.lineIds) {
         if (input.lineIds.length === 0) throw new BusinessRuleError('Nothing left to pay.', { code: 'HR_PAYROLL.NOTHING_TO_PAY' });
