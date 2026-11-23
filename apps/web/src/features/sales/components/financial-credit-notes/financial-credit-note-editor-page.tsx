@@ -28,7 +28,7 @@ import { todayIso } from '../../../../lib/format-date';
 import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../../../components/document/document-layout';
 import { TaxRuleSelect } from '../../../../components/document/tax-rule-select';
 import { useTaxesInUse } from '../../../../components/taxes/use-document-taxes';
-import { FINANCIAL_CREDIT_NOTES_PATH } from './financial-credit-note-status';
+import { FINANCIAL_CREDIT_NOTES_PATH, CREDIT_NOTES_LIST_PATH } from './financial-credit-note-status';
 
 interface DraftLine {
   key: number;
@@ -110,9 +110,9 @@ export function FinancialCreditNoteEditorPage() {
   return (
     <div className="flex flex-col">
       <DocumentHeaderBar
-        backTo={FINANCIAL_CREDIT_NOTES_PATH}
+        backTo={CREDIT_NOTES_LIST_PATH}
         backLabel={t('documents.back')}
-        eyebrow={t('sales.tabs.financialCreditNotes')}
+        eyebrow={t('sales.tabs.salesCreditNotes')}
         title={t('sales.financialCreditNotes.new')}
         actions={
           <Button disabled={!valid || create.isPending} onClick={() => void save()}>

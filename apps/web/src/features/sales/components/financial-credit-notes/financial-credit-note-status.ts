@@ -9,3 +9,6 @@ export const FINANCIAL_CREDIT_NOTE_STATUS_VARIANT: Record<FinancialCreditNoteSta
 };
 
 export const FINANCIAL_CREDIT_NOTES_PATH = '/sales/financial-credit-notes';
+
+/** Both kinds of credit note share one list (الإشعارات الدائنة). */
+export const CREDIT_NOTES_LIST_PATH = '/sales/sales-credit-notes';

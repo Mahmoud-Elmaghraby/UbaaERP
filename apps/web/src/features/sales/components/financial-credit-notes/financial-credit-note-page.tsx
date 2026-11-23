@@ -28,7 +28,7 @@ import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
 import { useBranchInfo } from '../../../../components/list/branch-column';
 import { ENTITY_ROUTES } from '../../../../lib/entity-routes';
 import { SALES, SALES_WRITE } from '../../../../lib/permissions';
-import { FINANCIAL_CREDIT_NOTE_STATUS_VARIANT, FINANCIAL_CREDIT_NOTES_PATH } from './financial-credit-note-status';
+import { CREDIT_NOTES_LIST_PATH, FINANCIAL_CREDIT_NOTE_STATUS_VARIANT } from './financial-credit-note-status';
 
 /** One financial credit note: lines, totals, what it settled, and post / allocate / void. */
 export function FinancialCreditNotePage() {
@@ -63,7 +63,7 @@ export function FinancialCreditNotePage() {
         title={t('documents.notFound')}
         action={
           <Button variant="outline" asChild>
-            <Link to={FINANCIAL_CREDIT_NOTES_PATH}>{t('documents.back')}</Link>
+            <Link to={CREDIT_NOTES_LIST_PATH}>{t('documents.back')}</Link>
           </Button>
         }
       />
@@ -105,9 +105,9 @@ export function FinancialCreditNotePage() {
   return (
     <div className="flex flex-col">
       <DocumentHeaderBar
-        backTo={FINANCIAL_CREDIT_NOTES_PATH}
+        backTo={CREDIT_NOTES_LIST_PATH}
         backLabel={t('documents.back')}
-        eyebrow={t('sales.tabs.financialCreditNotes')}
+        eyebrow={t('sales.tabs.salesCreditNotes')}
         title={<span className="tabular">{note.noteNumber}</span>}
         status={
           <Badge variant={FINANCIAL_CREDIT_NOTE_STATUS_VARIANT[note.status]} dot>
@@ -124,7 +124,7 @@ export function FinancialCreditNotePage() {
                     className="text-danger hover:bg-danger-soft hover:text-danger"
                     onClick={async () => {
                       if (await run(() => remove.mutateAsync(note.id), 'sales.financialCreditNotes.deleted', 'sales.financialCreditNotes.deleteConfirm')) {
-                        navigate(FINANCIAL_CREDIT_NOTES_PATH, { replace: true });
+                        navigate(CREDIT_NOTES_LIST_PATH, { replace: true });
                       }
                     }}
                   >
@@ -141,7 +141,7 @@ export function FinancialCreditNotePage() {
                     onClick={() => setVoiding(true)}
                   >
                     <Ban />
-                    {t('payments.void.action')}
+                    {t('sales.financialCreditNotes.void')}
                   </Button>
                 </Can>
               ) : null}
@@ -293,7 +293,6 @@ export function FinancialCreditNotePage() {
         side={
           <TotalsPanel
             title={t('sales.financialCreditNotes.totals')}
-            currency={currency}
             rows={[
               { label: t('sales.financialCreditNotes.net'), value: formatMoney(note.netAmount.amountMinorUnits, currency) },
               ...(note.vatAmount.amountMinorUnits !== '0'
