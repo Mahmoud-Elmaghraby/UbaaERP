@@ -38,6 +38,9 @@ const PriceListEditorPage = lazy(() =>
     default: m.PriceListEditorPage,
   })),
 );
+const CustomerImportPage = lazy(() =>
+  import("./components/customers").then((m) => ({ default: m.CustomerImportPage })),
+);
 const CustomersPage = lazy(() =>
   import("./components/customers").then((m) => ({ default: m.CustomersPage })),
 );
@@ -191,6 +194,7 @@ export const salesRoutes: RouteObject[] = [
       { index: true, element: <Navigate to="customers" replace /> },
       { path: "customers", element: <CustomersPage /> },
       { path: "customers/new", element: <CustomerEditorPage /> },
+      { path: "customers/import", element: <CustomerImportPage /> },
       { path: "customers/:id", element: <CustomerPage /> },
       { path: "customers/:id/edit", element: <CustomerEditorPage /> },
       { path: "channels", element: <ChannelsPage /> },

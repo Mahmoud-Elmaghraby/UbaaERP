@@ -62,7 +62,7 @@ function registerToDto(register: BankAccountRegister): BankAccountRegisterDto {
  * ChartOfAccountsController's class comment.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('bank-accounts')
 export class BankAccountsController {
@@ -119,6 +119,7 @@ export class BankAccountsController {
     return registerToDto(register);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/lines/:lineId/reconcile')
   async reconcileLine(
     @CurrentTenantSchema() schema: string,
@@ -137,6 +138,7 @@ export class BankAccountsController {
     return lineToDto(line);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/lines/:lineId/unreconcile')
   async unreconcileLine(
     @CurrentTenantSchema() schema: string,

@@ -5,7 +5,7 @@ import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -13,7 +13,7 @@ import { RecurringEntriesService } from '../application/services/recurring-entri
 
 /** القيود المتكررة. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('recurring-entries')
 export class RecurringEntriesController {
@@ -27,6 +27,7 @@ export class RecurringEntriesController {
     return this.service.list(this.connections.getClient(schema));
   }
 
+  @RequirePermissions('accounting.manage')
   @Post()
   create(
     @CurrentTenantSchema() schema: string,
@@ -36,11 +37,13 @@ export class RecurringEntriesController {
   }
 
   /** Makes every entry that is due today (the scheduler does the same every hour). */
+  @RequirePermissions('accounting.manage')
   @Post('generate')
   async generate(@CurrentTenantSchema() schema: string): Promise<{ made: number }> {
     return { made: await this.service.generateDue(this.connections.getClient(schema)) };
   }
 
+  @RequirePermissions('accounting.manage')
   @Patch(':id')
   update(
     @CurrentTenantSchema() schema: string,
@@ -50,6 +53,7 @@ export class RecurringEntriesController {
     return this.service.save(this.connections.getClient(schema), id, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {

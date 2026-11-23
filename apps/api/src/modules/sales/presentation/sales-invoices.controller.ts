@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import {
   salesInvoiceSchema,
   salesInvoiceWithLinesSchema,
@@ -6,6 +6,7 @@ import {
   type SalesInvoiceDto,
   type SalesInvoiceWithLinesDto,
   type CreateSalesInvoiceDto,
+  type SalesOrderInvoiceableDto,
 } from '@erp-platform/contracts';
 import type { SalesInvoice, SalesInvoiceWithLines } from '../domain/sales-invoice.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
@@ -99,6 +100,16 @@ export class SalesInvoicesController {
     @Param('id') id: string,
   ): Promise<SalesLimitsCheckDto> {
     return this.service.limitsCheck(this.connections.getClient(schema), id, schema, user.permissions);
+  }
+
+  /** What each line of a sales order can still be invoiced (gap #84: ordered or delivered policy). */
+  @Get('invoiceable/:salesOrderId')
+  @RequirePermissions(S.view)
+  invoiceable(
+    @CurrentTenantSchema() schema: string,
+    @Param('salesOrderId', new ParseUUIDPipe()) salesOrderId: string,
+  ): Promise<SalesOrderInvoiceableDto> {
+    return this.service.invoiceable(this.connections.getClient(schema), schema, salesOrderId);
   }
 
   @Get(':id')

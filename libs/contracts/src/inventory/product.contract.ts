@@ -142,6 +142,19 @@ export const productImportRowSchema = z.object({
   option2: importCell,
   option3: importCell,
   variantCode: importCell,
+  /** Gap #33: up to two pack units — unit name, base units inside, barcode, prices, default sale unit. */
+  pack1Unit: importCell,
+  pack1Factor: importCell,
+  pack1Barcode: importCell,
+  pack1SalePrice: importCell,
+  pack1PurchasePrice: importCell,
+  pack1DefaultSale: importCell,
+  pack2Unit: importCell,
+  pack2Factor: importCell,
+  pack2Barcode: importCell,
+  pack2SalePrice: importCell,
+  pack2PurchasePrice: importCell,
+  pack2DefaultSale: importCell,
 });
 export type ProductImportRowDto = z.infer<typeof productImportRowSchema>;
 

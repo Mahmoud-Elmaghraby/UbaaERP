@@ -53,6 +53,8 @@ export const employeeSchema = employeeSummarySchema.extend({
   shiftName: z.string().nullable(),
   /** The employee's number on the fingerprint device, when it isn't the employee code. */
   attendanceCode: z.string().nullable(),
+  /** Migration 0140: false = not on the fingerprint (reps, drivers); no attendance days, no deductions. */
+  attendanceTracked: z.boolean().default(true),
   terminationDate: isoDate.nullable(),
   terminationReason: z.string().nullable(),
   paymentMethod: salaryPaymentMethodSchema,
@@ -85,6 +87,7 @@ export const saveEmployeeSchema = z.object({
   userId: z.string().uuid().nullable().optional(),
   shiftId: z.string().uuid().nullable().optional(),
   attendanceCode: optionalText(30),
+  attendanceTracked: z.boolean().default(true),
   hireDate: isoDate,
   employmentType: employmentTypeSchema.default('full_time'),
   paymentMethod: salaryPaymentMethodSchema.default('cash'),

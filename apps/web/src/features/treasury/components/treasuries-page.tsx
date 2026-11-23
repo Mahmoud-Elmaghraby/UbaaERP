@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Banknote, Building2, MoreHorizontal, Plus, Smartphone, Star } from 'lucide-react';
+import { Banknote, Building2, HandCoins, MoreHorizontal, Plus, Smartphone, Star } from 'lucide-react';
 import type { TreasuryDto, TreasuryKindDto } from '@erp-platform/contracts';
 import {
   Badge,
@@ -16,16 +16,20 @@ import {
   PageHeader,
   Skeleton,
   toast,
+  useHasPermission,
 } from '@erp-platform/ui';
 
 import { useDeleteTreasury, useTreasuries } from '../api/queries';
 import { TreasuryFormDialog } from './treasury-form-dialog';
+import { CustodyToLoanDialog } from './custody-to-loan-dialog';
+import { HR } from '../../../lib/permissions';
 import { useTenantSettings } from '../../settings/queries';
 import { formatAmount, sumMinorUnits } from '../../../lib/money';
 import { ApiError } from '../../../lib/api-client';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
+import { formatDate } from '../../../lib/format-date';
 
-const KIND_ICONS: Record<TreasuryKindDto, typeof Banknote> = { cash: Banknote, bank: Building2, wallet: Smartphone };
+const KIND_ICONS: Record<TreasuryKindDto, typeof Banknote> = { cash: Banknote, bank: Building2, wallet: Smartphone, custody: HandCoins };
 
 /** الخزائن — every cash box, bank account and e-wallet with its current balance. */
 export function TreasuriesPage() {
@@ -34,6 +38,10 @@ export function TreasuriesPage() {
   const { data: tenantSettings } = useTenantSettings();
   const remove = useDeleteTreasury();
   const [editing, setEditing] = useState<TreasuryDto | null>(null);
+  const [toLoan, setToLoan] = useState<TreasuryDto | null>(null);
+  const canLoansManage = useHasPermission(HR.loansManage);
+  const canLoansApprove = useHasPermission(HR.loansApprove);
+  const canCustodyToLoan = canLoansManage && canLoansApprove;
   const [formOpen, setFormOpen] = useState(false);
 
   const currencies = [...new Set((treasuries ?? []).filter((x) => x.isActive).map((x) => x.currency))];
@@ -109,6 +117,9 @@ export function TreasuriesPage() {
                       <p className="text-xs text-muted-foreground" dir="ltr">
                         {[treasury.code, treasury.bankName, treasury.accountNumber].filter(Boolean).join(' · ')}
                       </p>
+                      {treasury.kind === 'custody' && treasury.employeeName ? (
+                        <p className="text-xs text-muted-foreground">{t('treasury.custody.holder', { name: treasury.employeeName })}</p>
+                      ) : null}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
@@ -141,12 +152,23 @@ export function TreasuriesPage() {
                             <DropdownMenuItem onSelect={() => handleDelete(treasury)}>{t('common.delete')}</DropdownMenuItem>
                           </>
                         </Can>
+                        {treasury.kind === 'custody' && canCustodyToLoan && BigInt(treasury.balance.amountMinorUnits) > 0n ? (
+                          <DropdownMenuItem onSelect={() => setToLoan(treasury)}>{t('treasury.custody.toLoan')}</DropdownMenuItem>
+                        ) : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
                 </div>
                 <div className="flex items-end justify-between">
-                  <Badge variant="neutral">{t(`treasury.kinds.${treasury.kind}`)}</Badge>
+                  <span className="flex flex-wrap items-center gap-1">
+                    <Badge variant="neutral">{t(`treasury.kinds.${treasury.kind}`)}</Badge>
+                    {treasury.custodyOverdue ? (
+                      <Badge variant="danger" title={treasury.custodySince ? t('treasury.custody.since', { date: formatDate(treasury.custodySince) }) : undefined}>
+                        {t('treasury.custody.overdue')}
+                      </Badge>
+                    ) : null}
+                    {treasury.kind === 'custody' && negative ? <Badge variant="warning">{t('treasury.custody.owedToHolder')}</Badge> : null}
+                  </span>
                   <span className={`text-lg font-bold tabular-nums ${negative ? 'text-destructive' : ''}`} dir="ltr">
                     {formatAmount(treasury.balance.amountMinorUnits)}{' '}
                     <span className="text-xs font-normal text-muted-foreground">{treasury.currency}</span>
@@ -164,6 +186,7 @@ export function TreasuriesPage() {
         treasury={editing}
         defaultCurrency={tenantSettings?.currencyCode ?? 'EGP'}
       />
+      <CustodyToLoanDialog custody={toLoan} onClose={() => setToLoan(null)} />
     </div>
   );
 }

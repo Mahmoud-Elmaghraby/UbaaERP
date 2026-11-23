@@ -61,6 +61,19 @@ const FIELDS: { field: Field; synonyms: string[]; required?: boolean }[] = [
   { field: 'option2', synonyms: ['اللون', 'لون', 'color', 'colour'] },
   { field: 'option3', synonyms: ['الخامة', 'خامة', 'material'] },
   { field: 'variantCode', synonyms: ['كود المتغير', 'كود المصنع', 'كود المقاس', 'variant code', 'variant sku'] },
+  // Pack units (gap #33): e.g. كرتونة of 24 with its own barcode and price.
+  { field: 'pack1Unit', synonyms: ['وحدة العبوة 1', 'العبوة 1', 'الكرتونة', 'pack 1 unit'] },
+  { field: 'pack1Factor', synonyms: ['عدد العبوة 1', 'عدد القطع في العبوة 1', 'pack 1 qty'] },
+  { field: 'pack1Barcode', synonyms: ['باركود العبوة 1', 'pack 1 barcode'] },
+  { field: 'pack1SalePrice', synonyms: ['سعر بيع العبوة 1', 'pack 1 price'] },
+  { field: 'pack1PurchasePrice', synonyms: ['سعر شراء العبوة 1', 'pack 1 cost'] },
+  { field: 'pack1DefaultSale', synonyms: ['العبوة 1 افتراضية للبيع', 'pack 1 default'] },
+  { field: 'pack2Unit', synonyms: ['وحدة العبوة 2', 'العبوة 2', 'pack 2 unit'] },
+  { field: 'pack2Factor', synonyms: ['عدد العبوة 2', 'عدد القطع في العبوة 2', 'pack 2 qty'] },
+  { field: 'pack2Barcode', synonyms: ['باركود العبوة 2', 'pack 2 barcode'] },
+  { field: 'pack2SalePrice', synonyms: ['سعر بيع العبوة 2', 'pack 2 price'] },
+  { field: 'pack2PurchasePrice', synonyms: ['سعر شراء العبوة 2', 'pack 2 cost'] },
+  { field: 'pack2DefaultSale', synonyms: ['العبوة 2 افتراضية للبيع', 'pack 2 default'] },
 ];
 const OPTION_FIELDS = ['option1', 'option2', 'option3'] as const;
 const IGNORE = '__ignore__';
@@ -124,7 +137,7 @@ export function ProductImportPage() {
       t('inventory.import.templateName'),
       FIELDS.map(({ synonyms }) => synonyms[0]!),
       [
-        ['ITM-1001', 'لبن كامل الدسم 1 لتر', '', '6221234567890', 'أغذية > ألبان', 'جهينة', 'قطعة', 'مخزني', 'بدون', 38.5, 32, 'نعم', 24, 32, '', '', '', ''],
+        ['ITM-1001', 'لبن كامل الدسم 1 لتر', '', '6221234567890', 'أغذية > ألبان', 'جهينة', 'قطعة', 'مخزني', 'بدون', 38.5, 32, 'نعم', 24, 32, '', '', '', '', 'كرتونة', 12, '6221234567891', 450, 380, 'نعم', '', '', '', '', '', ''],
         ['', 'خدمة توصيل', '', '', '', '', 'خدمة', 'خدمة', '', 50, '', 'نعم', '', '', '', '', '', ''],
         // A product with sizes: one row per size / colour, same item code, each with its own code.
         ['TS-200', 'تيشيرت قطن', '', '', 'ملابس > رجالي', '', 'قطعة', 'مخزني', 'بدون', 250, 120, 'نعم', 6, '', 'M', 'أبيض', '', 'F-200-M-W'],

@@ -13,7 +13,7 @@ import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -21,7 +21,7 @@ import { BankStatementsService } from '../application/services/bank-statements.s
 
 /** كشف البنك: استيراد ومطابقة مع حركات الدفاتر. `:id` is the bank account (treasury) id. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('bank-accounts/:id/statement')
 export class BankStatementsController {
@@ -40,6 +40,7 @@ export class BankStatementsController {
     return this.service.list(this.connections.getClient(schema), id, fromDate || undefined, toDate || undefined);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('import')
   import(
     @CurrentTenantSchema() schema: string,
@@ -49,6 +50,7 @@ export class BankStatementsController {
     return this.service.import(this.connections.getClient(schema), id, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('lines/:lineId/match')
   @HttpCode(HttpStatus.NO_CONTENT)
   async match(
@@ -59,24 +61,28 @@ export class BankStatementsController {
     await this.service.match(this.connections.getClient(schema), lineId, body.journalLineId, { allowAmountDifference: body.allowAmountDifference });
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('lines/:lineId/unmatch')
   @HttpCode(HttpStatus.NO_CONTENT)
   async unmatch(@CurrentTenantSchema() schema: string, @Param('lineId') lineId: string): Promise<void> {
     await this.service.unmatch(this.connections.getClient(schema), lineId);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('lines/:lineId/ignore')
   @HttpCode(HttpStatus.NO_CONTENT)
   async ignore(@CurrentTenantSchema() schema: string, @Param('lineId') lineId: string): Promise<void> {
     await this.service.setIgnored(this.connections.getClient(schema), lineId, true);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('lines/:lineId/restore')
   @HttpCode(HttpStatus.NO_CONTENT)
   async restore(@CurrentTenantSchema() schema: string, @Param('lineId') lineId: string): Promise<void> {
     await this.service.setIgnored(this.connections.getClient(schema), lineId, false);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post('lines/:lineId/book')
   @HttpCode(HttpStatus.NO_CONTENT)
   async book(
@@ -87,6 +93,7 @@ export class BankStatementsController {
     await this.service.book(this.connections.getClient(schema), lineId, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete('lines/:lineId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@CurrentTenantSchema() schema: string, @Param('lineId') lineId: string): Promise<void> {

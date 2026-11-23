@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  LoanDto,
+  LoanFromCustodyDto,
   CancelTreasuryVoucherDto,
   CreateTreasuryCategoryDto,
   CreateTreasuryDto,
@@ -109,5 +111,14 @@ export function useCancelTreasuryVoucher() {
     mutationFn: ({ id, input }: { id: string; input: CancelTreasuryVoucherDto }) =>
       apiPost<TreasuryVoucherDto>(`/treasury-vouchers/${id}/cancel`, input),
     onSuccess: invalidate,
+  });
+}
+
+/** A custody's unreturned balance → a loan deducted from the holder's salary (HR, migration 0138 follow-up). */
+export function useCustodyToLoan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: LoanFromCustodyDto) => apiPost<LoanDto>('/hr/loans/from-custody', input),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: ['treasury'] }), queryClient.invalidateQueries({ queryKey: ['hr'] })]),
   });
 }

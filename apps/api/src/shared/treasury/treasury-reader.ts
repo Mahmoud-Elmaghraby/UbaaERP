@@ -8,7 +8,7 @@ import { BusinessRuleError } from '../errors/domain-errors';
  * receipt, a supplier payment, a POS session. Validation only; nothing here
  * writes. (Replaces the bank-account reader of migration 0089.)
  */
-export type TreasuryKind = 'cash' | 'bank' | 'wallet';
+export type TreasuryKind = 'cash' | 'bank' | 'wallet' | 'custody';
 
 export interface TreasuryRef {
   id: string;
@@ -18,12 +18,14 @@ export interface TreasuryRef {
   currency: string;
   isActive: boolean;
   chartOfAccountId: string | null;
+  /** Custody (migration 0138): the employee holding it. */
+  employeeId: string | null;
 }
 
 export async function findTreasury(db: Kysely<TenantDatabase>, id: string): Promise<TreasuryRef | null> {
   const row = await db
     .selectFrom('treasuries')
-    .select(['id', 'code', 'name', 'kind', 'currency', 'is_active', 'chart_of_account_id'])
+    .select(['id', 'code', 'name', 'kind', 'currency', 'is_active', 'chart_of_account_id', 'employee_id'])
     .where('id', '=', id)
     .executeTakeFirst();
   return row
@@ -35,6 +37,7 @@ export async function findTreasury(db: Kysely<TenantDatabase>, id: string): Prom
         currency: row.currency,
         isActive: row.is_active,
         chartOfAccountId: row.chart_of_account_id,
+        employeeId: row.employee_id,
       }
     : null;
 }

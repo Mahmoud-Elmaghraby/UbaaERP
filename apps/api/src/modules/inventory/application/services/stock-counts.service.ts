@@ -394,8 +394,10 @@ export class StockCountsService {
   ): Promise<StockCountPostingLine[]> {
     const changes: StockCountPostingLine[] = [];
     for (const line of lines) {
-      const current = await this.counts.currentQuantity(trx, line.productVariantId, line.locationId, line.lotNumber);
-      const delta = roundQuantity(line.countedQuantity! - current);
+      // Gap #28: the adjustment is counted − the system quantity snapshotted when the line was
+      // counted (or last refreshed), not − the live quantity: a sale or receipt after the count is
+      // already in the live stock and must not be undone by the stocktake.
+      const delta = roundQuantity(line.countedQuantity! - line.systemQuantity);
       if (delta === 0) continue;
       let lotId: string | undefined;
       if (line.lotNumber && delta < 0) {

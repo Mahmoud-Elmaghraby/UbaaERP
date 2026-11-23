@@ -3,6 +3,7 @@ import {
   createLoanSchema,
   createPayAdjustmentsSchema,
   disburseLoanSchema,
+  loanFromCustodySchema,
   loanDecisionSchema,
   loanQuerySchema,
   payAdjustmentQuerySchema,
@@ -13,6 +14,7 @@ import {
   type DisburseLoanDto,
   type LoanDecisionDto,
   type LoanDto,
+  type LoanFromCustodyDto,
   type LoanQueryDto,
   type LoanSummaryDto,
   type PayAdjustmentDto,
@@ -72,6 +74,19 @@ export class LoansController {
     @Body(new ZodValidationPipe(createLoanSchema)) body: CreateLoanDto,
   ): Promise<LoanDto> {
     return this.service.create(this.connections.getClient(schema), body, user.sub);
+  }
+
+  /** A custody's unreturned balance → a loan deducted from the holder's salary (approved and paid in one step). */
+  @Post('from-custody')
+  @RequirePermissions(HR.loansManage, HR.loansApprove)
+  @NoAudit()
+  @CheckDocumentDates('date')
+  fromCustody(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Body(new ZodValidationPipe(loanFromCustodySchema)) body: LoanFromCustodyDto,
+  ): Promise<LoanDto> {
+    return this.service.fromCustody(this.connections.getClient(schema), body, { schema, userId: user.sub });
   }
 
   @Post(':id/approve')

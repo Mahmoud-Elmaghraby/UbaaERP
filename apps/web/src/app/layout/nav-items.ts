@@ -183,10 +183,11 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         to: '/accounting',
-        settings: { to: '/accounting/settings', permission: 'accounting.manage' },
+        settings: { to: '/accounting/settings', permission: 'accounting.periods' },
         labelKey: 'nav.accounting',
         icon: Calculator,
-        permission: 'accounting.manage',
+        // Read-only accountants (accounting.view) see the module; actions inside check their own permission.
+        permission: ['accounting.view', 'accounting.manage', 'accounting.periods'],
         feature: 'accounting',
         children: [
           { to: '/accounting', labelKey: 'accounting.tabs.overview' },

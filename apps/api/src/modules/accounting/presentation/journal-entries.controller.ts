@@ -35,7 +35,7 @@ import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -94,7 +94,7 @@ function entryWithLinesToDto(entry: JournalEntryWithLines): JournalEntryWithLine
  * AccountingEventPublisher's own class comment).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('journal-entries')
 export class JournalEntriesController {
@@ -134,6 +134,7 @@ export class JournalEntriesController {
    * approval applies, open period, balance). One failing doesn't stop the rest; every id gets
    * its own result.
    */
+  @RequirePermissions('accounting.manage')
   @Post('bulk-post')
   @HttpCode(HttpStatus.OK)
   async bulkPost(
@@ -196,6 +197,7 @@ export class JournalEntriesController {
     return entryWithLinesToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post()
   @CheckDocumentDates('entryDate')
   async create(
@@ -209,6 +211,7 @@ export class JournalEntriesController {
     return entryWithLinesToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Patch(':id')
   @CheckDocumentDates('entryDate')
   async update(
@@ -223,6 +226,7 @@ export class JournalEntriesController {
     return entryWithLinesToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/post')
   async post(
     @CurrentTenantSchema() schema: string,
@@ -235,6 +239,7 @@ export class JournalEntriesController {
     return entryWithLinesToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/cancel')
   async cancel(
     @CurrentTenantSchema() schema: string,
@@ -247,6 +252,7 @@ export class JournalEntriesController {
     return entryToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/reverse')
   async reverse(
     @CurrentTenantSchema() schema: string,
@@ -265,6 +271,7 @@ export class JournalEntriesController {
     return entryWithLinesToDto(entry);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(

@@ -25,8 +25,11 @@ import { decimalToMinorUnits, minorUnitsToDecimalString } from '../../../lib/mon
 import { ApiError } from '../../../lib/api-client';
 import { CurrencySelect } from '../../../components/document/currency-select';
 import { useBranches } from '../../settings/queries';
+import { useEmployees } from '../../hr/api/queries';
+import { useActiveCostCenters } from '../../accounting/hooks/use-active-cost-centers';
 
-const KINDS: TreasuryKindDto[] = ['cash', 'bank', 'wallet'];
+const KINDS: TreasuryKindDto[] = ['cash', 'bank', 'wallet', 'custody'];
+const NONE = '__none__';
 
 /** Create / edit a treasury. Kind and currency are fixed after creation. */
 export function TreasuryFormDialog({
@@ -57,6 +60,15 @@ export function TreasuryFormDialog({
   const [branchId, setBranchId] = useState<string>('');
   const { data: branches = [] } = useBranches();
   const [notes, setNotes] = useState('');
+  // Custody (عهدة, migration 0138).
+  const [employeeId, setEmployeeId] = useState('');
+  const [limit, setLimit] = useState('');
+  const [settlementDays, setSettlementDays] = useState('');
+  const [allowTopUp, setAllowTopUp] = useState(false);
+  const [costCenterId, setCostCenterId] = useState('');
+  const custody = kind === 'custody';
+  const { data: employees = [] } = useEmployees({ status: 'active' }, open && custody);
+  const costCenters = useActiveCostCenters();
 
   useEffect(() => {
     if (!open) return;
@@ -74,13 +86,23 @@ export function TreasuryFormDialog({
     setChartOfAccountId(treasury?.chartOfAccountId ?? null);
     setBranchId(treasury?.branchId ?? '');
     setNotes(treasury?.notes ?? '');
+    setEmployeeId(treasury?.employeeId ?? '');
+    setLimit(treasury?.custodyLimitMinorUnits ? minorUnitsToDecimalString(treasury.custodyLimitMinorUnits) : '');
+    setSettlementDays(treasury?.settlementDays ? String(treasury.settlementDays) : '');
+    setAllowTopUp(treasury?.allowTopUp ?? false);
+    setCostCenterId(treasury?.costCenterId ?? '');
   }, [open, treasury, defaultCurrency]);
 
   async function submit() {
     let openingMinor: string;
+    let limitMinor: string | null = null;
     try {
       openingMinor = decimalToMinorUnits(opening.trim() === '' ? '0' : opening);
       if (openingMinor.startsWith('-')) throw new Error('negative');
+      if (custody && limit.trim() !== '') {
+        limitMinor = decimalToMinorUnits(limit);
+        if (limitMinor.startsWith('-')) throw new Error('negative');
+      }
     } catch {
       toast.error(t('treasury.form.invalidAmount'));
       return;
@@ -88,8 +110,8 @@ export function TreasuryFormDialog({
     const common = {
       code: code.trim(),
       name: name.trim(),
-      bankName: kind === 'cash' ? null : bankName.trim() || null,
-      accountNumber: kind === 'cash' ? null : accountNumber.trim() || null,
+      bankName: kind === 'cash' || custody ? null : bankName.trim() || null,
+      accountNumber: kind === 'cash' || custody ? null : accountNumber.trim() || null,
       iban: kind === 'bank' ? iban.trim() || null : null,
       chartOfAccountId,
       ...(branchId ? { branchId } : {}),
@@ -97,6 +119,15 @@ export function TreasuryFormDialog({
       openingBalanceDate: openingDate || null,
       isDefault,
       notes: notes.trim() || null,
+      ...(custody
+        ? {
+            employeeId: employeeId || null,
+            custodyLimitMinorUnits: limitMinor,
+            settlementDays: settlementDays.trim() ? Number(settlementDays) : null,
+            allowTopUp,
+            costCenterId: costCenterId || null,
+          }
+        : {}),
     };
     try {
       await save.mutateAsync(
@@ -164,7 +195,65 @@ export function TreasuryFormDialog({
               </Select>
             </div>
           ) : null}
-          {kind !== 'cash' ? (
+          {custody ? (
+            <div className="grid gap-3 rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs text-muted-foreground">{t('treasury.form.custody.flowHint')}</p>
+              <div className="grid gap-1.5">
+                <Label>{t('treasury.form.custody.employee')}</Label>
+                <Select value={employeeId} onValueChange={setEmployeeId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder={t('treasury.form.custody.employeePlaceholder')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {employees.map((employee) => (
+                      <SelectItem key={employee.id} value={employee.id}>
+                        {employee.fullName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>{t('treasury.form.custody.limit')}</Label>
+                  <Input inputMode="decimal" dir="ltr" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="0.00" />
+                  <p className="text-xs text-muted-foreground">{t('treasury.form.custody.limitHint')}</p>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>{t('treasury.form.custody.settlementDays')}</Label>
+                  <Input
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={settlementDays}
+                    onChange={(e) => setSettlementDays(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  />
+                </div>
+              </div>
+              {costCenters.length > 0 ? (
+                <div className="grid gap-1.5">
+                  <Label>{t('treasury.form.custody.costCenter')}</Label>
+                  <Select value={costCenterId || NONE} onValueChange={(value) => setCostCenterId(value === NONE ? '' : value)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>{t('treasury.form.custody.none')}</SelectItem>
+                      {costCenters.map((center) => (
+                        <SelectItem key={center.id} value={center.id}>
+                          {center.code} — {center.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={allowTopUp} onCheckedChange={(checked) => setAllowTopUp(checked === true)} />
+                {t('treasury.form.custody.allowTopUp')}
+              </label>
+            </div>
+          ) : null}
+          {kind !== 'cash' && !custody ? (
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label>{kind === 'bank' ? t('treasury.form.bankName') : t('treasury.form.provider')}</Label>
@@ -192,15 +281,17 @@ export function TreasuryFormDialog({
               <Input type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
             </div>
           </div>
-          <ChartAccountSelect value={chartOfAccountId} onChange={setChartOfAccountId} hint={t('treasury.form.chartAccountHint')} />
+          <ChartAccountSelect value={chartOfAccountId} onChange={setChartOfAccountId} hint={custody ? t('treasury.form.custody.accountHint') : t('treasury.form.chartAccountHint')} />
           <div className="grid gap-1.5">
             <Label>{t('treasury.form.notes')}</Label>
             <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={isDefault} onCheckedChange={(checked) => setIsDefault(checked === true)} />
-            {t('treasury.form.isDefault')}
-          </label>
+          {custody ? null : (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={isDefault} onCheckedChange={(checked) => setIsDefault(checked === true)} />
+              {t('treasury.form.isDefault')}
+            </label>
+          )}
           {treasury ? (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />
@@ -211,7 +302,7 @@ export function TreasuryFormDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={submit} disabled={save.isPending || !code.trim() || !name.trim() || !/^[A-Z]{3}$/.test(currency)}>
+            <Button onClick={submit} disabled={save.isPending || !code.trim() || !name.trim() || !/^[A-Z]{3}$/.test(currency) || (custody && !employeeId)}>
               {t('common.save')}
             </Button>
           </div>

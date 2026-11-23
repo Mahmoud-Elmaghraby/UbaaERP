@@ -29,6 +29,8 @@ interface PayrollPostedMetadata {
   expenseMinorUnits: string;
   loanMinorUnits: string;
   netMinorUnits: string;
+  /** Migration 0139: deductions owed to third parties, per liability account (absent on older events). */
+  liabilities?: { accountId: string; amountMinorUnits: string }[];
 }
 
 interface PayrollPaidMetadata {
@@ -44,8 +46,9 @@ interface PayrollPaidMetadata {
  * employee, an asset:
  *   paid out (hr.loan.disbursed)   Dr employee advances (117) / Cr the treasury's account
  *   paid back (hr.loan.repaid)     Dr the treasury's account  / Cr employee advances
- *   payroll posted (hr.payroll.posted)  Dr salaries expense (net + installments)
+ *   payroll posted (hr.payroll.posted)  Dr salaries expense (net + installments + liability deductions)
  *                                        Cr employee advances (installments) / Cr salaries payable (net)
+ *                                        Cr each deduction's liability account (social insurance, tax…)
  *   salaries paid (hr.payroll.paid)      Dr salaries payable / Cr the treasury's account
  */
 @Injectable()
@@ -81,7 +84,12 @@ export class AccountingHrPostingListener {
     const ledger = async (minor: string) => (await this.ledgerAmounts.toLedger(db, { amountMinorUnits: minor, currency: m.currency }, m.date)).amountMinorUnits;
     const loan = await ledger(m.loanMinorUnits);
     const net = await ledger(m.netMinorUnits);
-    const expense = (BigInt(loan) + BigInt(net)).toString();
+    const liabilities: { accountId: string; amount: string }[] = [];
+    for (const item of m.liabilities ?? []) {
+      const amount = await ledger(item.amountMinorUnits);
+      if (amount !== '0') liabilities.push({ accountId: item.accountId, amount });
+    }
+    const expense = liabilities.reduce((sum, item) => sum + BigInt(item.amount), BigInt(loan) + BigInt(net)).toString();
     if (expense === '0') return;
     const expenseAccountId = requiredAccount(settings.salariesExpenseAccountId, 'حساب الرواتب والأجور');
     const lines = [
@@ -97,6 +105,7 @@ export class AccountingHrPostingListener {
       ...(net !== '0'
         ? [{ accountId: requiredAccount(settings.salariesPayableAccountId, 'حساب الرواتب المستحقة'), debitAmountMinorUnits: '0', creditAmountMinorUnits: net }]
         : []),
+      ...liabilities.map((item) => ({ accountId: item.accountId, debitAmountMinorUnits: '0', creditAmountMinorUnits: item.amount })),
     ];
     await this.journalEntries.createAuto(db, {
       entryDate: m.date,

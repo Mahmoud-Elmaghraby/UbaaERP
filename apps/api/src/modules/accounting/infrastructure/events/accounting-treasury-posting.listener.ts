@@ -23,6 +23,8 @@ interface VoucherMetadata {
   categoryAccountId: string | null;
   amount: { amountMinorUnits: string; currency: string };
   description: string | null;
+  /** Migration 0138: cost centre of the expense / income line (absent on older events). */
+  costCenterId?: string | null;
 }
 
 interface TreasuryOpeningMetadata {
@@ -158,6 +160,11 @@ export class AccountingTreasuryPostingListener {
       [debitBranch, creditBranch] = [creditBranch, debitBranch];
     }
 
+    // The item (expense / income) line carries the voucher's cost centre: the debit of an expense,
+    // the credit of an income — swapped again on a cancellation.
+    const center = m.kind !== 'transfer' && m.costCenterId ? { costCenterId: m.costCenterId } : {};
+    const itemOnDebit = (m.kind === 'expense') !== reverse;
+
     const title = `${reverse ? 'إلغاء ' : ''}${TITLES[m.kind]} — ${m.voucherNumber}`;
     // A cancellation is booked on the day it happened (never before the
     // voucher), so a voucher in a since-closed period can still be cancelled.
@@ -166,8 +173,8 @@ export class AccountingTreasuryPostingListener {
       entryDate: reverse && cancelledOn > m.voucherDate ? cancelledOn : m.voucherDate,
       description: [title, m.categoryName, m.description].filter(Boolean).join(' — '),
       lines: [
-        { ...debit(debitAccount, amount), ...(debitBranch ? { branchId: debitBranch } : {}) },
-        { ...credit(creditAccount, amount), ...(creditBranch ? { branchId: creditBranch } : {}) },
+        { ...debit(debitAccount, amount), ...(debitBranch ? { branchId: debitBranch } : {}), ...(itemOnDebit ? center : {}) },
+        { ...credit(creditAccount, amount), ...(creditBranch ? { branchId: creditBranch } : {}), ...(itemOnDebit ? {} : center) },
       ],
       sourceReferenceType: reverse ? 'treasury_voucher_cancellation' : 'treasury_voucher',
       sourceReferenceId: payload.entityId,

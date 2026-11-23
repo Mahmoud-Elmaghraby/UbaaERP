@@ -29,6 +29,7 @@ import { HR } from '../../../lib/permissions';
 import { decimalToMinorUnits, formatAmount, minorUnitsToDecimalString } from '../../../lib/money';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { useDeleteSalaryComponent, useSalaryComponents, useSaveSalaryComponent } from '../api/queries';
+import { ChartAccountSelect } from '../../treasury/components/chart-account-select';
 
 /** The default value of a component, as shown in lists: "12.5%" or "500.00". */
 export function componentDefaultText(c: Pick<SalaryComponentDto, 'calculation' | 'defaultAmountMinorUnits' | 'defaultPercent'>) {
@@ -97,7 +98,7 @@ function ComponentDialog({ value, onClose }: { value: SalaryComponentDto | 'new'
   const save = useSaveSalaryComponent();
   const remove = useDeleteSalaryComponent();
   const existing = value && value !== 'new' ? value : null;
-  const blank = { name: '', kind: 'earning' as SalaryComponentKindDto, calculation: 'fixed' as SalaryComponentCalculationDto, value: '', isActive: true };
+  const blank = { name: '', kind: 'earning' as SalaryComponentKindDto, calculation: 'fixed' as SalaryComponentCalculationDto, value: '', isActive: true, liabilityAccountId: null as string | null };
   const [form, setForm] = useState(blank);
   const [openedFor, setOpenedFor] = useState<typeof value>(null);
   if (value !== openedFor) {
@@ -117,6 +118,7 @@ function ComponentDialog({ value, onClose }: { value: SalaryComponentDto | 'new'
                   ? ''
                   : String(existing.defaultPercent),
             isActive: existing.isActive,
+            liabilityAccountId: existing.liabilityAccountId,
           }
         : blank,
     );
@@ -137,6 +139,7 @@ function ComponentDialog({ value, onClose }: { value: SalaryComponentDto | 'new'
           defaultAmountMinorUnits: form.calculation === 'fixed' ? (parsed as string | null) : null,
           defaultPercent: form.calculation === 'percent_of_basic' ? (parsed as number | null) : null,
           isActive: form.isActive,
+          liabilityAccountId: form.kind === 'deduction' ? form.liabilityAccountId : null,
         },
       });
       toast.success(t('hr.saved'));
@@ -213,6 +216,14 @@ function ComponentDialog({ value, onClose }: { value: SalaryComponentDto | 'new'
             />
             <p className="text-xs text-muted-foreground">{t('hr.salaryComponents.defaultHint')}</p>
           </div>
+          {form.kind === 'deduction' ? (
+            <ChartAccountSelect
+              value={form.liabilityAccountId}
+              onChange={(accountId) => setForm({ ...form, liabilityAccountId: accountId })}
+              label={t('hr.salaryComponents.liabilityAccount')}
+              hint={t('hr.salaryComponents.liabilityAccountHint')}
+            />
+          ) : null}
           {existing ? (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={form.isActive} onCheckedChange={(v) => setForm({ ...form, isActive: v === true })} />

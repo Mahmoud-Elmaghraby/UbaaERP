@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'purchases', group: 'modules', icon: Truck, component: PurchasesSection, permission: PURCHASES_SETTINGS },
   { id: 'hr', group: 'modules', icon: IdCard, component: HrSection, permission: ['settings.manage', 'hr.salaries.manage', 'hr.attendance.manage'], feature: 'hr' },
   { id: 'inventory', group: 'modules', icon: Package, to: '/inventory/settings', permission: ['settings.manage', 'inventory.settings.manage'] },
-  { id: 'accounting', group: 'modules', icon: FileText, to: '/accounting/settings', permission: 'accounting.manage', feature: 'accounting' },
+  { id: 'accounting', group: 'modules', icon: FileText, to: '/accounting/settings', permission: 'accounting.periods', feature: 'accounting' },
   { id: 'operations', group: 'system', icon: Activity, component: BackgroundOperationsTab },
   { id: 'audit', group: 'system', icon: History, to: '/audit-logs', permission: 'audit_logs.view' },
 ];

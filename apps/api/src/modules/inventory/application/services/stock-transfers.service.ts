@@ -239,16 +239,23 @@ export class StockTransfersService {
       lines.map((line) => line.productVariantId),
     );
     // One clear message listing every short item, before any movement is attempted.
-    await this.availability.assertAvailable(
-      trx,
-      transfer.fromWarehouseId,
-      lines.map((line) => ({
-        productVariantId: line.productVariantId,
-        quantity: baseQuantity(line),
-        lots: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: lot.quantity * line.unitFactor })),
-      })),
-      { blockExpired: false, errorCode: 'STOCK_TRANSFER.INSUFFICIENT_STOCK', locationId: transfer.fromLocationId },
-    );
+    // Gap #30: lines with no lot chosen are filled FEFO from unexpired lots only (expired goods
+    // must not be shipped to the shops); choosing an expired lot by hand stays allowed, e.g. to
+    // move it to a damaged / returns warehouse.
+    for (const auto of [true, false]) {
+      const group = lines.filter((line) => (line.lots.length === 0) === auto);
+      if (group.length === 0) continue;
+      await this.availability.assertAvailable(
+        trx,
+        transfer.fromWarehouseId,
+        group.map((line) => ({
+          productVariantId: line.productVariantId,
+          quantity: baseQuantity(line),
+          lots: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: lot.quantity * line.unitFactor })),
+        })),
+        { blockExpired: auto, errorCode: 'STOCK_TRANSFER.INSUFFICIENT_STOCK', locationId: transfer.fromLocationId },
+      );
+    }
 
     for (const line of lines) {
       const quantity = baseQuantity(line);
@@ -257,7 +264,7 @@ export class StockTransfersService {
         locationId: transfer.fromLocationId,
         quantity,
         requested: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: lot.quantity * line.unitFactor })),
-        blockExpired: false,
+        blockExpired: line.lots.length === 0,
       });
       const pieces: DispatchedPiece[] = [];
       let total: Money | null = null;

@@ -16,6 +16,7 @@ import {
   buildCustomFieldsSchema,
   Button,
   Can,
+  Checkbox,
   CustomFieldsFormSection,
   Dialog,
   DialogContent,
@@ -136,6 +137,7 @@ function EmployeeEditor({ employee }: { employee: EmployeeDto | undefined }) {
       userId: employee?.userId ?? null,
       shiftId: employee?.shiftId ?? null,
       attendanceCode: employee?.attendanceCode ?? '',
+      attendanceTracked: employee?.attendanceTracked ?? true,
       hireDate: employee?.hireDate ?? new Date().toISOString().slice(0, 10),
       employmentType: employee?.employmentType ?? 'full_time',
       paymentMethod: employee?.paymentMethod ?? 'cash',
@@ -268,6 +270,21 @@ function EmployeeEditor({ employee }: { employee: EmployeeDto | undefined }) {
                     )}
                   />
                   <TextField control={control} name="attendanceCode" label={t('hr.employees.attendanceCode')} dir="ltr" placeholder={t('hr.employees.attendanceCodeHint')} />
+                  <FormField
+                    control={control}
+                    name="attendanceTracked"
+                    render={({ field }) => (
+                      <FormItem className="flex items-start gap-2 space-y-0 sm:col-span-2">
+                        <FormControl>
+                          <Checkbox checked={field.value !== false} onCheckedChange={(checked) => field.onChange(checked === true)} />
+                        </FormControl>
+                        <div className="grid gap-1">
+                          <FormLabel className="font-normal">{t('hr.employees.attendanceTracked')}</FormLabel>
+                          <p className="text-xs text-muted-foreground">{t('hr.employees.attendanceTrackedHint')}</p>
+                        </div>
+                      </FormItem>
+                    )}
+                  />
                 </div>
               </SectionCard>
 

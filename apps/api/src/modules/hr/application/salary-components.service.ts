@@ -10,6 +10,7 @@ import type {
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { BusinessRuleError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../../../shared/errors/domain-errors';
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
+import { assertPostableAccountOfType } from '../../../shared/accounting-mappings/accounting-mapping-guard';
 
 /** Salary components (البدلات والاستقطاعات). Plain CRUD. */
 @Injectable()
@@ -37,6 +38,8 @@ export class SalaryComponentsService {
         });
       }
     }
+    const liabilityAccountId = input.kind === 'deduction' ? (input.liabilityAccountId ?? null) : null;
+    if (liabilityAccountId) await assertPostableAccountOfType(db, liabilityAccountId, ['liability'], 'حساب الاستقطاع');
     const fixed = input.calculation === 'fixed';
     const values = {
       name: input.name,
@@ -45,6 +48,7 @@ export class SalaryComponentsService {
       default_amount_minor: fixed ? (input.defaultAmountMinorUnits ?? null) : null,
       default_percent: fixed || input.defaultPercent == null ? null : String(input.defaultPercent),
       is_active: input.isActive ?? true,
+      liability_account_id: liabilityAccountId,
     };
     try {
       if (id) await db.updateTable('hr_salary_components').set({ ...values, updated_at: new Date() }).where('id', '=', id).execute();
@@ -82,6 +86,7 @@ export class SalaryComponentsService {
         'c.default_amount_minor',
         'c.default_percent',
         'c.is_active',
+        'c.liability_account_id',
         sql<string>`(
           SELECT count(DISTINCT s.employee_id) FROM hr_employee_salary_lines l
           JOIN hr_employee_salaries s ON s.id = l.salary_id WHERE l.component_id = c.id
@@ -98,6 +103,7 @@ function toDto(row: {
   default_amount_minor: string | null;
   default_percent: string | null;
   is_active: boolean;
+  liability_account_id: string | null;
   employee_count: string;
 }): SalaryComponentDto {
   return {
@@ -108,6 +114,7 @@ function toDto(row: {
     defaultAmountMinorUnits: row.default_amount_minor,
     defaultPercent: row.default_percent === null ? null : Number(row.default_percent),
     isActive: row.is_active,
+    liabilityAccountId: row.liability_account_id,
     employeeCount: Number(row.employee_count),
   };
 }

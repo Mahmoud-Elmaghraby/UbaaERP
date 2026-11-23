@@ -32,11 +32,16 @@ const round = (value: number) => Math.round(value * 10_000) / 10_000;
  * instead of a confirmed document whose stock movement later fails in the
  * background (inventory audit 2026-10, step 1 follow-up).
  *
- * A plain read of Inventory's stock tables at the warehouse's DEFAULT
- * location — the location the Inventory listeners move stock at. It does
- * not move stock and does not replace Inventory's own check: the listener
- * stays the authority (two documents confirmed at the same instant can
- * still both pass here; the second then fails in the listener, visibly).
+ * A read of Inventory's stock tables at the warehouse's DEFAULT location —
+ * the location the Inventory listeners move stock at. It does not move stock
+ * and does not replace Inventory's own check.
+ *
+ * Gap #42 / #32: stock leaves through the outbox AFTER the document commits,
+ * so two sales seconds apart could both pass on the same last units. Inside a
+ * transaction the check now (1) takes the same per-item advisory locks the
+ * stock engine takes, so concurrent checks of an item run one after the other,
+ * and (2) subtracts what confirmed deliveries / purchase returns of this
+ * warehouse still waiting in the outbox are about to take out.
  */
 @Injectable()
 export class StockAvailabilityChecker {
@@ -81,15 +86,23 @@ export class StockAvailabilityChecker {
     const variantIds = [...new Set(lines.map((line) => line.productVariantId))];
     if (variantIds.length === 0) return [];
 
-    const location = locationId
-      ? { id: locationId }
-      : await db
-          .selectFrom('warehouse_locations')
-          .select('id')
-          .where('warehouse_id', '=', warehouseId)
-          .where('code', '=', 'DEFAULT')
-          .executeTakeFirst();
+    if (db.isTransaction) {
+      // Same key as KyselyStockLevelRepository.lockVariants (sorted → no deadlock with it).
+      for (const id of [...variantIds].sort()) {
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`stock:${id}`}, 0))`.execute(db);
+      }
+    }
+
+    const defaultLocation = await db
+      .selectFrom('warehouse_locations')
+      .select('id')
+      .where('warehouse_id', '=', warehouseId)
+      .where('code', '=', 'DEFAULT')
+      .executeTakeFirst();
+    const location = locationId ? { id: locationId } : defaultLocation;
     if (!location) return []; // Inventory reports the missing location itself.
+    // Outgoing stock already promised by committed documents whose movement hasn't run yet.
+    const pending = location.id === defaultLocation?.id ? await this.pendingOutgoing(db, warehouseId, variantIds) : new Map<string, number>();
 
     const products = await db
       .selectFrom('product_variants')
@@ -145,8 +158,9 @@ export class StockAvailabilityChecker {
       const product = productById.get(variantId);
       if (!product || product.item_type === 'service') continue;
       const name = product.name;
+      const promised = pending.get(variantId) ?? 0;
       if (product.tracking_type === 'none') {
-        const available = onHand.get(variantId) ?? 0;
+        const available = (onHand.get(variantId) ?? 0) - promised;
         if (available + EPSILON < need)
           shortages.push({ productVariantId: variantId, tracked: product.tracking_type !== 'none', name, requested: round(need), available: round(available), reason: 'insufficient' });
         continue;
@@ -154,7 +168,7 @@ export class StockAvailabilityChecker {
       const variantLots = lotRows.filter((row) => row.variant_id === variantId);
       const usable = variantLots
         .filter((row) => !(blockExpired && row.expired))
-        .reduce((sum, row) => sum + Number(row.quantity), 0);
+        .reduce((sum, row) => sum + Number(row.quantity), -promised);
       if (usable + EPSILON < need) {
         shortages.push({ productVariantId: variantId, tracked: product.tracking_type !== 'none', name, requested: round(need), available: round(usable), reason: 'insufficient' });
         continue;
@@ -196,5 +210,26 @@ export class StockAvailabilityChecker {
       }
     }
     return shortages;
+  }
+
+  /** Base quantities per item that unprocessed outbox events will take out of this warehouse. */
+  private async pendingOutgoing(db: Kysely<TenantDatabase>, warehouseId: string, variantIds: string[]): Promise<Map<string, number>> {
+    const rows = await db
+      .selectFrom('outbox_events')
+      .select('payload')
+      .where('event_type', 'in', ['sales.delivery.confirmed', 'purchases.purchase_return.confirmed'])
+      .where('status', '<>', 'processed')
+      .where(sql<boolean>`payload->'metadata'->>'warehouseId' = ${warehouseId}`)
+      .execute();
+    const wanted = new Set(variantIds);
+    const pending = new Map<string, number>();
+    for (const row of rows) {
+      const lines = ((row.payload as { metadata?: { lines?: { productVariantId: string; quantity: number }[] } })?.metadata?.lines ?? []);
+      for (const line of lines) {
+        if (!wanted.has(line.productVariantId)) continue;
+        pending.set(line.productVariantId, (pending.get(line.productVariantId) ?? 0) + Number(line.quantity || 0));
+      }
+    }
+    return pending;
   }
 }

@@ -5,7 +5,7 @@ import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -13,7 +13,7 @@ import { BudgetsService } from '../application/services/budgets.service';
 
 /** الموازنات التقديرية. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('budgets')
 export class BudgetsController {
@@ -44,6 +44,7 @@ export class BudgetsController {
     return this.service.vsActual(this.connections.getClient(schema), id, toDate || undefined);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post()
   @RequireFeature(FEATURE_KEYS.BUDGETS)
   create(
@@ -53,6 +54,7 @@ export class BudgetsController {
     return this.service.save(this.connections.getClient(schema), null, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Patch(':id')
   @RequireFeature(FEATURE_KEYS.BUDGETS)
   update(
@@ -63,6 +65,7 @@ export class BudgetsController {
     return this.service.save(this.connections.getClient(schema), id, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete(':id')
   @RequireFeature(FEATURE_KEYS.BUDGETS)
   @HttpCode(HttpStatus.NO_CONTENT)

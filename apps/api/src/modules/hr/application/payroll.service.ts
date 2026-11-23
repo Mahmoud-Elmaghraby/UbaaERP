@@ -32,7 +32,8 @@ import { loadHolidays, loadShiftRules } from './shift-rules';
 import { assertDocumentDate } from '../../../shared/time/document-date-guard';
 import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
-import { assertMappingsConfigured, type RequiredMapping } from '../../../shared/accounting-mappings/accounting-mapping-guard';
+import { liabilityShares } from '../domain/payroll-liabilities';
+import { assertMappingsConfigured, assertPostableAccount, type RequiredMapping } from '../../../shared/accounting-mappings/accounting-mapping-guard';
 
 export const HR_PAYROLL_POSTED = 'hr.payroll.posted';
 export const HR_PAYROLL_PAID = 'hr.payroll.paid';
@@ -47,6 +48,12 @@ export interface HrPayrollPostedMetadata {
   expenseMinorUnits: string;
   loanMinorUnits: string;
   netMinorUnits: string;
+  /**
+   * Migration 0139: deduction components owed to third parties, per liability account (social
+   * insurance, tax…). Accounting credits each and adds them to the salaries expense. Absent on
+   * older events.
+   */
+  liabilities?: { accountId: string; amountMinorUnits: string }[];
 }
 
 /** Outbox metadata of a salary payment from a treasury. */
@@ -320,6 +327,7 @@ export class PayrollService {
         expenseMinorUnits: sum('expense_minor'),
         loanMinorUnits: sum('loan_minor'),
         netMinorUnits: sum('net_minor'),
+        liabilities: sumLiabilities(lines.map((l) => (l.details ?? {}) as { liabilities?: { accountId: string; amountMinorUnits: string }[] })),
       };
       await this.outbox.write(trx, HR_PAYROLL_POSTED, {
         schema: ctx.schema,
@@ -355,6 +363,10 @@ export class PayrollService {
       .executeTakeFirst();
     if (withLoans) mappings.push({ column: 'employee_advances_account_id', label: 'حساب عهد وسلف الموظفين' });
     await assertMappingsConfigured(db, mappings);
+    // Deductions owed to third parties (migration 0139) post to their own liability accounts.
+    const lines = await db.selectFrom('hr_payroll_lines').select('details').where('run_id', '=', runId).execute();
+    const accountIds = new Set(lines.flatMap((l) => ((l.details ?? {}) as { liabilities?: { accountId: string }[] }).liabilities ?? []).map((x) => x.accountId));
+    for (const accountId of accountIds) await assertPostableAccount(db, accountId, 'حساب الاستقطاع');
   }
 
   /** Pays the unpaid lines (all, or the ones given) from one treasury. */
@@ -465,11 +477,15 @@ export class PayrollService {
       ? await db
           .selectFrom('hr_employee_salary_lines as l')
           .innerJoin('hr_salary_components as c', 'c.id', 'l.component_id')
-          .select(['l.salary_id', 'l.component_id', 'c.name', 'c.kind', 'c.calculation', 'l.amount_minor', 'l.percent'])
+          .select(['l.salary_id', 'l.component_id', 'c.name', 'c.kind', 'c.calculation', 'c.liability_account_id', 'l.amount_minor', 'l.percent'])
           .where('l.salary_id', 'in', salaryIds)
           .execute()
       : [];
 
+    // Off the fingerprint (reps, drivers — migration 0140): no sheet is expected, so no warning.
+    const untracked = new Set(
+      (await db.selectFrom('employees').select('id').where('id', 'in', ids).where('attendance_tracked', '=', false).execute()).map((e) => e.id),
+    );
     const attendance = new Map(
       (
         await db
@@ -544,7 +560,7 @@ export class PayrollService {
         })),
       );
       const att = attendance.get(line.employee_id);
-      if (!att) warnings.push('NO_ATTENDANCE');
+      if (!att && !untracked.has(line.employee_id)) warnings.push('NO_ATTENDANCE');
       let unpaidLeaveDays = 0;
       const leaveDetails: { type: string; days: number; payPercent: number }[] = [];
       for (const l of leaves.filter((x) => x.employee_id === line.employee_id)) {
@@ -585,6 +601,11 @@ export class PayrollService {
         rules,
       );
       const minor = (m: Money) => m.toMinorUnits().toString();
+      const liabilities = liabilityShares(
+        breakdown.lines.map((l, i) => ({ kind: l.kind, accountId: comps[i]!.liability_account_id, value: l.value.toMinorUnits() })),
+        breakdown.deductions.toMinorUnits(),
+        result.componentDeductions.toMinorUnits(),
+      );
       await db
         .updateTable('hr_payroll_lines')
         .set({
@@ -623,6 +644,7 @@ export class PayrollService {
             leaves: leaveDetails,
             adjustments: mine.map((a) => ({ kind: a.kind, reason: a.reason, amountMinorUnits: a.amount_minor, days: a.days === null ? null : Number(a.days) })),
             adjustmentIds: mine.map((a) => a.id),
+            liabilities,
             rules,
           }),
         })
@@ -726,4 +748,13 @@ function toSummary(r: {
     paidMinorUnits: String(r.paid),
     createdAt: new Date(r.created_at).toISOString(),
   };
+}
+
+/** A run's liability deductions, summed per account over its lines. */
+function sumLiabilities(details: { liabilities?: { accountId: string; amountMinorUnits: string }[] }[]): { accountId: string; amountMinorUnits: string }[] {
+  const totals = new Map<string, bigint>();
+  for (const detail of details) {
+    for (const item of detail.liabilities ?? []) totals.set(item.accountId, (totals.get(item.accountId) ?? 0n) + BigInt(item.amountMinorUnits));
+  }
+  return [...totals.entries()].filter(([, v]) => v > 0n).map(([accountId, v]) => ({ accountId, amountMinorUnits: v.toString() }));
 }

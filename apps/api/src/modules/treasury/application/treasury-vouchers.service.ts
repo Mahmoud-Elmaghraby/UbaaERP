@@ -44,6 +44,8 @@ export interface TreasuryVoucherEventMetadata {
   categoryAccountId: string | null;
   amount: { amountMinorUnits: string; currency: string };
   description: string | null;
+  /** Migration 0138: cost centre for the expense / income line (absent on older events). */
+  costCenterId?: string | null;
 }
 
 /**
@@ -91,6 +93,7 @@ export class TreasuryVouchersService {
     const treasury = await this.usableTreasury(db, input.treasuryId);
     let toTreasuryId: string | null = null;
     let category: { id: string; name: string; chart_of_account_id: string | null } | null = null;
+    let custodyTarget: TreasuryRow | null = null;
 
     if (input.kind === 'transfer') {
       if (!input.toTreasuryId || input.toTreasuryId === input.treasuryId) {
@@ -104,6 +107,7 @@ export class TreasuryVouchersService {
         });
       }
       toTreasuryId = target.id;
+      if (target.kind === 'custody') custodyTarget = target;
     } else {
       const row = await db
         .selectFrom('treasury_categories')
@@ -119,13 +123,20 @@ export class TreasuryVouchersService {
       }
       category = row;
     }
+    // An expense / income takes the cost centre given, else a custody's own (migration 0138).
+    const costCenterId =
+      input.kind === 'transfer' ? null : (input.costCenterId ?? (treasury.kind === 'custody' ? treasury.cost_center_id : null));
 
     const id = randomUUID();
     await withTransaction(db, async (trx) => {
       // A voucher posts the moment it is saved: no future date (unless the settings allow it) and
       // never inside a closed accounting period.
       await assertDocumentDate(trx, input.voucherDate, { future: true });
-      if (input.kind !== 'income') await this.movements.assertCanWithdraw(trx, treasury.id, BigInt(input.amountMinorUnits));
+      // An expense paid from a custody may go past what it holds: the holder paid the rest from his
+      // own pocket, so the custody goes negative = owed to him, settled by a transfer into it.
+      const overspendAllowed = treasury.kind === 'custody' && input.kind === 'expense';
+      if (input.kind !== 'income' && !overspendAllowed) await this.movements.assertCanWithdraw(trx, treasury.id, BigInt(input.amountMinorUnits));
+      if (custodyTarget) await this.assertCustodyFunding(trx, custodyTarget, BigInt(input.amountMinorUnits));
       const number = await this.numbering.allocateNext(trx, NUMBERING[input.kind], null);
       await trx
         .insertInto('treasury_vouchers')
@@ -142,6 +153,7 @@ export class TreasuryVouchersService {
             treasuryId: treasury.id,
           }),
           category_id: category?.id ?? null,
+          cost_center_id: costCenterId,
           amount: input.amountMinorUnits,
           currency: treasury.currency,
           counterparty: input.counterparty ?? null,
@@ -162,6 +174,7 @@ export class TreasuryVouchersService {
         categoryAccountId: category?.chart_of_account_id ?? null,
         amount: { amountMinorUnits: input.amountMinorUnits, currency: treasury.currency },
         description: input.description ?? null,
+        costCenterId,
       });
     });
     return this.getById(db, id);
@@ -312,8 +325,44 @@ export class TreasuryVouchersService {
     return { categories, treasuries };
   }
 
-  private async usableTreasury(db: Kysely<TenantDatabase>, id: string) {
-    const row = await db.selectFrom('treasuries').select(['id', 'name', 'currency', 'is_active']).where('id', '=', id).executeTakeFirst();
+  /**
+   * Custody (عهدة, migration 0138): a new funding is refused while the employee still holds an
+   * unsettled one (unless it is a standing float that allows top-ups), and the balance after it
+   * may not pass the custody's limit. Locks the custody row so two fundings can't race.
+   */
+  private async assertCustodyFunding(
+    trx: Kysely<TenantDatabase>,
+    custody: { id: string; name: string; currency: string; custody_limit_amount: string | null; allow_top_up: boolean },
+    amountMinor: bigint,
+  ): Promise<void> {
+    const row = await trx
+      .selectFrom('treasuries')
+      .select('opening_balance_amount')
+      .where('id', '=', custody.id)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    const movements = await this.movements.list(trx, custody.id);
+    const balance = movements.reduce((sum, m) => sum + m.amountMinor, BigInt(row.opening_balance_amount));
+    if (balance > 0n && !custody.allow_top_up) {
+      throw new BusinessRuleError(`Custody "${custody.name}" still holds an unsettled amount.`, {
+        code: 'TREASURY.CUSTODY_UNSETTLED',
+        params: { name: custody.name, balance: formatMinor(balance), currency: custody.currency },
+      });
+    }
+    if (custody.custody_limit_amount !== null && balance + amountMinor > BigInt(custody.custody_limit_amount)) {
+      throw new BusinessRuleError(`Custody "${custody.name}" would pass its limit.`, {
+        code: 'TREASURY.CUSTODY_LIMIT_EXCEEDED',
+        params: { name: custody.name, limit: formatMinor(BigInt(custody.custody_limit_amount)), currency: custody.currency },
+      });
+    }
+  }
+
+  private async usableTreasury(db: Kysely<TenantDatabase>, id: string): Promise<TreasuryRow> {
+    const row = await db
+      .selectFrom('treasuries')
+      .select(['id', 'name', 'currency', 'is_active', 'kind', 'cost_center_id', 'custody_limit_amount', 'allow_top_up'])
+      .where('id', '=', id)
+      .executeTakeFirst();
     if (!row) throw entityNotFound('TREASURY', id);
     if (!row.is_active) {
       throw new BusinessRuleError(`Treasury "${row.name}" is inactive.`, { code: 'TREASURY.INACTIVE', params: { name: row.name } });
@@ -350,6 +399,17 @@ export class TreasuryVouchersService {
   }
 }
 
+type TreasuryRow = {
+  id: string;
+  name: string;
+  currency: string;
+  is_active: boolean;
+  kind: string;
+  cost_center_id: string | null;
+  custody_limit_amount: string | null;
+  allow_top_up: boolean;
+};
+
 type VoucherRow = {
   id: string;
   branch_id: string | null;
@@ -363,6 +423,7 @@ type VoucherRow = {
   to_treasury_name: string | null;
   category_id: string | null;
   category_name: string | null;
+  cost_center_id: string | null;
   amount: string;
   currency: string;
   counterparty: string | null;
@@ -387,6 +448,7 @@ function toDto(row: VoucherRow): TreasuryVoucherDto {
     toTreasuryName: row.to_treasury_name,
     categoryId: row.category_id,
     categoryName: row.category_name,
+    costCenterId: row.cost_center_id,
     amount: { amountMinorUnits: row.amount, currency: row.currency },
     counterparty: row.counterparty,
     description: row.description,
@@ -400,4 +462,10 @@ function toDto(row: VoucherRow): TreasuryVoucherDto {
 function requiredId(value: string | null | undefined, field: string): string {
   if (!value) throw new BusinessRuleError(`${field} is required for this movement.`, { code: 'TREASURY_VOUCHER.POS_FIELD_REQUIRED', params: { field } });
   return value;
+}
+
+function formatMinor(value: bigint): string {
+  const sign = value < 0n ? '-' : '';
+  const abs = value < 0n ? -value : value;
+  return `${sign}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
 }

@@ -14,7 +14,7 @@ import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -28,7 +28,7 @@ import { AccountingEventPublisher } from '../infrastructure/events/accounting-ev
  * ChartOfAccountsController's class comment.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('cost-centers')
 export class CostCentersController {
@@ -57,6 +57,7 @@ export class CostCentersController {
     return costCenterSchema.parse(costCenter);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post()
   async create(
     @CurrentTenantSchema() schema: string,
@@ -69,6 +70,7 @@ export class CostCentersController {
     return costCenterSchema.parse(costCenter);
   }
 
+  @RequirePermissions('accounting.manage')
   @Patch(':id')
   async update(
     @CurrentTenantSchema() schema: string,
@@ -82,6 +84,7 @@ export class CostCentersController {
     return costCenterSchema.parse(costCenter);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(

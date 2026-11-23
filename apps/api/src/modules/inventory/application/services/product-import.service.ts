@@ -14,6 +14,7 @@ import { ProductsService } from './products.service';
 import { ProductCatalogService } from './product-catalog.service';
 import { UnitsOfMeasureService } from './units-of-measure.service';
 import { StockCountsService } from './stock-counts.service';
+import { ProductUnitsService } from './product-units.service';
 
 /** One spreadsheet row, already mapped to fields by the browser (raw text, as typed). */
 export interface ProductImportRow {
@@ -36,7 +37,25 @@ export interface ProductImportRow {
   option2?: string | null;
   option3?: string | null;
   variantCode?: string | null;
+  /**
+   * Gap #33: up to two pack units (كرتونة، علبة…): unit name, how many base units it holds, its own
+   * barcode, prices and whether it is the default sale unit. Single-variant rows only.
+   */
+  pack1Unit?: string | null;
+  pack1Factor?: string | null;
+  pack1Barcode?: string | null;
+  pack1SalePrice?: string | null;
+  pack1PurchasePrice?: string | null;
+  pack1DefaultSale?: string | null;
+  pack2Unit?: string | null;
+  pack2Factor?: string | null;
+  pack2Barcode?: string | null;
+  pack2SalePrice?: string | null;
+  pack2PurchasePrice?: string | null;
+  pack2DefaultSale?: string | null;
 }
+
+const PACK_SLOTS = [1, 2] as const;
 
 export interface ProductImportOptions {
   /** create = new codes only (existing → error); upsert = update items whose code exists. */
@@ -216,7 +235,94 @@ export class ProductImportService {
     private readonly units: UnitsOfMeasureService,
     private readonly counts: StockCountsService,
     private readonly tenantSettings: TenantSettingsService,
+    private readonly productUnits: ProductUnitsService,
   ) {}
+
+  /**
+   * Gap #33: the row's pack units merged into the product's unit list (a unit already there is
+   * updated, others kept) plus each pack's barcode on the single variant (quantity = its factor).
+   */
+  private async importPacks(
+    trx: Kysely<TenantDatabase>,
+    row: ProductImportRow,
+    productId: string,
+    variantId: string | null,
+    baseUnitId: string,
+    options: ProductImportOptions,
+    currency: string,
+    lookups: Awaited<ReturnType<ProductImportService['lookups']>>,
+  ): Promise<void> {
+    const packs: { slot: number; unitId: string; unitName: string; factor: number; barcode: string | null; sale: Money | null; purchase: Money | null; defaultSale: boolean }[] = [];
+    for (const slot of PACK_SLOTS) {
+      const field = (name: string) => clean((row as unknown as Record<string, string | null | undefined>)[`pack${slot}${name}`]);
+      const unitName = field('Unit');
+      const anyValue = ['Factor', 'Barcode', 'SalePrice', 'PurchasePrice'].some((name) => field(name));
+      if (!unitName) {
+        if (anyValue) throw new RowError(`pack${slot}Unit`, 'اسم وحدة العبوة مطلوب');
+        continue;
+      }
+      const factorText = field('Factor');
+      if (!factorText) throw new RowError(`pack${slot}Factor`, 'عدد القطع في العبوة مطلوب');
+      const factor = parseDecimal(factorText, `pack${slot}Factor`);
+      if (factor <= 1) throw new RowError(`pack${slot}Factor`, 'العبوة لازم تكون أكبر من وحدة واحدة');
+      const unitId = await this.unitId(trx, unitName, options, lookups);
+      if (unitId === baseUnitId) throw new RowError(`pack${slot}Unit`, 'وحدة العبوة هي نفس وحدة الصنف الأساسية');
+      const defaultText = field('DefaultSale');
+      const defaultSale = defaultText ? BOOLEAN[nameKey(defaultText)] : false;
+      if (defaultText && defaultSale === undefined) throw new RowError(`pack${slot}DefaultSale`, 'القيمة يجب أن تكون "نعم" أو "لا"');
+      packs.push({
+        slot,
+        unitId,
+        unitName,
+        factor,
+        barcode: field('Barcode') ? westernDigits(field('Barcode')!) : null,
+        sale: parseMoney(field('SalePrice'), currency, `pack${slot}SalePrice`),
+        purchase: parseMoney(field('PurchasePrice'), currency, `pack${slot}PurchasePrice`),
+        defaultSale: defaultSale === true,
+      });
+    }
+    if (packs.length === 0) return;
+    if (!variantId) throw new RowError('pack1Unit', 'العبوات تتضاف للأصناف اللي ليها متغير واحد بس');
+
+    const existing = await this.productUnits.list(trx, productId);
+    const anyNewDefault = packs.some((pack) => pack.defaultSale);
+    const merged = existing
+      .filter((unit) => !packs.some((pack) => pack.unitId === unit.unitOfMeasureId))
+      .map((unit) => ({
+        unitOfMeasureId: unit.unitOfMeasureId,
+        factor: unit.factor,
+        salePrice: unit.salePrice,
+        purchasePrice: unit.purchasePrice,
+        isDefaultSale: anyNewDefault ? false : unit.isDefaultSale,
+        isDefaultPurchase: unit.isDefaultPurchase,
+      }));
+    for (const pack of packs) {
+      const before = existing.find((unit) => unit.unitOfMeasureId === pack.unitId);
+      merged.push({
+        unitOfMeasureId: pack.unitId,
+        factor: pack.factor,
+        salePrice: pack.sale ?? before?.salePrice ?? null,
+        purchasePrice: pack.purchase ?? before?.purchasePrice ?? null,
+        isDefaultSale: pack.defaultSale || (!anyNewDefault && (before?.isDefaultSale ?? false)),
+        isDefaultPurchase: before?.isDefaultPurchase ?? false,
+      });
+    }
+    await this.productUnits.replace(trx, productId, merged);
+
+    const barcodes = await this.variants.listBarcodes(trx, variantId);
+    for (const pack of packs) {
+      if (!pack.barcode) continue;
+      const same = barcodes.find((b) => b.barcode === pack.barcode);
+      if (same && Number(same.quantity) === pack.factor) continue; // already on this item (re-import)
+      // Same barcode, new pack size: re-add it with the new quantity.
+      if (same) await this.productsService.removeVariantBarcode(trx, productId, variantId, same.id);
+      try {
+        await this.productsService.addVariantBarcode(trx, productId, variantId, { barcode: pack.barcode, quantity: pack.factor, label: pack.unitName });
+      } catch {
+        throw new RowError(`pack${pack.slot}Barcode`, `الباركود "${pack.barcode}" مستخدم لصنف تاني`);
+      }
+    }
+  }
 
   async import(
     db: Kysely<TenantDatabase>,
@@ -433,6 +539,7 @@ export class ProductImportService {
         await this.productsService.updateVariant(trx, existing.id, single.id, { barcode });
       }
       if (opening && !single) throw new RowError('openingQuantity', 'الصنف له أكثر من متغير — أدخل رصيده من شاشة رصيد أول المدة');
+      await this.importPacks(trx, row, updated.id, single?.id ?? null, updated.unitOfMeasureId, options, currency, lookups);
       return { status: 'update', productId: updated.id, variantId: single?.id ?? '', code: updated.code, opening };
     }
 
@@ -479,6 +586,7 @@ export class ProductImportService {
       isActive,
       defaultVariantBarcode: barcode,
     });
+    await this.importPacks(trx, row, created.id, created.variants[0]!.id, unitOfMeasureId!, options, currency, lookups);
     return {
       status: 'create',
       productId: created.id,

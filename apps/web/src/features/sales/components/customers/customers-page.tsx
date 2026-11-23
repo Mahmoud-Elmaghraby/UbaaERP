@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { CustomerDto } from '@erp-platform/contracts';
 import { Badge, Button, Can, DataTable, PageHeader } from '@erp-platform/ui';
-import { Plus } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 
 import { useCustomers } from '../../api/customers/queries';
 import { usePartyBalances } from '../../../statements/queries';
@@ -95,12 +95,20 @@ export function CustomersPage() {
         description={t('sales.customers.subtitle')}
         actions={
           <Can permission={SALES.create}>
-            <Button asChild>
-              <Link to="/sales/customers/new">
-                <Plus className="me-1 h-4 w-4" />
-                {t('sales.customers.newCustomer')}
-              </Link>
-            </Button>
+            <>
+              <Button variant="outline" asChild>
+                <Link to="/sales/customers/import">
+                  <Upload className="me-1 h-4 w-4" />
+                  {t('sales.customerImport.button')}
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link to="/sales/customers/new">
+                  <Plus className="me-1 h-4 w-4" />
+                  {t('sales.customers.newCustomer')}
+                </Link>
+              </Button>
+            </>
           </Can>
         }
       />

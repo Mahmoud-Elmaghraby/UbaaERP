@@ -33,8 +33,10 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
     key: 'accountant',
     permissionKeys: [
+      'accounting.view',
       'accounting.manage',
       'accounting.approve',
+      'accounting.periods',
       'treasury.view',
       'treasury.manage',
       'treasury.vouchers.manage',

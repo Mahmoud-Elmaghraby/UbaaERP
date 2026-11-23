@@ -77,6 +77,23 @@ export const createSalesInvoiceDirectLineSchema = z.object({
 });
 export type CreateSalesInvoiceDirectLineDto = z.infer<typeof createSalesInvoiceDirectLineSchema>;
 
+/** What each line of a sales order can still be invoiced, under the tenant's invoice policy (gap #84). */
+export const salesOrderInvoiceableSchema = z.object({
+  policy: z.enum(['ordered', 'delivered']),
+  lines: z.array(
+    z.object({
+      salesOrderLineId: z.string().uuid(),
+      ordered: z.number(),
+      delivered: z.number(),
+      /** On posted invoices. */
+      invoiced: z.number(),
+      /** (ordered or delivered, per the policy) − invoiced, never below 0. */
+      remaining: z.number(),
+    }),
+  ),
+});
+export type SalesOrderInvoiceableDto = z.infer<typeof salesOrderInvoiceableSchema>;
+
 export const createSalesInvoiceSchema = z.object({
   // Provide salesOrderId + lines, OR customerId + directLines — not
   // both. Enforced in SalesInvoicesService.create(), same as

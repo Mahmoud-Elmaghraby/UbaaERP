@@ -42,7 +42,9 @@ import { decimalToMinorUnits, formatAmount } from '../../../lib/money';
 import { ApiError } from '../../../lib/api-client';
 import { openPrint } from '../../../components/printing/print-button';
 import { useBranches } from '../../settings/queries';
+import { useActiveCostCenters } from '../../accounting/hooks/use-active-cost-centers';
 
+const NO_COST_CENTER = '__none__';
 const KIND_ICONS = { expense: MinusCircle, income: PlusCircle, transfer: ArrowLeftRight } as const;
 const ALL = '__all__';
 
@@ -202,6 +204,9 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
   const [categoryId, setCategoryId] = useState('');
   const [branchId, setBranchId] = useState('');
   const { data: branches = [] } = useBranches();
+  // Migration 0138: optional cost centre (empty = the custody's own, or none).
+  const [costCenterId, setCostCenterId] = useState('');
+  const costCenters = useActiveCostCenters();
   const [amount, setAmount] = useState('');
   const [counterparty, setCounterparty] = useState('');
   const [description, setDescription] = useState('');
@@ -213,6 +218,7 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
     setTreasuryId((treasuries ?? []).find((x) => x.kind === 'cash' && x.isDefault)?.id ?? treasuries?.[0]?.id ?? '');
     setToTreasuryId('');
     setCategoryId('');
+    setCostCenterId('');
     setAmount('');
     setCounterparty('');
     setDescription('');
@@ -244,6 +250,7 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
         toTreasuryId: kind === 'transfer' ? toTreasuryId : null,
         categoryId: kind === 'transfer' ? null : categoryId,
         branchId: kind === 'transfer' ? null : branchId || null,
+        ...(kind !== 'transfer' && costCenterId ? { costCenterId } : {}),
         amountMinorUnits: minor,
         counterparty: counterparty.trim() || null,
         description: description.trim() || null,
@@ -337,6 +344,24 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
                   {branches.map((branch) => (
                     <SelectItem key={branch.id} value={branch.id}>
                       {branch.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+          {kind !== 'transfer' && costCenters.length > 0 ? (
+            <div className="grid gap-1.5">
+              <Label>{t('treasury.vouchers.costCenter')}</Label>
+              <Select value={costCenterId || NO_COST_CENTER} onValueChange={(value) => setCostCenterId(value === NO_COST_CENTER ? '' : value)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_COST_CENTER}>{t('treasury.vouchers.costCenterNone')}</SelectItem>
+                  {costCenters.map((center) => (
+                    <SelectItem key={center.id} value={center.id}>
+                      {center.code} — {center.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

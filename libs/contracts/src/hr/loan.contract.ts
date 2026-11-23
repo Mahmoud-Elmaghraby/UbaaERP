@@ -80,6 +80,22 @@ export type CreateLoanDto = z.infer<typeof createLoanSchema>;
 export const loanDecisionSchema = z.object({ note: z.string().trim().max(300).nullable().optional() });
 export type LoanDecisionDto = z.infer<typeof loanDecisionSchema>;
 
+/**
+ * The part of a custody (عهدة) the employee didn't return or justify, turned into a loan deducted
+ * from his salary (migration 0138 follow-up): created already approved and paid out of the custody,
+ * so the custody balance drops and employee advances rise — Dr advances / Cr custody.
+ */
+export const loanFromCustodySchema = z.object({
+  treasuryId: z.string().uuid(),
+  date: isoDate,
+  /** Defaults to the whole balance still held. */
+  amountMinorUnits: minorUnits.refine((v) => BigInt(v) > 0n, 'must be positive').optional(),
+  installmentCount: z.number().int().min(1).max(120).default(1),
+  firstMonth: payMonthSchema,
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+export type LoanFromCustodyDto = z.infer<typeof loanFromCustodySchema>;
+
 export const disburseLoanSchema = z.object({ treasuryId: z.string().uuid(), date: isoDate });
 export type DisburseLoanDto = z.infer<typeof disburseLoanSchema>;
 

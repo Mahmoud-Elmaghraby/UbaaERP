@@ -126,6 +126,7 @@ export class AttendanceService {
       .selectFrom('employees')
       .select(['id', 'hire_date', 'termination_date', 'shift_id'])
       .where('status', '<>', 'suspended')
+      .where('attendance_tracked', '=', true)
       .where('hire_date', '<=', to)
       .where((eb) => eb.or([eb('termination_date', 'is', null), eb('termination_date', '>=', from)]));
     if (input.employeeIds) {
@@ -204,6 +205,17 @@ export class AttendanceService {
       ).n,
     );
     await withTransaction(db, async (trx) => {
+      // Gap #16: days built earlier for an employee since taken off the fingerprint (rep, driver)
+      // would still deduct his salary — drop the generated ones (hand-entered days stay).
+      if (!input.employeeIds) {
+        await trx
+          .deleteFrom('hr_attendance_days')
+          .where('is_manual', '=', false)
+          .where('work_date', '>=', from)
+          .where('work_date', '<=', to)
+          .where('employee_id', 'in', (eb) => eb.selectFrom('employees').select('id').where('attendance_tracked', '=', false))
+          .execute();
+      }
       for (let i = 0; i < rows.length; i += CHUNK) {
         await trx
           .insertInto('hr_attendance_days')

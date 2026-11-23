@@ -678,6 +678,8 @@ export interface EmployeesTable {
   /** Migration 0125. */
   shift_id: Generated<string | null>;
   attendance_code: Generated<string | null>;
+  /** Migration 0140: false = doesn't use the fingerprint (reps, drivers) — no attendance days. */
+  attendance_tracked: Generated<boolean>;
   hire_date: string;
   employment_type: Generated<string>;
   status: Generated<string>;
@@ -702,6 +704,8 @@ export interface HrSalaryComponentsTable {
   /** NUMERIC(7,3) — string out. */
   default_percent: string | null;
   is_active: Generated<boolean>;
+  /** Migration 0139: a deduction owed to a third party (social insurance, tax…) → its liability account. */
+  liability_account_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -2121,6 +2125,12 @@ export interface TreasuriesTable {
   updated_at: Generated<Date>;
   /** Migration 0130. */
   branch_id: string;
+  /** Migration 0138: custody (عهدة) — the employee holding it, and its controls. */
+  employee_id: Generated<string | null>;
+  custody_limit_amount: Generated<string | null>;
+  settlement_days: Generated<number | null>;
+  allow_top_up: Generated<boolean>;
+  cost_center_id: Generated<string | null>;
 }
 
 export interface TreasuryCategoriesTable {
@@ -2156,6 +2166,8 @@ export interface TreasuryVouchersTable {
   updated_at: Generated<Date>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0138: cost centre of an expense / income. */
+  cost_center_id: Generated<string | null>;
 }
 
 

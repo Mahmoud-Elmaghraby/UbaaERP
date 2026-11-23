@@ -74,3 +74,60 @@ export const customerCreditCheckSchema = z.object({
   canOverride: z.boolean(),
 });
 export type CustomerCreditCheckDto = z.infer<typeof customerCreditCheckSchema>;
+
+// ── Excel import (gap #89) ──────────────────────────────────────────────
+const importCell = z.string().max(500).nullable().optional();
+export const customerImportRowSchema = z.object({
+  rowNumber: z.number().int().min(1),
+  code: importCell,
+  name: importCell,
+  customerType: importCell,
+  contactPerson: importCell,
+  phone: importCell,
+  email: importCell,
+  address: importCell,
+  taxNumber: importCell,
+  /** Customer group name. */
+  group: importCell,
+  /** Sales rep name or code. */
+  salesRep: importCell,
+  /** Price list name. */
+  priceList: importCell,
+  creditLimit: importCell,
+  paymentTermsDays: importCell,
+  /** + = the customer owes us, − = we owe him (on openingDate). */
+  openingBalance: importCell,
+  isActive: importCell,
+  notes: importCell,
+});
+export type CustomerImportRowDto = z.infer<typeof customerImportRowSchema>;
+
+export const customerImportRequestSchema = z.object({
+  rows: z.array(customerImportRowSchema).min(1).max(5000),
+  mode: z.enum(['create', 'upsert']).default('create'),
+  dryRun: z.boolean().default(true),
+  skipInvalid: z.boolean().default(false),
+  /** Date of the opening balances in the file (required when any row has one). */
+  openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+});
+export type CustomerImportRequestDto = z.infer<typeof customerImportRequestSchema>;
+
+export const customerImportRowResultSchema = z.object({
+  rowNumber: z.number().int(),
+  status: z.enum(['create', 'update', 'error']),
+  code: z.string().nullable(),
+  name: z.string().nullable(),
+  errors: z.array(z.object({ field: z.string(), message: z.string() })),
+  customerId: z.string().uuid().nullable(),
+});
+export type CustomerImportRowResultDto = z.infer<typeof customerImportRowResultSchema>;
+
+export const customerImportResultSchema = z.object({
+  dryRun: z.boolean(),
+  committed: z.boolean(),
+  created: z.number().int(),
+  updated: z.number().int(),
+  failed: z.number().int(),
+  rows: z.array(customerImportRowResultSchema),
+});
+export type CustomerImportResultDto = z.infer<typeof customerImportResultSchema>;

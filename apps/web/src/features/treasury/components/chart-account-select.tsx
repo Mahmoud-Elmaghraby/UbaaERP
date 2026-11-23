@@ -15,16 +15,19 @@ export function ChartAccountSelect({
   value,
   onChange,
   hint,
+  label,
 }: {
   value: string | null | undefined;
   onChange: (accountId: string | null) => void;
   hint?: string;
+  /** Defaults to "the chart account". */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const accountingOn = useHasFeature(FEATURE_KEYS.ACCOUNTING);
   const canSeeChart = useHasPermission('accounting.manage');
   if (!accountingOn || !canSeeChart) return null;
-  return <AccountSelect value={value} onChange={onChange} label={t('treasury.chartAccount')} hint={hint} />;
+  return <AccountSelect value={value} onChange={onChange} label={label ?? t('treasury.chartAccount')} hint={hint} />;
 }
 
 function AccountSelect({

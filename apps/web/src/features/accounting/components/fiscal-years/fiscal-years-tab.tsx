@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Can,
+  useHasPermission,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -44,7 +45,7 @@ export function FiscalYearsTab() {
   return (
     <div className="grid gap-4">
       <div className="flex justify-end">
-        <Can permission="accounting.manage">
+        <Can permission="accounting.periods">
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="me-1 h-4 w-4" />
             {t('accounting.fiscalYears.newFiscalYear')}
@@ -82,6 +83,8 @@ class PeriodCloseAborted extends Error {}
 function FiscalYearCard({ year }: { year: FiscalYearDto }) {
   const { t } = useTranslation();
   const { data: periods, isLoading } = useFiscalYearPeriods(year.id);
+  // Closing / reopening a month needs accounting.periods (migration 0137); others just see the months.
+  const canPeriods = useHasPermission('accounting.periods');
   const closeYear = useCloseFiscalYear();
   const reopenYear = useReopenFiscalYear();
   const deleteYear = useDeleteFiscalYear();
@@ -187,7 +190,7 @@ function FiscalYearCard({ year }: { year: FiscalYearDto }) {
             {formatDate(year.startDate)} – {formatDate(year.endDate)}
           </span>
         </div>
-        <Can permission="accounting.manage">
+        <Can permission="accounting.periods">
           <div className="flex gap-2">
             {yearClosed ? (
               <Button
@@ -237,7 +240,7 @@ function FiscalYearCard({ year }: { year: FiscalYearDto }) {
                 <button
                   key={period.id}
                   type="button"
-                  disabled={yearClosed || busy}
+                  disabled={yearClosed || busy || !canPeriods}
                   onClick={() => togglePeriod(period)}
                   title={open ? t('accounting.fiscalYears.closePeriod') : t('accounting.fiscalYears.reopenPeriod')}
                   className={cn(

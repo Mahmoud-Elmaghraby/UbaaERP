@@ -41,7 +41,8 @@ import { FEATURE_KEYS } from '../../../../shared/plans/feature-catalog';
 import { assertCurrencyAllowedForTenant } from '../../../../shared/plans/currency-gate';
 import { CustomerCreditService } from './customer-credit.service';
 import { SalesLimitsService, type LimitsDocument } from './sales-limits.service';
-import type { SalesLimitsCheckDto } from '@erp-platform/contracts';
+import type { SalesLimitsCheckDto, SalesOrderInvoiceableDto } from '@erp-platform/contracts';
+import { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
 import { SalesOrdersService } from './sales-orders.service';
 import { DeliveriesService } from './deliveries.service';
 import { resolveSalesRepId } from './sales-reps.service';
@@ -121,7 +122,40 @@ export class SalesInvoicesService {
     private readonly deliveriesService: DeliveriesService,
     private readonly customerCredit: CustomerCreditService,
     private readonly limits: SalesLimitsService,
+    private readonly appSettings: AppSettingsRepository,
   ) {}
+
+  /** Ordered / delivered / invoiced per line of a sales order and what is left to invoice (gap #84). */
+  async invoiceable(db: Kysely<TenantDatabase>, schema: string, salesOrderId: string): Promise<SalesOrderInvoiceableDto> {
+    const order = await this.salesOrderRepo.findById(db, salesOrderId);
+    if (!order) throw entityNotFound('SALES_ORDER', salesOrderId);
+    const orderLines = await this.salesOrderLines.listBySalesOrderId(db, salesOrderId);
+    const ids = orderLines.map((line) => line.id);
+    const [policy, delivered, invoiced] = await Promise.all([
+      this.invoicePolicy(db, schema),
+      this.deliveryLines.sumDeliveredQuantityBySalesOrderLineIds(db, ids),
+      this.lines.sumInvoicedQuantityBySalesOrderLineIds(db, ids),
+    ]);
+    return {
+      policy,
+      lines: orderLines.map((line) => {
+        const cap = policy === 'delivered' ? (delivered[line.id] ?? 0) : line.quantity;
+        return {
+          salesOrderLineId: line.id,
+          ordered: line.quantity,
+          delivered: delivered[line.id] ?? 0,
+          invoiced: invoiced[line.id] ?? 0,
+          remaining: Math.max(0, cap - (invoiced[line.id] ?? 0)),
+        };
+      }),
+    };
+  }
+
+  /** 'delivered' only while Deliveries is on (without it the invoice itself delivers). */
+  private async invoicePolicy(db: Kysely<TenantDatabase>, schema: string): Promise<'ordered' | 'delivered'> {
+    if (!(await this.featureAvailability.isEnabled(db, schema, FEATURE_KEYS.SALES_DELIVERIES))) return 'ordered';
+    return (await this.appSettings.get(db, 'sales.invoicePolicy')) === 'delivered' ? 'delivered' : 'ordered';
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<SalesInvoice[]> {
     return this.invoices.list(db);
@@ -284,6 +318,23 @@ export class SalesInvoicesService {
             trx,
             input.lines!.map((line) => line.salesOrderLineId),
           );
+          // Gap #84: with the 'delivered' policy only what left the warehouse can be billed.
+          if ((await this.invoicePolicy(trx, schema)) === 'delivered') {
+            const delivered = await this.deliveryLines.sumDeliveredQuantityBySalesOrderLineIds(
+              trx,
+              input.lines!.map((line) => line.salesOrderLineId),
+            );
+            for (const line of input.lines!) {
+              const invoiced = alreadyInvoiced[line.salesOrderLineId] ?? 0;
+              const deliveredQty = delivered[line.salesOrderLineId] ?? 0;
+              if (line.quantityInvoiced > deliveredQty - invoiced + 1e-9) {
+                throw new BusinessRuleError(`Only ${deliveredQty - invoiced} delivered and not yet invoiced.`, {
+                  code: 'SALES_INVOICE.QUANTITY_EXCEEDS_DELIVERED',
+                  params: { quantityInvoiced: line.quantityInvoiced, remaining: Math.max(0, deliveredQty - invoiced), delivered: deliveredQty, invoiced },
+                });
+              }
+            }
+          }
           for (const line of input.lines!) {
             const orderLine = orderLineById.get(line.salesOrderLineId)!;
             const invoiced = alreadyInvoiced[line.salesOrderLineId] ?? 0;

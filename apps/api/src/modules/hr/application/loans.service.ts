@@ -15,6 +15,7 @@ import type {
   PayAdjustmentQueryDto,
   PostponeLoanDto,
   RepayLoanDto,
+  LoanFromCustodyDto,
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
@@ -188,6 +189,75 @@ export class LoansService {
         treasuryId: treasury.id,
         employeeName: loan.employee_name,
         amount: { amountMinorUnits: loan.amount_minor, currency: loan.currency },
+      });
+    });
+    return this.get(db, id);
+  }
+
+  /**
+   * What a custody's holder kept (not returned, no receipts for it) becomes a loan deducted from
+   * his salary: created approved and paid out of the custody in one step, so the custody balance
+   * drops and employee advances rise (Dr advances / Cr custody). Needs loans.manage + approve.
+   */
+  async fromCustody(db: Kysely<TenantDatabase>, input: LoanFromCustodyDto, ctx: Context): Promise<LoanDto> {
+    const treasury = await findTreasury(db, input.treasuryId);
+    if (!treasury) throw entityNotFound('TREASURY', input.treasuryId);
+    if (treasury.kind !== 'custody' || !treasury.employeeId) {
+      throw new BusinessRuleError(`Treasury "${treasury.name}" is not a custody.`, { code: 'HR_LOAN.NOT_A_CUSTODY', params: { name: treasury.name } });
+    }
+    const employee = await db.selectFrom('employees').select(['id', 'full_name']).where('id', '=', treasury.employeeId).executeTakeFirstOrThrow();
+    const currency = await companyCurrency(db);
+    if (treasury.currency !== currency) {
+      throw new BusinessRuleError(`Treasury "${treasury.name}" is in ${treasury.currency}.`, {
+        code: 'HR_LOAN.TREASURY_CURRENCY',
+        params: { name: treasury.name, currency },
+      });
+    }
+    const id = randomUUID();
+    await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, input.date);
+      const locked = await trx.selectFrom('treasuries').select('opening_balance_amount').where('id', '=', treasury.id).forUpdate().executeTakeFirstOrThrow();
+      const movements = await this.treasuryMovements.list(trx, treasury.id);
+      const balance = movements.reduce((sum, m) => (m.date <= input.date ? sum + m.amountMinor : sum), BigInt(locked.opening_balance_amount));
+      const amount = input.amountMinorUnits ? BigInt(input.amountMinorUnits) : balance;
+      if (amount <= 0n || amount > balance) {
+        throw new BusinessRuleError(`Custody "${treasury.name}" holds ${balance}.`, {
+          code: 'HR_LOAN.CUSTODY_BALANCE',
+          params: { name: treasury.name, balance: (Number(balance) / 100).toFixed(2), currency },
+        });
+      }
+      const schedule = buildSchedule(amount, { count: input.installmentCount }, input.firstMonth);
+      const { formatted } = await this.numbering.allocateNext(trx, 'employee_loan');
+      await trx
+        .insertInto('hr_loans')
+        .values({
+          id,
+          number: formatted,
+          employee_id: employee.id,
+          amount_minor: amount.toString(),
+          currency,
+          first_month: monthStart(input.firstMonth),
+          reason: input.reason?.trim() || `باقي عهدة "${treasury.name}"`,
+          created_by: ctx.userId,
+          status: 'active',
+          decided_by: ctx.userId,
+          decided_at: new Date(),
+          treasury_id: treasury.id,
+          disbursed_on: input.date,
+          disbursed_by: ctx.userId,
+        })
+        .execute();
+      await trx
+        .insertInto('hr_loan_installments')
+        .values(schedule.map((x, i) => ({ id: randomUUID(), loan_id: id, sequence: i + 1, due_month: x.month, amount_minor: x.amount.toString() })))
+        .execute();
+      await this.writeEvent(trx, HR_LOAN_DISBURSED, ctx, id, {
+        number: formatted,
+        loanNumber: formatted,
+        date: input.date,
+        treasuryId: treasury.id,
+        employeeName: employee.full_name,
+        amount: { amountMinorUnits: amount.toString(), currency },
       });
     });
     return this.get(db, id);

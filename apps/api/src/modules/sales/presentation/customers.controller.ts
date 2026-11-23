@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   customerSchema,
   customerCreditCheckSchema,
@@ -20,9 +20,15 @@ import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { CustomersService } from '../application/services/customers.service';
 import { SalesRegisterService } from '../application/services/sales-register.service';
-import type { CustomerAccountSummaryDto } from '@erp-platform/contracts';
+import {
+  customerImportRequestSchema,
+  type CustomerAccountSummaryDto,
+  type CustomerImportRequestDto,
+  type CustomerImportResultDto,
+} from '@erp-platform/contracts';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CustomerCreditService } from '../application/services/customer-credit.service';
+import { CustomerImportService } from '../application/services/customer-import.service';
 import type { Customer, CreateCustomerInput } from '../domain/customer.entity';
 
 function toDto(customer: Customer): CustomerDto {
@@ -52,7 +58,22 @@ export class CustomersController {
     private readonly events: SalesEventPublisher,
     private readonly register: SalesRegisterService,
     private readonly credit: CustomerCreditService,
+    private readonly importer: CustomerImportService,
   ) {}
+
+  /** Excel import (gap #89). Opening balances in the file also need the post permission. */
+  @Post('import')
+  @RequirePermissions(S.create)
+  importCustomers(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Body(new ZodValidationPipe(customerImportRequestSchema)) body: CustomerImportRequestDto,
+  ): Promise<CustomerImportResultDto> {
+    if (body.rows.some((row) => row.openingBalance?.trim()) && !user.permissions.includes(S.post)) {
+      throw new ForbiddenException(`Missing required permission(s): ${S.post}.`);
+    }
+    return this.importer.import(this.connections.getClient(schema), body, { schema, actorUserId: user.sub });
+  }
 
   /**
    * Credit limit status before confirming an order / posting an invoice of

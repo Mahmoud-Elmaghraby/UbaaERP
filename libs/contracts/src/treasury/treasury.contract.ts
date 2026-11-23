@@ -12,7 +12,7 @@ const currency = z.string().regex(/^[A-Z]{3}$/, 'currency must be a three-letter
 const nonNegativeMinor = z.string().regex(/^\d+$/, 'must be a non-negative integer string (minor units)');
 const positiveMinor = z.string().regex(/^[1-9]\d*$/, 'must be a positive integer string (minor units)');
 
-export const treasuryKindSchema = z.enum(['cash', 'bank', 'wallet']);
+export const treasuryKindSchema = z.enum(['cash', 'bank', 'wallet', 'custody']);
 export type TreasuryKindDto = z.infer<typeof treasuryKindSchema>;
 
 export const treasurySchema = z.object({
@@ -34,6 +34,17 @@ export const treasurySchema = z.object({
   notes: z.string().nullable(),
   /** Current balance (opening balance + every movement up to today). */
   balance: moneySchema,
+  /** Migration 0138 — custody (عهدة): the employee holding it and its controls. */
+  employeeId: z.string().uuid().nullable().default(null),
+  employeeName: z.string().nullable().default(null),
+  custodyLimitMinorUnits: z.string().nullable().default(null),
+  settlementDays: z.number().int().nullable().default(null),
+  allowTopUp: z.boolean().default(false),
+  costCenterId: z.string().uuid().nullable().default(null),
+  /** Custody only: funded longer ago than settlementDays and still holding money. */
+  custodyOverdue: z.boolean().default(false),
+  /** Custody only: date of the last funding still unsettled (YYYY-MM-DD). */
+  custodySince: isoDate.nullable().default(null),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -65,6 +76,12 @@ export const createTreasurySchema = z.object({
   openingBalanceDate: isoDate.nullable().optional(),
   isDefault: z.boolean().optional(),
   notes: z.string().nullable().optional(),
+  /** Custody (عهدة) — required for kind 'custody'. */
+  employeeId: z.string().uuid().nullable().optional(),
+  custodyLimitMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
+  settlementDays: z.number().int().min(1).max(365).nullable().optional(),
+  allowTopUp: z.boolean().optional(),
+  costCenterId: z.string().uuid().nullable().optional(),
 });
 export type CreateTreasuryDto = z.infer<typeof createTreasurySchema>;
 
@@ -125,6 +142,8 @@ export const treasuryVoucherSchema = z.object({
   toTreasuryName: z.string().nullable(),
   categoryId: z.string().uuid().nullable(),
   categoryName: z.string().nullable(),
+  /** Migration 0138: cost centre of the expense / income (defaults to a custody's own). */
+  costCenterId: z.string().uuid().nullable().default(null),
   amount: moneySchema,
   counterparty: z.string().nullable(),
   description: z.string().nullable(),
@@ -145,6 +164,8 @@ export const createTreasuryVoucherSchema = z
     categoryId: z.string().uuid().nullable().optional(),
     /** Expense / income: the branch it is for (defaults to the treasury's branch). */
     branchId: z.string().uuid().nullable().optional(),
+    /** Expense / income: cost centre (defaults to the custody treasury's own, migration 0138). */
+    costCenterId: z.string().uuid().nullable().optional(),
     amountMinorUnits: positiveMinor,
     counterparty: z.string().trim().max(200).nullable().optional(),
     description: z.string().trim().max(1000).nullable().optional(),

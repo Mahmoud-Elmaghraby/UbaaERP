@@ -11,6 +11,7 @@ import { ChannelSettlementsService } from './application/services/channel-settle
 import { SalesTreasuryMovements } from './infrastructure/statements/sales-treasury-movements';
 import { CustomerStatementsController } from './presentation/customer-statements.controller';
 import { CustomerLedgerSource } from './infrastructure/statements/customer-ledger.source';
+import { CustomerImportService } from './application/services/customer-import.service';
 import { SalesRegisterService } from './application/services/sales-register.service';
 import { ReceivedChequesService } from './application/services/received-cheques.service';
 import { ChequeEndorsementListener } from './infrastructure/events/cheque-endorsement.listener';
@@ -288,6 +289,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     { provide: SALES_CREDIT_NOTE_LINE_REPOSITORY, useClass: KyselySalesCreditNoteLineRepository },
     { provide: POS_SESSION_REPOSITORY, useClass: KyselyPosSessionRepository },
     CustomersService,
+    CustomerImportService,
     EtaCredentialsService,
     QuotationsService,
     SalesOrdersService,

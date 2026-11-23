@@ -16,6 +16,9 @@ import { BusinessRuleError, ConflictError, isPostgresUniqueViolation } from '../
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
 import { localIsoDate } from '../../../shared/time/local-date';
 import { mainBranchId } from '../../../shared/branches/branch-resolver';
+import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
+import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { assertPostableAccountOfType } from '../../../shared/accounting-mappings/accounting-mapping-guard';
 
 export const TREASURY_OPENING_BALANCE_EVENT = 'treasury.treasury.opening_balance_set';
 
@@ -36,6 +39,7 @@ export class TreasuriesService {
   constructor(
     private readonly movements: TreasuryMovementRegistry,
     private readonly outbox: OutboxWriterService,
+    private readonly features: FeatureAvailabilityService,
   ) {}
 
   async list(db: Kysely<TenantDatabase>): Promise<TreasuryDto[]> {
@@ -43,7 +47,8 @@ export class TreasuriesService {
       db.selectFrom('treasuries').selectAll().orderBy('kind').orderBy('code').execute(),
       this.balances(db),
     ]);
-    return rows.map((row) => toDto(row, balances.get(row.id) ?? 0n));
+    const custody = await this.custodyInfo(db, rows);
+    return rows.map((row) => toDto(row, balances.get(row.id) ?? 0n, custody.get(row.id)));
   }
 
   async lookup(db: Kysely<TenantDatabase>): Promise<TreasuryLookupDto[]> {
@@ -61,7 +66,8 @@ export class TreasuriesService {
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<TreasuryDto> {
     const row = await this.findRow(db, id);
     const balances = await this.balances(db, id);
-    return toDto(row, balances.get(id) ?? 0n);
+    const custody = await this.custodyInfo(db, [row]);
+    return toDto(row, balances.get(id) ?? 0n, custody.get(id));
   }
 
   async findRow(db: Kysely<TenantDatabase>, id: string): Promise<Selectable<TreasuriesTable>> {
@@ -87,6 +93,10 @@ export class TreasuriesService {
     context: { schema: string; actorUserId: string | null },
   ): Promise<TreasuryDto> {
     const id = randomUUID();
+    if (input.kind === 'custody') {
+      await this.assertCustodyFields(db, input.employeeId ?? null, input.costCenterId ?? null);
+      await this.assertCustodyAccount(db, context.schema, input.chartOfAccountId ?? null);
+    }
     try {
       await withTransaction(db, async (trx) => {
         if (input.isDefault) await this.clearDefault(trx, input.kind, input.currency);
@@ -107,6 +117,15 @@ export class TreasuriesService {
             opening_balance_date: input.openingBalanceDate ?? null,
             is_default: input.isDefault ?? false,
             notes: input.notes ?? null,
+            ...(input.kind === 'custody'
+              ? {
+                  employee_id: input.employeeId ?? null,
+                  custody_limit_amount: input.custodyLimitMinorUnits && input.custodyLimitMinorUnits !== '0' ? input.custodyLimitMinorUnits : null,
+                  settlement_days: input.settlementDays ?? null,
+                  allow_top_up: input.allowTopUp ?? false,
+                  cost_center_id: input.costCenterId ?? null,
+                }
+              : {}),
           })
           .execute();
         await this.writeOpeningBalanceEvent(trx, context, id, input.name, {
@@ -132,6 +151,15 @@ export class TreasuriesService {
       await withTransaction(db, async (trx) => {
         const existing = await trx.selectFrom('treasuries').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
         if (!existing) throw entityNotFound('TREASURY', id);
+        const custody = existing.kind === 'custody';
+        if (custody && (input.employeeId !== undefined || input.costCenterId !== undefined)) {
+          await this.assertCustodyFields(
+            trx,
+            input.employeeId !== undefined ? input.employeeId : existing.employee_id,
+            input.costCenterId !== undefined ? input.costCenterId : existing.cost_center_id,
+          );
+        }
+        if (custody && input.chartOfAccountId !== undefined) await this.assertCustodyAccount(trx, context.schema, input.chartOfAccountId);
         if (input.isDefault) await this.clearDefault(trx, existing.kind, existing.currency);
         await trx
           .updateTable('treasuries')
@@ -148,6 +176,13 @@ export class TreasuriesService {
             ...(input.isDefault !== undefined ? { is_default: input.isDefault } : {}),
             ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
             ...(input.notes !== undefined ? { notes: input.notes } : {}),
+            ...(custody && input.employeeId !== undefined ? { employee_id: input.employeeId } : {}),
+            ...(custody && input.custodyLimitMinorUnits !== undefined
+              ? { custody_limit_amount: input.custodyLimitMinorUnits && input.custodyLimitMinorUnits !== '0' ? input.custodyLimitMinorUnits : null }
+              : {}),
+            ...(custody && input.settlementDays !== undefined ? { settlement_days: input.settlementDays } : {}),
+            ...(custody && input.allowTopUp !== undefined ? { allow_top_up: input.allowTopUp } : {}),
+            ...(custody && input.costCenterId !== undefined ? { cost_center_id: input.costCenterId } : {}),
             updated_at: new Date(),
           })
           .where('id', '=', id)
@@ -187,6 +222,78 @@ export class TreasuriesService {
       });
     }
     await db.deleteFrom('treasuries').where('id', '=', id).execute();
+  }
+
+  /** A custody (عهدة, migration 0138) belongs to an existing employee; its cost centre must exist. */
+  private async assertCustodyFields(db: Kysely<TenantDatabase>, employeeId: string | null, costCenterId: string | null): Promise<void> {
+    if (!employeeId) {
+      throw new BusinessRuleError('A custody needs the employee who holds it.', { code: 'TREASURY.CUSTODY_EMPLOYEE_REQUIRED' });
+    }
+    const employee = await db.selectFrom('employees').select('id').where('id', '=', employeeId).executeTakeFirst();
+    if (!employee) throw entityNotFound('EMPLOYEE', employeeId);
+    if (costCenterId) {
+      const center = await db.selectFrom('cost_centers').select('id').where('id', '=', costCenterId).executeTakeFirst();
+      if (!center) throw entityNotFound('COST_CENTER', costCenterId);
+    }
+  }
+
+  /**
+   * With Accounting on, a custody posts to its own asset account (e.g. "عهد الموظفين" — several
+   * custodies may share it): falling back to the cash mapping would hide the money the employee holds.
+   */
+  private async assertCustodyAccount(db: Kysely<TenantDatabase>, schema: string, accountId: string | null): Promise<void> {
+    if (!(await this.features.isEnabled(db, schema, FEATURE_KEYS.ACCOUNTING))) return;
+    if (!accountId) {
+      throw new BusinessRuleError('A custody needs its chart account while Accounting is on.', { code: 'TREASURY.CUSTODY_ACCOUNT_REQUIRED' });
+    }
+    await assertPostableAccountOfType(db, accountId, ['asset'], 'حساب العهدة');
+    // A dedicated account: not a mapping that has its own sub-ledger (e.g. employee advances —
+    // custody money there would break that reconciliation) and not a cash / bank treasury's.
+    const settings = await db.selectFrom('accounting_settings').selectAll().executeTakeFirst();
+    const mapped = Object.entries(settings ?? {}).some(([key, value]) => key.endsWith('_account_id') && value === accountId);
+    const cashBox = await db
+      .selectFrom('treasuries')
+      .select('id')
+      .where('chart_of_account_id', '=', accountId)
+      .where('kind', '<>', 'custody')
+      .executeTakeFirst();
+    if (mapped || cashBox) {
+      throw new BusinessRuleError('A custody needs its own account, not one used by a mapping or another treasury.', {
+        code: 'TREASURY.CUSTODY_ACCOUNT_SHARED',
+      });
+    }
+  }
+
+  /**
+   * Custody status per custody treasury: the employee's name, since when the money now held has
+   * been out (the funding that took the balance above zero) and whether that passed settlement_days.
+   */
+  private async custodyInfo(db: Kysely<TenantDatabase>, rows: Selectable<TreasuriesTable>[]): Promise<Map<string, CustodyInfo>> {
+    const out = new Map<string, CustodyInfo>();
+    const custodies = rows.filter((r) => r.kind === 'custody');
+    if (custodies.length === 0) return out;
+    const employeeIds = [...new Set(custodies.map((r) => r.employee_id).filter((v): v is string => Boolean(v)))];
+    const employees = employeeIds.length
+      ? await db.selectFrom('employees').select(['id', 'full_name']).where('id', 'in', employeeIds).execute()
+      : [];
+    const names = new Map(employees.map((e) => [e.id, e.full_name]));
+    const today = localIsoDate();
+    for (const row of custodies) {
+      const movements = (await this.movements.list(db, row.id)).sort((a, b) =>
+        a.date === b.date ? a.sequence.localeCompare(b.sequence) : a.date < b.date ? -1 : 1,
+      );
+      let balance = BigInt(row.opening_balance_amount);
+      let since: string | null = balance > 0n ? (row.opening_balance_date ?? null) : null;
+      for (const m of movements) {
+        const before = balance;
+        balance += m.amountMinor;
+        if (balance <= 0n) since = null;
+        else if (before <= 0n) since = m.date;
+      }
+      const overdue = since !== null && row.settlement_days !== null && addDays(since, row.settlement_days) < today;
+      out.set(row.id, { employeeName: row.employee_id ? (names.get(row.employee_id) ?? null) : null, since, overdue });
+    }
+    return out;
   }
 
   private async clearDefault(db: Kysely<TenantDatabase>, kind: string, currency: string): Promise<void> {
@@ -236,7 +343,19 @@ export class TreasuriesService {
   }
 }
 
-export function toDto(row: Selectable<TreasuriesTable>, movementsMinor: bigint): TreasuryDto {
+interface CustodyInfo {
+  employeeName: string | null;
+  since: string | null;
+  overdue: boolean;
+}
+
+function addDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function toDto(row: Selectable<TreasuriesTable>, movementsMinor: bigint, custody?: CustodyInfo): TreasuryDto {
   const opening = BigInt(row.opening_balance_amount);
   return {
     id: row.id,
@@ -255,6 +374,14 @@ export function toDto(row: Selectable<TreasuriesTable>, movementsMinor: bigint):
     isDefault: row.is_default,
     notes: row.notes,
     balance: money(opening + movementsMinor, row.currency),
+    employeeId: row.employee_id,
+    employeeName: custody?.employeeName ?? null,
+    custodyLimitMinorUnits: row.custody_limit_amount,
+    settlementDays: row.settlement_days,
+    allowTopUp: row.allow_top_up,
+    costCenterId: row.cost_center_id,
+    custodyOverdue: custody?.overdue ?? false,
+    custodySince: custody?.since ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -12,7 +12,7 @@ import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -22,7 +22,7 @@ const postDueSchema = z.object({ scheduleId: z.string().uuid().optional() });
 
 /** مصروفات مقدمة وإيرادات مؤجلة. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('amortisation-schedules')
 export class AmortisationSchedulesController {
@@ -37,6 +37,7 @@ export class AmortisationSchedulesController {
   }
 
   /** Posts every month that has ended (all schedules, or one); the scheduler does the same on its own. */
+  @RequirePermissions('accounting.manage')
   @Post('post-due')
   postDue(
     @CurrentTenantSchema() schema: string,
@@ -50,6 +51,7 @@ export class AmortisationSchedulesController {
     return this.service.get(this.connections.getClient(schema), id);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post()
   create(
     @CurrentTenantSchema() schema: string,
@@ -58,6 +60,7 @@ export class AmortisationSchedulesController {
     return this.service.save(this.connections.getClient(schema), null, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Patch(':id')
   update(
     @CurrentTenantSchema() schema: string,
@@ -67,16 +70,19 @@ export class AmortisationSchedulesController {
     return this.service.save(this.connections.getClient(schema), id, body);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/activate')
   activate(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<AmortisationScheduleDetailDto> {
     return this.service.activate(this.connections.getClient(schema), id);
   }
 
+  @RequirePermissions('accounting.manage')
   @Post(':id/cancel')
   cancel(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<AmortisationScheduleDetailDto> {
     return this.service.cancel(this.connections.getClient(schema), id);
   }
 
+  @RequirePermissions('accounting.manage')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {

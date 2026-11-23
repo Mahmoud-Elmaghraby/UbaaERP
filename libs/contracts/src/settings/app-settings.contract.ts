@@ -78,6 +78,11 @@ export const APP_SETTINGS = {
   'sales.creditLimitMode': { section: 'sales', group: 'credit', kind: 'choice', default: 'off', options: ['off', 'warn', 'block'] },
   'sales.returnWindowDays': { section: 'sales', group: 'returns', kind: 'number', default: null, nullable: true, min: 1, max: 3650, unit: 'days' },
   'sales.repRequired': { section: 'sales', group: 'documents', kind: 'boolean', default: false, feature: 'sales.reps' },
+  /**
+   * Gap #84: what an invoice made from a sales order may bill — the ordered quantity, or only what
+   * was delivered (and not yet invoiced). Applies while Deliveries is on.
+   */
+  'sales.invoicePolicy': { section: 'sales', group: 'documents', kind: 'choice', default: 'ordered', options: ['ordered', 'delivered'], feature: 'sales.deliveries' },
   'sales.prefillWalkInCustomer': { section: 'sales', group: 'documents', kind: 'boolean', default: false },
   'sales.defaultInvoiceNotes': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 1000, multiline: true },
   'sales.defaultQuotationTerms': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 2000, multiline: true },

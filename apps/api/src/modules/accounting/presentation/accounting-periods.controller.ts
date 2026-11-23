@@ -7,7 +7,7 @@ import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { AccountingPeriodsService } from '../application/services/accounting-periods.service';
@@ -21,7 +21,7 @@ import { AccountingEventPublisher } from '../infrastructure/events/accounting-ev
  * open/closed.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@RequirePermissions('accounting.manage')
+@RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
 @Controller('accounting-periods')
 export class AccountingPeriodsController {
@@ -48,6 +48,7 @@ export class AccountingPeriodsController {
     return accountingPeriodSchema.parse(period);
   }
 
+  @RequirePermissions('accounting.periods')
   @Post(':id/close')
   async close(
     @CurrentTenantSchema() schema: string,
@@ -62,6 +63,7 @@ export class AccountingPeriodsController {
     return accountingPeriodSchema.parse(period);
   }
 
+  @RequirePermissions('accounting.periods')
   @Post(':id/reopen')
   async reopen(
     @CurrentTenantSchema() schema: string,

@@ -12,7 +12,7 @@ import {
   DEFAULT_LOCATION_NAME,
   type WarehouseLocation,
 } from '../../domain/warehouse-location.entity';
-import { ConflictError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
+import { BusinessRuleError, ConflictError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
 
 export interface WarehouseWithDefaultLocation extends Warehouse {
@@ -124,6 +124,7 @@ export class WarehousesService {
     locationId: string,
     input: { code?: string; name?: string; isActive?: boolean },
   ): Promise<WarehouseLocation> {
+    await this.assertNotDefault(db, locationId, (input.code !== undefined && input.code !== DEFAULT_LOCATION_CODE) || input.isActive === false);
     try {
       const updated = await this.locations.update(db, locationId, input);
       if (!updated) throw entityNotFound('WAREHOUSE_LOCATION', locationId);
@@ -140,6 +141,7 @@ export class WarehousesService {
   }
 
   async deleteLocation(db: Kysely<TenantDatabase>, locationId: string): Promise<void> {
+    await this.assertNotDefault(db, locationId, true);
     try {
       const deleted = await this.locations.delete(db, locationId);
       if (!deleted) throw entityNotFound('WAREHOUSE_LOCATION', locationId);
@@ -150,6 +152,21 @@ export class WarehousesService {
         });
       }
       throw err;
+    }
+  }
+
+  /**
+   * Gap #29: deliveries, receipts and returns move stock through each warehouse's DEFAULT
+   * location (found by its code), so its code can't change and it can't be deactivated or
+   * deleted — renaming its display name is fine.
+   */
+  private async assertNotDefault(db: Kysely<TenantDatabase>, locationId: string, changesIdentity: boolean): Promise<void> {
+    if (!changesIdentity) return;
+    const location = await this.locations.findById(db, locationId);
+    if (location?.code === DEFAULT_LOCATION_CODE) {
+      throw new BusinessRuleError('The default location of a warehouse can’t be recoded, deactivated or deleted.', {
+        code: 'WAREHOUSE_LOCATION.DEFAULT_LOCKED',
+      });
     }
   }
 }

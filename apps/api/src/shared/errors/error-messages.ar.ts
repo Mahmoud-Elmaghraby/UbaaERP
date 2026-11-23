@@ -21,6 +21,7 @@ export const AR_MESSAGES: Record<string, string> = {
   // ---- entity "not found" (see entity-errors.ts: entityNotFound) ----
   'BRANCH.NOT_FOUND': 'لم يتم العثور على الفرع المطلوب.',
   'WAREHOUSE.NOT_FOUND': 'لم يتم العثور على المستودع المطلوب.',
+  'WAREHOUSE_LOCATION.DEFAULT_LOCKED': 'الموقع الافتراضي للمخزن مينفعش يتغير كوده أو يتوقف أو يتمسح، لأن البيع والاستلام والمرتجعات بيمشوا عليه. تقدر تغيّر اسمه بس.',
   'WAREHOUSE_LOCATION.NOT_FOUND': 'لم يتم العثور على موقع التخزين المطلوب داخل المستودع.',
   'PRODUCT.NOT_FOUND': 'لم يتم العثور على المنتج المطلوب.',
   'PRODUCT_VARIANT.NOT_FOUND': 'لم يتم العثور على نوع المنتج (variant) المطلوب.',
@@ -159,6 +160,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'HR_LEAVE.NOT_PENDING': 'الطلب ده اتاخد فيه قرار قبل كده.',
   'HR_LEAVE.NOT_OPEN': 'ينفع تلغي طلب معلّق أو موافَق عليه بس.',
   'HR_LEAVE.SELF_APPROVAL': 'مينفعش توافق أو ترفض إجازتك انت.',
+  'HR_LOAN.NOT_A_CUSTODY': '"{name}" مش عهدة موظف.',
+  'HR_LOAN.CUSTODY_BALANCE': 'عهدة "{name}" فيها {balance} {currency} بس — المبلغ لازم يكون أكبر من صفر وما يزيدش عن الرصيد.',
   'HR_LOAN.NOT_FOUND': 'السلفة المطلوبة مش موجودة.',
   'HR_LOAN.BAD_SCHEDULE': 'السلفة لازم تتقسط على من 1 لـ 120 قسط شهري.',
   'HR_LOAN.OVERPAYMENT': 'المبلغ أكبر من الباقي على السلفة.',
@@ -571,6 +574,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'SALES_INVOICE.SALES_ORDER_NOT_INVOICEABLE':
     'أمر البيع "{id}" في حالة "{status}" — يمكن إصدار فاتورة فقط لأمر بيع مؤكد.',
   'SALES_INVOICE.SALES_ORDER_LINE_NOT_FOUND': 'سطر أمر البيع "{lineId}" غير موجود ضمن أمر البيع "{salesOrderId}".',
+  'SALES_INVOICE.QUANTITY_EXCEEDS_DELIVERED': 'مينفعش تفوتر {quantityInvoiced}: المتسلّم ومش متفوتر {remaining} بس (اتسلّم {delivered} واتفوتر {invoiced}). سياسة الفوترة "حسب المسلّم" مفعّلة في الإعدادات.',
   'SALES_INVOICE.QUANTITY_EXCEEDS_REMAINING':
     'لا يمكن إصدار فاتورة بكمية {quantityInvoiced} مقابل سطر أمر البيع "{lineId}" — المتبقي القابل للفوترة {remaining} فقط (الكمية المطلوبة {ordered}، تم فوترة {invoiced} سابقًا).',
   'SALES_INVOICE.MULTIPLE_CURRENCIES': 'تعذّر إنشاء المستند: {reason}',
@@ -744,6 +748,11 @@ export const AR_MESSAGES: Record<string, string> = {
   'TREASURY.CHART_ACCOUNT_ALREADY_LINKED': 'الحساب المختار مربوط بخزينة أخرى — كل حساب يربط بخزينة واحدة فقط.',
   'TREASURY.INACTIVE': 'الخزينة "{name}" موقوفة.',
   'TREASURY.INSUFFICIENT_BALANCE': 'رصيد "{name}" لا يكفي: المتاح {balance} {currency} والمطلوب {amount} {currency}.',
+  'TREASURY.CUSTODY_UNSETTLED': 'عهدة "{name}" لسه فيها {balance} {currency} مش متسوية — سوّي العهدة الأول (مصروفات أو رد الباقي) قبل صرف عهدة جديدة، أو فعّل "عهدة مستديمة".',
+  'TREASURY.CUSTODY_LIMIT_EXCEEDED': 'المبلغ ده هيعدّي الحد الأقصى لعهدة "{name}" ({limit} {currency}).',
+  'TREASURY.CUSTODY_EMPLOYEE_REQUIRED': 'العهدة لازم تكون باسم موظف.',
+  'TREASURY.CUSTODY_ACCOUNT_SHARED': 'حساب العهدة لازم يكون حساب مستقل (زي "عهد الموظفين")، مش حساب مربوط في إعدادات المحاسبة زي السلف أو حساب خزينة تانية.',
+  'TREASURY.CUSTODY_ACCOUNT_REQUIRED': 'العهدة محتاجة حساب في دليل الحسابات (زي "عهد الموظفين") طالما المحاسبة شغالة.',
   'TREASURY.IN_USE': 'لا يمكن حذف الخزينة "{name}" لأن عليها حركات — أوقفها بدلًا من الحذف.',
   'TREASURY_CATEGORY.NOT_FOUND': 'لم يتم العثور على البند المطلوب.',
   'TREASURY_CATEGORY.DUPLICATE_NAME': 'يوجد بند آخر بنفس الاسم "{value}".',

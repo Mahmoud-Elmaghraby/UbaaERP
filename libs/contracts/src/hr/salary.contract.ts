@@ -22,6 +22,11 @@ export const salaryComponentSchema = z.object({
   /** The suggested percentage (percent_of_basic) or null. */
   defaultPercent: z.number().nullable(),
   isActive: z.boolean(),
+  /**
+   * Migration 0139 — deductions only: a liability account (social insurance, tax…) the payroll
+   * entry credits with this deduction; null = the deduction just lowers the salaries expense.
+   */
+  liabilityAccountId: z.string().uuid().nullable().default(null),
   /** Employees with it on any salary revision. */
   employeeCount: z.number().int(),
 });
@@ -35,6 +40,7 @@ export const saveSalaryComponentSchema = z
     defaultAmountMinorUnits: minorUnits.nullable().optional(),
     defaultPercent: z.number().min(0).max(1000).nullable().optional(),
     isActive: z.boolean().optional(),
+    liabilityAccountId: z.string().uuid().nullable().optional(),
   })
   .refine((v) => v.calculation === 'fixed' || v.defaultAmountMinorUnits == null, {
     message: 'A percentage component has no fixed amount',
@@ -43,6 +49,10 @@ export const saveSalaryComponentSchema = z
   .refine((v) => v.calculation === 'percent_of_basic' || v.defaultPercent == null, {
     message: 'A fixed component has no percentage',
     path: ['defaultPercent'],
+  })
+  .refine((v) => v.kind === 'deduction' || !v.liabilityAccountId, {
+    message: 'Only a deduction can go to a liability account',
+    path: ['liabilityAccountId'],
   });
 export type SaveSalaryComponentDto = z.infer<typeof saveSalaryComponentSchema>;
 

@@ -35,6 +35,9 @@ async function bootstrap() {
   const { AppModule } = await import('./app.module');
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Express's default JSON limit is 100kb: a month of fingerprint punches (gap #15) or a product /
+  // customer import is several MB. Zod still caps each endpoint's row count.
+  app.useBodyParser('json', { limit: '10mb' });
   // Order matters, and it is the REVERSE of what it looks like: Nest
   // reverses the global filters list (router-exception-filters.js:
   // `setCustomFilters(filters.reverse())`) and uses the first one whose
