@@ -5,6 +5,7 @@ import type {
   PaymentReceivedDto,
   PaymentReceivedRegisterRowDto,
   PaymentReceivedWithAllocationsDto,
+  VoidPaymentDto,
 } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
@@ -109,6 +110,22 @@ export function useCancelPaymentReceived() {
       queryClient.invalidateQueries({ queryKey: ['payments-received', data.id] });
       queryClient.invalidateQueries({ queryKey: ['payments-received', 'by-customer', data.customerId] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
+    },
+  });
+}
+
+/** Voids a posted receipt (migration 0141): reversing entry on the void date, its invoices reopen. */
+export function useVoidPaymentReceived() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: VoidPaymentDto }) =>
+      apiPost<PaymentReceivedWithAllocationsDto>(`/payments-received/${id}/void`, input),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: ['payments-received', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['payments-received', 'by-customer', data.customerId] });
+      queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['cheques'] });
     },
   });
 }

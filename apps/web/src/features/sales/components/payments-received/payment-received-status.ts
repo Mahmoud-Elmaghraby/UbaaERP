@@ -9,6 +9,7 @@ export const PAYMENT_RECEIVED_STATUS_VARIANT: Record<
   posted: 'info',
   cancelled: 'danger',
   bounced: 'warning',
+  voided: 'danger',
 };
 
 export function paymentReceivedStatusLabelKey(status: PaymentReceivedStatusDto): string {

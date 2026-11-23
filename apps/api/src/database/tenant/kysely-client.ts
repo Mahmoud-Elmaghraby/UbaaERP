@@ -1085,6 +1085,11 @@ export interface PaymentsReceivedTable {
   branch_id: string | null;
   /** Migration 0135 — settlement (early-payment) discount: Σ of its allocations' discounts. */
   settlement_discount_amount: Generated<string>;
+  /** Migration 0141: a posted payment voided by a reversing entry (#87 / #69). */
+  void_date: Generated<string | null>;
+  void_reason: Generated<string | null>;
+  voided_at: Generated<Date | null>;
+  voided_by: Generated<string | null>;
 }
 
 /** Migration 0111 — installment schedule (التقسيط) of a sales invoice. */
@@ -1136,6 +1141,11 @@ export interface SupplierPaymentsTable {
   endorsed_cheque_id: Generated<string | null>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0141: a posted payment voided by a reversing entry (#87 / #69). */
+  void_date: Generated<string | null>;
+  void_reason: Generated<string | null>;
+  voided_at: Generated<Date | null>;
+  voided_by: Generated<string | null>;
 }
 
 export interface SupplierPaymentAllocationsTable {

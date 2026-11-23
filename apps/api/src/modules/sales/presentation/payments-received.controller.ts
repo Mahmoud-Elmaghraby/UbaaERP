@@ -4,6 +4,8 @@ import {
   paymentReceivedWithAllocationsSchema,
   createPaymentReceivedSchema,
   allocatePaymentReceivedSchema,
+  voidPaymentSchema,
+  type VoidPaymentDto,
   type PaymentReceivedDto,
   type PaymentReceivedWithAllocationsDto,
   type CreatePaymentReceivedDto,
@@ -198,6 +200,21 @@ export class PaymentsReceivedController {
     const payment = await this.service.cancel(db, id);
     this.events.publish('payment_received', 'cancelled', { schema, entityId: id, actorUserId: user.sub });
     return paymentToDto(payment);
+  }
+
+  /** Voids a posted receipt: reversing entry on the void date, its invoices reopen (#87). */
+  @Post(':id/void')
+  @RequirePermissions(S.cancel)
+  async void(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(voidPaymentSchema)) body: VoidPaymentDto,
+  ): Promise<PaymentReceivedWithAllocationsDto> {
+    const db = this.connections.getClient(schema);
+    // No events.publish(): the service writes 'sales.payment_received.voided' to the Outbox (§2.7).
+    const payment = await this.service.void(db, id, body, { schema, actorUserId: user.sub });
+    return paymentWithAllocationsToDto(payment);
   }
 
   @Delete(':id')

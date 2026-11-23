@@ -12,6 +12,7 @@ import type {
   PaymentMethod,
   PaymentCheque,
 } from '../../domain/payment-received.entity';
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
 function toDomain(row: Selectable<PaymentsReceivedTable>): PaymentReceived {
@@ -41,6 +42,9 @@ function toDomain(row: Selectable<PaymentsReceivedTable>): PaymentReceived {
             endorsedToPaymentId: row.cheque_endorsed_to_payment_id ?? null,
           }
         : null,
+    voided: row.void_date
+      ? { date: toIsoDay(row.void_date), reason: row.void_reason ?? '', at: row.voided_at ?? null, by: row.voided_by ?? null }
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

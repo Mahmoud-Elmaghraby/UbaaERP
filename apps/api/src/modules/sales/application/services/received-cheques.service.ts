@@ -48,7 +48,9 @@ export class ReceivedChequesService {
         's.name as endorsed_supplier_name',
       ])
       .where('p.payment_method', '=', 'check')
-      .where('p.cheque_status', 'is not', null);
+      .where('p.cheque_status', 'is not', null)
+      // A voided receipt's cheque was never really ours (migration 0141).
+      .where('p.status', '!=', 'voided');
     if (filters.status) query = query.where('p.cheque_status', '=', filters.status);
     if (filters.customerId) query = query.where('p.customer_id', '=', filters.customerId);
     const rows = await query.orderBy('p.cheque_due_date').limit(2000).execute();
@@ -109,6 +111,17 @@ export class ReceivedChequesService {
       .execute();
   }
 
+  /** Called when the supplier payment it was endorsed to is voided: the cheque is in hand again. */
+  async releaseEndorsed(db: Kysely<TenantDatabase>, id: string, supplierPaymentId: string, date: string): Promise<void> {
+    await db
+      .updateTable('payments_received')
+      .set({ cheque_status: 'in_hand', cheque_status_date: date, cheque_endorsed_to_payment_id: null, updated_at: new Date() })
+      .where('id', '=', id)
+      .where('cheque_status', '=', 'endorsed')
+      .where('cheque_endorsed_to_payment_id', '=', supplierPaymentId)
+      .execute();
+  }
+
   private async inHand(trx: Kysely<TenantDatabase>, id: string) {
     await lockRowsForUpdate(trx, 'payments_received', [id]);
     const cheque = await trx.selectFrom('payments_received').selectAll().where('id', '=', id).where('payment_method', '=', 'check').executeTakeFirst();
@@ -117,9 +130,10 @@ export class ReceivedChequesService {
       .selectFrom('supplier_payments')
       .select('payment_number')
       .where('endorsed_cheque_id', '=', id)
-      .where('status', '!=', 'cancelled')
+      .where('status', 'not in', ['cancelled', 'voided'])
       .executeTakeFirst();
-    if (cheque.cheque_status !== 'in_hand' || endorsing) {
+    // A voided receipt keeps its cheque details on record, but the cheque is no longer ours to move.
+    if (cheque.status !== 'posted' || cheque.cheque_status !== 'in_hand' || endorsing) {
       throw new BusinessRuleError(`Cheque on receipt "${cheque.payment_number}" is not in hand (${cheque.cheque_status}).`, {
         code: 'CHEQUE.NOT_IN_HAND',
         params: { number: cheque.cheque_number ?? cheque.payment_number, status: endorsing ? 'endorsed' : (cheque.cheque_status ?? '') },

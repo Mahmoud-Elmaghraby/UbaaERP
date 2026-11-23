@@ -17,6 +17,8 @@ import {
   supplierOutstandingInvoiceSchema,
   createSupplierPaymentSchema,
   allocateSupplierPaymentSchema,
+  voidPaymentSchema,
+  type VoidPaymentDto,
   type SupplierPaymentDto,
   type SupplierPaymentWithAllocationsDto,
   type SupplierOutstandingInvoiceDto,
@@ -119,7 +121,8 @@ export class SupplierPaymentsController {
       .innerJoin('suppliers as s', 's.id', 'p.supplier_id')
       .leftJoin('treasuries as t', 't.id', 'p.treasury_id')
       .select(['p.id', 'p.payment_number', 'p.payment_date', 'p.supplier_id', 's.name as supplier_name', 'p.cheque_number', 'p.cheque_bank', 'p.cheque_due_date', 'p.cheque_status', 'p.cheque_status_date', 'p.amount_amount', 'p.amount_currency', 't.name as treasury_name'])
-      .where('p.cheque_status', 'is not', null);
+      .where('p.cheque_status', 'is not', null)
+      .where('p.status', '!=', 'voided');
     if (status) query = query.where('p.cheque_status', '=', status);
     const rows = await query.orderBy('p.cheque_due_date').limit(2000).execute();
     return rows.map((r) => ({
@@ -223,6 +226,20 @@ export class SupplierPaymentsController {
     const payment = await this.service.cancel(db, id);
     this.events.publish('supplier_payment', 'cancelled', { schema, entityId: id, actorUserId: user.sub });
     return paymentToDto(payment);
+  }
+
+  /** Voids a posted payment: reversing entry on the void date, its invoices are payable again (#87). */
+  @Post(':id/void')
+  @RequirePermissions(PU.cancel)
+  async void(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(voidPaymentSchema)) body: VoidPaymentDto,
+  ): Promise<SupplierPaymentWithAllocationsDto> {
+    const db = this.connections.getClient(schema);
+    // No events.publish(): the service writes 'purchases.supplier_payment.voided' to the Outbox (§2.7).
+    return paymentWithAllocationsToDto(await this.service.void(db, id, body, { schema, actorUserId: user.sub }));
   }
 
   @Delete(':id')

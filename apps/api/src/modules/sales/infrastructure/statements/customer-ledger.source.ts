@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { parseSnapshot } from '../../../../shared/taxes/line-tax-snapshot';
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays, openingBalanceEntry } from '../../../../shared/statements/account-statement';
 import type { PartyInfo, PartyLedgerSource, PartyLedgerSourceEntry } from '../../../../shared/statements/party-statements';
@@ -154,8 +155,8 @@ export class CustomerLedgerSource implements PartyLedgerSource {
     // Posted receipts.
     let payments = db
       .selectFrom('payments_received')
-      .select(['id', 'payment_number', 'customer_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'cheque_number', 'cheque_status_date', 'settlement_discount_amount'])
-      .where('status', 'in', ['posted', 'bounced']);
+      .select(['id', 'payment_number', 'customer_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'cheque_number', 'cheque_status_date', 'settlement_discount_amount', 'void_date', 'void_reason'])
+      .where('status', 'in', ['posted', 'bounced', 'voided']);
     if (customerId) payments = payments.where('customer_id', '=', customerId);
     for (const payment of await payments.execute()) {
       entries.push({
@@ -185,6 +186,23 @@ export class CustomerLedgerSource implements PartyLedgerSource {
           amountMinor: -discount,
           dueDate: null,
           sequence: `${payment.created_at.toISOString()}~`,
+        });
+      }
+      // A voided receipt (migration 0141): it stays on the statement, and its cash and settlement
+      // discount come back on the void date — the customer owes them again.
+      if (payment.status === 'voided') {
+        const voidDate = toIsoDay(payment.void_date ?? payment.created_at);
+        entries.push({
+          partyId: payment.customer_id,
+          currency: payment.amount_currency,
+          date: voidDate,
+          kind: 'payment_received_void',
+          documentId: payment.id,
+          number: payment.payment_number,
+          reference: payment.void_reason,
+          amountMinor: BigInt(payment.amount_amount) + discount,
+          dueDate: null,
+          sequence: `${voidDate}T23:59:59`,
         });
       }
       // A bounced cheque: the receipt stays on the statement, and the customer owes it again from the bounce date.

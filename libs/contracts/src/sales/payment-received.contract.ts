@@ -1,7 +1,23 @@
 import { z } from 'zod';
 import { moneySchema, nonNegativeMoneySchema, positiveMoneySchema } from '../inventory/money.contract';
 
-export const paymentReceivedStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'bounced']);
+/** Migration 0141: a posted payment voided by a reversing entry (#87 / #69). */
+export const paymentVoidSchema = z.object({
+  date: z.string(),
+  reason: z.string(),
+  at: z.coerce.date().nullable(),
+  by: z.string().uuid().nullable(),
+});
+export type PaymentVoidDto = z.infer<typeof paymentVoidSchema>;
+
+/** Body of POST …/:id/void. The date defaults to today; it must be on or after the payment date. */
+export const voidPaymentSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+});
+export type VoidPaymentDto = z.infer<typeof voidPaymentSchema>;
+
+export const paymentReceivedStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'bounced', 'voided']);
 export type PaymentReceivedStatusDto = z.infer<typeof paymentReceivedStatusSchema>;
 
 export const paymentMethodSchema = z.enum(['cash', 'bank_transfer', 'check', 'card', 'other']);
@@ -50,6 +66,8 @@ export const paymentReceivedSchema = z.object({
     })
     .nullable()
     .default(null),
+  /** Migration 0141: set once the posted payment was voided. */
+  voided: paymentVoidSchema.nullable().default(null),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });

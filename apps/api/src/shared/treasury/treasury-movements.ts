@@ -14,6 +14,9 @@ import { BusinessRuleError } from '../errors/domain-errors';
  */
 export type TreasuryMovementKind =
   | 'payment_received'
+  /** Migration 0141: a voided receipt / supplier payment — the money goes back on the void date. */
+  | 'payment_received_void'
+  | 'supplier_payment_void'
   | 'customer_refund'
   | 'supplier_payment'
   | 'pos_variance'

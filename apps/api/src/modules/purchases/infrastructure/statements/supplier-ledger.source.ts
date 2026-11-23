@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { parseSnapshot } from '../../../../shared/taxes/line-tax-snapshot';
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays, openingBalanceEntry } from '../../../../shared/statements/account-statement';
 import type { PartyInfo, PartyLedgerSource, PartyLedgerSourceEntry } from '../../../../shared/statements/party-statements';
@@ -143,8 +144,8 @@ export class SupplierLedgerSource implements PartyLedgerSource {
 
     let payments = db
       .selectFrom('supplier_payments')
-      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at'])
-      .where('status', '=', 'posted');
+      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason'])
+      .where('status', 'in', ['posted', 'voided']);
     if (supplierId) payments = payments.where('supplier_id', '=', supplierId);
     for (const payment of await payments.execute()) {
       entries.push({
@@ -159,6 +160,22 @@ export class SupplierLedgerSource implements PartyLedgerSource {
         dueDate: null,
         sequence: payment.created_at.toISOString(),
       });
+      // A voided payment (migration 0141) stays on the statement; we owe the amount again from the void date.
+      if (payment.status === 'voided') {
+        const voidDate = toIsoDay(payment.void_date ?? payment.created_at);
+        entries.push({
+          partyId: payment.supplier_id,
+          currency: payment.amount_currency,
+          date: voidDate,
+          kind: 'supplier_payment_void',
+          documentId: payment.id,
+          number: payment.payment_number,
+          reference: payment.void_reason,
+          amountMinor: BigInt(payment.amount_amount),
+          dueDate: null,
+          sequence: `${voidDate}T23:59:59`,
+        });
+      }
     }
 
     // Manual journal lines naming this supplier (migration 0132).

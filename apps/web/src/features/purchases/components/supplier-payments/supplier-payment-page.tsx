@@ -23,6 +23,7 @@ import {
   useAllocateSupplierPayment,
   useSupplierOutstandingInvoices,
   useSupplierPayment,
+  useVoidSupplierPayment,
 } from '../../api/supplier-payments/queries';
 import { useTreasuryLookup } from '../../../treasury/api/queries';
 import { useChequeActions } from '../../../sales/components/cheques/use-cheque-actions';
@@ -31,6 +32,7 @@ import { ApiError } from '../../../../lib/api-client';
 import { formatDate } from '../../../../lib/format-date';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
 import { ChequeDueDate, ChequeStatusBadge } from '../../../../components/document/cheque-fields';
+import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
 import {
   DocumentBody,
   DocumentHeaderBar,
@@ -70,6 +72,8 @@ export function SupplierPaymentPage() {
   const chequeActions = useChequeActions();
   const [drafts, setDrafts] = useState<AllocationDrafts>({});
   const [allocateError, setAllocateError] = useState<string | null>(null);
+  const voidPayment = useVoidSupplierPayment();
+  const [voiding, setVoiding] = useState(false);
 
   const invoiceNumberById = useMemo(() => new Map((invoices ?? []).map((i) => [i.id, i.invoiceNumber])), [invoices]);
 
@@ -105,6 +109,20 @@ export function SupplierPaymentPage() {
   const treasuryName = treasuries?.find((treasury) => treasury.id === payment.treasuryId)?.name;
   const cheque = payment.cheque;
   const chequeOutstanding = isPosted && cheque?.status === 'issued';
+  // Migration 0141: a posted payment is corrected by voiding it — not once our cheque was paid by the bank.
+  const canVoid = isPosted && cheque?.status !== 'cleared';
+
+  async function confirmVoid(input: { reason: string; date: string }): Promise<boolean> {
+    if (!payment) return false;
+    try {
+      await voidPayment.mutateAsync({ id: payment.id, input });
+      toast.success(t('payments.void.success'));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('common.error'));
+      return false;
+    }
+  }
 
   async function saveAllocation() {
     if (!payment) return;
@@ -174,6 +192,18 @@ export function SupplierPaymentPage() {
                     </Can>
                   </>
                 ) : null}
+                {canVoid ? (
+                  <Can permission={PURCH.cancel}>
+                    <Button
+                      variant="ghost"
+                      className="text-danger hover:bg-danger-soft hover:text-danger"
+                      onClick={() => setVoiding(true)}
+                    >
+                      <Ban />
+                      {t('payments.void.action')}
+                    </Button>
+                  </Can>
+                ) : null}
                 {chequeOutstanding && cheque ? (
                   <Can permission={PURCH.post}>
                     <Button
@@ -190,9 +220,24 @@ export function SupplierPaymentPage() {
         }
       />
 
+      <VoidPaymentDialog
+        open={voiding}
+        onOpenChange={setVoiding}
+        number={payment.paymentNumber}
+        paymentDate={payment.paymentDate}
+        description={t('payments.void.supplierDescription')}
+        busy={voidPayment.isPending}
+        onConfirm={confirmVoid}
+      />
+
       <DocumentBody
         main={
           <>
+            {payment.voided ? (
+              <p role="alert" className="mb-4 rounded-lg bg-danger-soft px-3 py-2.5 text-sm font-medium text-danger">
+                {t('payments.void.notice', { date: formatDate(payment.voided.date), reason: payment.voided.reason })}
+              </p>
+            ) : null}
             <SectionCard title={t('documents.info')}>
               <InfoGrid
                 items={[

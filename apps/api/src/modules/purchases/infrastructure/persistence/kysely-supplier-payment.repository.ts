@@ -13,6 +13,7 @@ import type {
 } from '../../domain/supplier-payment.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 function toDomain(row: Selectable<SupplierPaymentsTable>): SupplierPayment {
   return {
     id: row.id,
@@ -38,6 +39,9 @@ function toDomain(row: Selectable<SupplierPaymentsTable>): SupplierPayment {
           }
         : null,
     endorsedChequeId: row.endorsed_cheque_id ?? null,
+    voided: row.void_date
+      ? { date: toIsoDay(row.void_date), reason: row.void_reason ?? '', at: row.voided_at ?? null, by: row.voided_by ?? null }
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

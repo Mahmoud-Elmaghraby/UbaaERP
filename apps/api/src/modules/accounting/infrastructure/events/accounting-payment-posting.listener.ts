@@ -48,6 +48,13 @@ export interface SupplierPaymentPostedMetadata {
   allocations?: { allocationId?: string; purchaseInvoiceId: string; allocatedAmount: { amountMinorUnits: string; currency: string } }[];
 }
 
+/** The void of a posted payment (sales.payment_received.voided / purchases.supplier_payment.voided, migration 0141). */
+export interface PaymentVoidedMetadata {
+  paymentNumber?: string;
+  voidDate?: string;
+  reason?: string;
+}
+
 /** CustomerRefundsService's outbox metadata (sales.customer_refund.posted / .cancelled). */
 export interface CustomerRefundMetadata {
   refundNumber: string;
@@ -216,6 +223,45 @@ export class AccountingPaymentPostingListener {
       sourceReferenceId: payload.entityId,
     });
     await this.postExchangeDifferences(db, 'supplier', payload.entityId, entryDate, metadata.allocations ?? []);
+  }
+
+  /**
+   * A voided receipt / supplier payment (migration 0141): the mirror of every entry it made — the
+   * payment itself and its realized exchange differences — dated on the void date. When none exists
+   * yet the payment's own posting hasn't run: throwing makes the outbox retry this later.
+   */
+  @OnOutboxEvent('sales.payment_received.voided', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handlePaymentReceivedVoided(payload: DomainEventPayload): Promise<void> {
+    return this.reverseVoidedPayment(payload, 'payment_received', 'payments_received', 'إلغاء سند قبض');
+  }
+
+  @OnOutboxEvent('purchases.supplier_payment.voided', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handleSupplierPaymentVoided(payload: DomainEventPayload): Promise<void> {
+    return this.reverseVoidedPayment(payload, 'supplier_payment', 'supplier_payments', 'إلغاء سند صرف لمورد');
+  }
+
+  private async reverseVoidedPayment(
+    payload: DomainEventPayload,
+    sourceType: 'payment_received' | 'supplier_payment',
+    table: 'payments_received' | 'supplier_payments',
+    label: string,
+  ): Promise<void> {
+    const m = payload.metadata as unknown as PaymentVoidedMetadata | undefined;
+    const db = this.connections.getClient(payload.schema);
+    const row = await db.selectFrom(table).select(['amount_amount', 'payment_number']).where('id', '=', payload.entityId).executeTakeFirst();
+    if (!row) return;
+    const number = m?.paymentNumber ?? row.payment_number;
+    const reversed = await this.journalEntries.reverseAutoEntriesOf(db, payload.entityId, {
+      sourceReferenceTypes: [sourceType, 'payment_fx'],
+      entryDate: m?.voidDate ?? localIsoDate(payload.occurredAt),
+      description: m?.reason ? `${label} — ${number} (${m.reason})` : `${label} — ${number}`,
+    });
+    if (reversed === 0 && row.amount_amount !== '0') {
+      throw new BusinessRuleError(`The entry of ${number} is not posted yet — its void waits for it.`, {
+        code: 'JOURNAL_ENTRY.VOID_BEFORE_POSTING',
+        params: { number },
+      });
+    }
   }
 
   /** Money paid back to a customer: Dr Receivables / Cr the treasury it left (a cancellation reverses it). */

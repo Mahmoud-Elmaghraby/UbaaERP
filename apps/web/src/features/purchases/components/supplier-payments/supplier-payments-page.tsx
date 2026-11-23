@@ -15,7 +15,7 @@ import { SUPPLIER_PAYMENT_STATUS_VARIANT, SUPPLIER_PAYMENTS_PATH, supplierPaymen
 import { PURCH } from '../../../../lib/permissions';
 import { useBranchColumn } from '../../../../components/list/branch-column';
 
-const STATUS_TABS = ['all', 'draft', 'posted', 'cancelled'] as const;
+const STATUS_TABS = ['all', 'draft', 'posted', 'voided', 'cancelled'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
 type Row = SupplierPaymentDto & { supplierName: string };
 

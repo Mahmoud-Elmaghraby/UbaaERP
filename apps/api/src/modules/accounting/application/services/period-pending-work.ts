@@ -24,6 +24,8 @@ export function hasPendingWork(work: PeriodPendingWork): boolean {
  */
 const EVENT_DATE_KEYS = [
   'entryDate',
+  // Migration 0141: a voided payment's mirror entry is dated on the void date.
+  'voidDate',
   'date',
   'receivedDate',
   'deliveryDate',

@@ -8,7 +8,7 @@ import { BookOpen } from 'lucide-react';
 import { useGeneralLedgerReport } from '../../api/accounting-reports/queries';
 import { useChartOfAccounts } from '../../api/chart-of-accounts/queries';
 import { AccountPicker } from '../account-picker';
-import { sourceRefKey } from '../journal-entries/journal-entry-status';
+import { sourceRefKey, sourceRouteKey } from '../journal-entries/journal-entry-status';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
 import { PeriodPicker, ReportFrame, ReportSection, periodText, useReportParams } from '../../../../components/report/report-layout';
 import { ENTITY_ROUTES } from '../../../../lib/entity-routes';
@@ -20,7 +20,7 @@ import { DimensionFilters } from './dimension-filters';
 /** The page of the document behind an automatic entry ('inventory_goods_receipt' → the receipt). */
 function sourceRoute(type: string | null, id: string | null): string | null {
   if (!type || !id) return null;
-  const key = sourceRefKey(type);
+  const key = sourceRouteKey(type);
   const route = ENTITY_ROUTES[key] ?? ENTITY_ROUTES[key.replace(/^inventory_/, '')];
   return route ? route(id) : null;
 }

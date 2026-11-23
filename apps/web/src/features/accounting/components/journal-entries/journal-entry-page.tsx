@@ -42,7 +42,7 @@ import { DocumentHistory } from '../../../../components/document/document-histor
 import { ENTITY_ROUTES } from '../../../../lib/entity-routes';
 import { AttachmentsPanel } from '../../../attachments/components/attachments-panel';
 import { ReverseJournalEntryForm } from './journal-entry-reverse-form';
-import { JOURNAL_ENTRY_STATUS_VARIANT, journalEntryStatusLabelKey, sourceRefKey } from './journal-entry-status';
+import { JOURNAL_ENTRY_STATUS_VARIANT, journalEntryStatusLabelKey, sourceRefKey, sourceRouteKey } from './journal-entry-status';
 import { useBranchInfo } from '../../../../components/list/branch-column';
 import { PrintButton } from '../../../../components/printing/print-button';
 
@@ -103,8 +103,8 @@ export function JournalEntryPage() {
   }
 
   const sourceLink =
-    entry.sourceReferenceType && entry.sourceReferenceId && SOURCE_ROUTES[entry.sourceReferenceType]
-      ? SOURCE_ROUTES[entry.sourceReferenceType]!(entry.sourceReferenceId)
+    entry.sourceReferenceType && entry.sourceReferenceId && SOURCE_ROUTES[sourceRouteKey(entry.sourceReferenceType)]
+      ? SOURCE_ROUTES[sourceRouteKey(entry.sourceReferenceType)]!(entry.sourceReferenceId)
       : null;
   const sourceLabel = entry.sourceReferenceType
     ? t(`accounting.journalEntries.sourceRef.${sourceRefKey(entry.sourceReferenceType)}`, {

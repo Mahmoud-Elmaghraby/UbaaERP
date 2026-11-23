@@ -7,7 +7,7 @@ import { Money } from '@erp-platform/shared-kernel';
  * uses the Outbox Pattern (CLAUDE.md §2.7), not the plain Event Bus.
  * See migration 0046's comment for the full design rationale.
  */
-export type PaymentReceivedStatus = 'draft' | 'posted' | 'cancelled' | 'bounced';
+export type PaymentReceivedStatus = 'draft' | 'posted' | 'cancelled' | 'bounced' | 'voided';
 
 export type PaymentMethod = 'cash' | 'bank_transfer' | 'check' | 'card' | 'other';
 
@@ -43,6 +43,8 @@ export interface PaymentReceived {
   treasuryId: string | null;
   /** Migration 0112 — a cheque receipt (payment method 'check'). */
   cheque: PaymentCheque | null;
+  /** Migration 0141: set once a posted payment is voided (reversing entry on `date`). */
+  voided: PaymentVoid | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -126,4 +128,12 @@ export function settlementDiscountPercent(lines: { discountMinor: bigint; invoic
   if (discount === 0n) return 0;
   if (base <= 0n) return 100;
   return Number((discount * 10_000n) / base) / 100;
+}
+
+/** Migration 0141: how a posted payment was voided (#87 / #69). */
+export interface PaymentVoid {
+  date: string;
+  reason: string;
+  at: Date | null;
+  by: string | null;
 }

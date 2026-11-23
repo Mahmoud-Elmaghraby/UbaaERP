@@ -15,11 +15,11 @@ import {
   TableRow,
   toast,
 } from '@erp-platform/ui';
-import { CheckCircle2, FileQuestion, Landmark, Undo2 } from 'lucide-react';
+import { Ban, CheckCircle2, FileQuestion, Landmark, Undo2 } from 'lucide-react';
 
 import { useTreasuryLookup } from '../../../treasury/api/queries';
 import { useCustomer } from '../../api/customers/queries';
-import { useAllocatePaymentReceived, usePaymentReceived } from '../../api/payments-received/queries';
+import { useAllocatePaymentReceived, usePaymentReceived, useVoidPaymentReceived } from '../../api/payments-received/queries';
 import { useSalesInvoiceRegister } from '../../api/sales-invoices/queries';
 import { ApiError } from '../../../../lib/api-client';
 import { formatDate } from '../../../../lib/format-date';
@@ -50,6 +50,7 @@ import { useTenantSettings } from '../../../settings/queries';
 import { formatMoney } from '../../../../lib/money';
 import { WhatsAppShareButton } from '../../../../components/document/whatsapp-share';
 import { ChequeDueDate, ChequeStatusBadge } from '../../../../components/document/cheque-fields';
+import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
 import { useChequeActions } from '../cheques/use-cheque-actions';
 import { SALES, SALES_WRITE } from '../../../../lib/permissions';
 import { useBranchInfo } from '../../../../components/list/branch-column';
@@ -73,6 +74,8 @@ export function PaymentReceivedPage() {
   const chequeActions = useChequeActions();
   const [drafts, setDrafts] = useState<AllocationDrafts>({});
   const [allocateError, setAllocateError] = useState<string | null>(null);
+  const voidPayment = useVoidPaymentReceived();
+  const [voiding, setVoiding] = useState(false);
 
   const invoiceById = useMemo(() => new Map((customerInvoices ?? []).map((row) => [row.id, row])), [customerInvoices]);
 
@@ -113,6 +116,20 @@ export function PaymentReceivedPage() {
   const cheque = payment.paymentMethod === 'check' ? payment.cheque : null;
   const chequeInHand = isPosted && cheque?.status === 'in_hand';
   const chequeTarget = { id: payment.id, currency, chequeNumber: cheque?.number ?? null };
+  // Migration 0141: a posted receipt is corrected by voiding it — not a collected / endorsed cheque, not a POS receipt.
+  const canVoid = isPosted && (!cheque || cheque.status === 'in_hand') && !payment.posSessionId;
+
+  async function confirmVoid(input: { reason: string; date: string }): Promise<boolean> {
+    if (!payment) return false;
+    try {
+      await voidPayment.mutateAsync({ id: payment.id, input });
+      toast.success(t('payments.void.success'));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('common.error'));
+      return false;
+    }
+  }
 
   async function saveAllocation() {
     if (!payment) return;
@@ -203,6 +220,18 @@ export function PaymentReceivedPage() {
                   </Can>
                 </>
               ) : null}
+              {canVoid ? (
+                <Can permission={SALES.cancel}>
+                  <Button
+                    variant="ghost"
+                    className="text-danger hover:bg-danger-soft hover:text-danger"
+                    onClick={() => setVoiding(true)}
+                  >
+                    <Ban />
+                    {t('payments.void.action')}
+                  </Button>
+                </Can>
+              ) : null}
               {isDraft ? (
                 <>
                   <Can permission={SALES.cancel}>
@@ -223,9 +252,24 @@ export function PaymentReceivedPage() {
         }
       />
 
+      <VoidPaymentDialog
+        open={voiding}
+        onOpenChange={setVoiding}
+        number={payment.paymentNumber}
+        paymentDate={payment.paymentDate}
+        description={t('payments.void.receiptDescription')}
+        busy={voidPayment.isPending}
+        onConfirm={confirmVoid}
+      />
+
       <DocumentBody
         main={
           <>
+            {payment.voided ? (
+              <p role="alert" className="mb-4 rounded-lg bg-danger-soft px-3 py-2.5 text-sm font-medium text-danger">
+                {t('payments.void.notice', { date: formatDate(payment.voided.date), reason: payment.voided.reason })}
+              </p>
+            ) : null}
             <SectionCard title={t('documents.info')}>
               <InfoGrid
                 items={[

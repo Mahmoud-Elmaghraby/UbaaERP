@@ -38,6 +38,8 @@ import { assertDocumentDate } from '../../../../shared/time/document-date-guard'
 import { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
 import { OVERRIDE_LIMITS_PERMISSION } from './sales-limits.service';
 import { assertMappingsConfigured } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
+import { TreasuryMovementRegistry } from '../../../../shared/treasury/treasury-movements';
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 
 type AllocationInput = { salesInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
@@ -100,6 +102,7 @@ export class PaymentsReceivedService {
     private readonly numberingSequences: NumberingSequencesService,
     private readonly outboxWriter: OutboxWriterService,
     private readonly appSettings: AppSettingsRepository,
+    private readonly treasuryMovements: TreasuryMovementRegistry,
   ) {}
 
   list(db: Kysely<TenantDatabase>): Promise<PaymentReceived[]> {
@@ -516,6 +519,95 @@ export class PaymentsReceivedService {
         allocations: allAllocations,
         unallocatedAmount: calculateUnallocatedAmount(existing.amount, allAllocations),
       };
+    });
+  }
+
+  /**
+   * Voids a POSTED receipt (gaps #87 / #69) — the correction for a receipt recorded by mistake.
+   * Nothing is deleted: the receipt becomes 'voided' and keeps its number, the void date, reason
+   * and user. Its allocations stop counting (balances read posted payments only), so the invoices
+   * it paid are open again; 'sales.payment_received.voided' makes Accounting post the mirror of
+   * every entry the receipt made, dated on the void date. Refused when the money has moved on:
+   * a cheque collected / endorsed (bounce it or void the supplier payment instead), a POS receipt
+   * (the session's cash count settles it), a receipt of a posted marketplace settlement, or a
+   * cash box that no longer holds the amount.
+   */
+  async void(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: { reason: string; date?: string | null },
+    ctx: { schema: string; actorUserId: string | null },
+  ): Promise<PaymentReceivedWithAllocations> {
+    const reason = input.reason.trim();
+    return withTransaction(db, async (trx) => {
+      await lockRowsForUpdate(trx, 'payments_received', [id]);
+      const existing = await this.payments.findById(trx, id);
+      if (!existing) throw entityNotFound('PAYMENT', id);
+      if (existing.status !== 'posted') {
+        throw new BusinessRuleError(`Only a posted receipt can be voided (status "${existing.status}").`, {
+          code: 'PAYMENT.NOT_VOIDABLE',
+          params: { number: existing.paymentNumber, status: existing.status },
+        });
+      }
+      const paymentDay = toIsoDay(existing.paymentDate ?? existing.createdAt);
+      const voidDate = input.date ? toIsoDay(input.date) : localIsoDate();
+      if (voidDate < paymentDay) {
+        throw new BusinessRuleError(`The void date ${voidDate} is before the receipt date ${paymentDay}.`, {
+          code: 'PAYMENT.VOID_BEFORE_PAYMENT',
+          params: { date: voidDate, paymentDate: paymentDay },
+        });
+      }
+      await assertDocumentDate(trx, voidDate, { future: true });
+      if (existing.paymentMethod === 'check' && existing.cheque?.status !== 'in_hand') {
+        throw new BusinessRuleError('The cheque is no longer in hand — it cannot be voided.', {
+          code: 'PAYMENT.VOID_CHEQUE_NOT_IN_HAND',
+          params: { number: existing.paymentNumber, chequeStatus: existing.cheque?.status ?? '' },
+        });
+      }
+      if (existing.posSessionId) {
+        throw new BusinessRuleError('A receipt taken in a POS session is settled by that session.', {
+          code: 'PAYMENT.VOID_POS',
+          params: { number: existing.paymentNumber },
+        });
+      }
+      const settlement = await trx
+        .selectFrom('channel_settlements')
+        .select('settlement_number')
+        .where('payment_received_id', '=', id)
+        .where('status', '=', 'posted')
+        .executeTakeFirst();
+      if (settlement) {
+        throw new BusinessRuleError('This receipt belongs to a posted marketplace settlement.', {
+          code: 'PAYMENT.VOID_CHANNEL_SETTLEMENT',
+          params: { number: existing.paymentNumber, settlement: settlement.settlement_number },
+        });
+      }
+      // The money leaves the cash box it entered: it must still be there (banks may go negative).
+      if (existing.paymentMethod !== 'check') {
+        await this.treasuryMovements.assertCanWithdraw(trx, existing.treasuryId, existing.amount.toMinorUnits());
+      }
+
+      const voided = await trx
+        .updateTable('payments_received')
+        .set({ status: 'voided', void_date: voidDate, void_reason: reason, voided_at: new Date(), voided_by: ctx.actorUserId, updated_at: new Date() })
+        .where('id', '=', id)
+        .where('status', '=', 'posted')
+        .executeTakeFirst();
+      if (Number(voided.numUpdatedRows) !== 1) throw statusChanged('PAYMENT', id);
+
+      await this.outboxWriter.write(trx, 'sales.payment_received.voided', {
+        schema: ctx.schema,
+        entityType: 'payment_received',
+        entityId: id,
+        action: 'voided',
+        actorUserId: ctx.actorUserId,
+        metadata: { paymentNumber: existing.paymentNumber, customerId: existing.customerId, voidDate, reason },
+        occurredAt: new Date(),
+      });
+
+      const after = await this.payments.findById(trx, id);
+      const allocations = await this.allocations.listByPaymentReceivedId(trx, id);
+      return { ...after!, allocations, unallocatedAmount: calculateUnallocatedAmount(after!.amount, allocations) };
     });
   }
 

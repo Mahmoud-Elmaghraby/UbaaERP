@@ -31,7 +31,7 @@ import {
   type SupplierPaymentWithAllocations,
 } from '../../domain/supplier-payment.entity';
 import { BusinessRuleError, isPostgresForeignKeyViolation } from '../errors';
-import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
+import { assertDocumentDate, toIsoDay } from '../../../../shared/time/document-date-guard';
 
 type AllocationRequest = { purchaseInvoiceId: string; allocatedAmount: Money };
 
@@ -404,7 +404,7 @@ export class SupplierPaymentsService {
       .where('id', '=', chequeId)
       .where('payment_method', '=', 'check')
       .executeTakeFirst();
-    let taken = db.selectFrom('supplier_payments').select('payment_number').where('endorsed_cheque_id', '=', chequeId).where('status', '!=', 'cancelled');
+    let taken = db.selectFrom('supplier_payments').select('payment_number').where('endorsed_cheque_id', '=', chequeId).where('status', 'not in', ['cancelled', 'voided']);
     if (exceptPaymentId) taken = taken.where('id', '!=', exceptPaymentId);
     const other = await taken.executeTakeFirst();
     if (!cheque || cheque.status !== 'posted' || cheque.cheque_status !== 'in_hand' || other) {
@@ -482,6 +482,71 @@ export class SupplierPaymentsService {
 
       const all = [...existingAllocations, ...created];
       return { ...existing, allocations: all, unallocatedAmount: calculateSupplierPaymentUnallocated(existing.amount, all) };
+    });
+  }
+
+  /**
+   * Voids a POSTED supplier payment (gaps #87 / #69) — nothing is deleted. The payment becomes
+   * 'voided' with its void date, reason and user; its allocations stop counting, so the purchase
+   * invoices are payable again; 'purchases.supplier_payment.voided' makes Accounting post the
+   * mirror of the payment's entries on the void date. Our own cheque can be voided only while it
+   * is still outstanding (not cleared by the bank); an endorsed customer cheque goes back in hand
+   * (Sales' cheque-endorsement listener).
+   */
+  async void(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: { reason: string; date?: string | null },
+    ctx: { schema: string; actorUserId: string | null },
+  ): Promise<SupplierPaymentWithAllocations> {
+    const reason = input.reason.trim();
+    return withTransaction(db, async (trx) => {
+      await lockRowsForUpdate(trx, 'supplier_payments', [id]);
+      const existing = await this.payments.findById(trx, id);
+      if (!existing) throw entityNotFound('SUPPLIER_PAYMENT', id);
+      if (existing.status !== 'posted') {
+        throw new BusinessRuleError(`Only a posted supplier payment can be voided (status "${existing.status}").`, {
+          code: 'SUPPLIER_PAYMENT.NOT_VOIDABLE',
+          params: { number: existing.paymentNumber, status: existing.status },
+        });
+      }
+      const paymentDay = toIsoDay(existing.paymentDate ?? existing.createdAt);
+      const voidDate = input.date ? toIsoDay(input.date) : localIsoDate();
+      if (voidDate < paymentDay) {
+        throw new BusinessRuleError(`The void date ${voidDate} is before the payment date ${paymentDay}.`, {
+          code: 'SUPPLIER_PAYMENT.VOID_BEFORE_PAYMENT',
+          params: { date: voidDate, paymentDate: paymentDay },
+        });
+      }
+      await assertDocumentDate(trx, voidDate, { future: true });
+      if (existing.cheque?.status === 'cleared') {
+        throw new BusinessRuleError('The cheque was already paid by the bank — it cannot be voided.', {
+          code: 'SUPPLIER_PAYMENT.VOID_CHEQUE_CLEARED',
+          params: { number: existing.paymentNumber },
+        });
+      }
+
+      const voided = await trx
+        .updateTable('supplier_payments')
+        .set({ status: 'voided', void_date: voidDate, void_reason: reason, voided_at: new Date(), voided_by: ctx.actorUserId, updated_at: new Date() })
+        .where('id', '=', id)
+        .where('status', '=', 'posted')
+        .executeTakeFirst();
+      if (Number(voided.numUpdatedRows) !== 1) throw statusChanged('SUPPLIER_PAYMENT', id);
+      await this.outboxWriter.write(trx, 'purchases.supplier_payment.voided', {
+        schema: ctx.schema,
+        entityType: 'supplier_payment',
+        entityId: id,
+        action: 'voided',
+        actorUserId: ctx.actorUserId,
+        // Sales gives an endorsed customer cheque back (in hand again) — Purchases never writes Sales rows.
+        metadata: { paymentNumber: existing.paymentNumber, supplierId: existing.supplierId, endorsedChequeId: existing.endorsedChequeId, voidDate, reason },
+        occurredAt: new Date(),
+      });
+
+      const after = (await this.payments.findById(trx, id))!;
+      const allocations = await this.allocations.listBySupplierPaymentId(trx, id);
+      return { ...after, allocations, unallocatedAmount: calculateSupplierPaymentUnallocated(after.amount, allocations) };
     });
   }
 

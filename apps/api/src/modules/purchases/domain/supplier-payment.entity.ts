@@ -5,7 +5,7 @@ import { Money } from '@erp-platform/shared-kernel';
  * payables can be settled. A ledger-worthy financial document: posting
  * one goes through the Outbox (CLAUDE.md §2.7). See migration 0090.
  */
-export type SupplierPaymentStatus = 'draft' | 'posted' | 'cancelled';
+export type SupplierPaymentStatus = 'draft' | 'posted' | 'cancelled' | 'voided';
 
 export type SupplierPaymentMethod = 'cash' | 'bank_transfer' | 'check' | 'card' | 'other';
 
@@ -36,6 +36,8 @@ export interface SupplierPayment {
   cheque: { number: string | null; bank: string | null; dueDate: string | null; status: 'issued' | 'cleared' | null; statusDate: string | null } | null;
   /** Migration 0112 — the customer cheque handed over as this payment (تظهير). */
   endorsedChequeId: string | null;
+  /** Migration 0141: set once a posted payment is voided (reversing entry on `date`). */
+  voided: { date: string; reason: string; at: Date | null; by: string | null } | null;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -2253,7 +2253,8 @@
       "status": {
         "draft": "مسودة",
         "posted": "مرحّلة",
-        "cancelled": "ملغاة"
+        "cancelled": "ملغاة",
+        "voided": "ملغى بقيد عكسي"
       },
       "search": "ابحث برقم السداد أو المورد",
       "supplierRequired": "اختار المورد",
@@ -2650,7 +2651,8 @@
         "draft": "مسودة",
         "posted": "مرحّل",
         "cancelled": "ملغى",
-        "bounced": "مرتد"
+        "bounced": "مرتد",
+        "voided": "ملغى بقيد عكسي"
       },
       "search": "ابحث برقم المقبوض أو العميل",
       "emptyTitle": "لسه مفيش مقبوضات",
@@ -3077,9 +3079,11 @@
         "sales_invoice": "فاتورة بيع",
         "sales_credit_note": "إشعار دائن للعميل",
         "payment_received": "تحصيل من عميل",
+        "payment_received_void": "إلغاء سند قبض",
         "purchase_invoice": "فاتورة شراء",
         "purchase_debit_note": "إشعار خصم لمورد",
         "supplier_payment": "سداد لمورد",
+        "supplier_payment_void": "إلغاء سند صرف لمورد",
         "channel_settlement": "تسوية منصة بيع",
         "pos_session": "وردية كاشير",
         "treasury_voucher": "سند خزينة",
@@ -3103,6 +3107,7 @@
         "fixed_asset_disposal": "استبعاد أصل ثابت",
         "bank_statement_line": "حركة من كشف البنك",
         "payment_fx": "فروق عملة محققة",
+        "payment_fx_void": "عكس فروق عملة (إلغاء سند)",
         "cheque_collected": "تحصيل شيك عميل",
         "cheque_bounced": "ارتداد شيك عميل",
         "cheque_cleared": "صرف شيك لمورد",
@@ -4133,7 +4138,19 @@
   },
   "payments": {
     "bankAccount": "الحساب البنكي",
-    "defaultBankAccount": "الحساب البنكي الافتراضي"
+    "defaultBankAccount": "الحساب البنكي الافتراضي",
+    "void": {
+      "action": "إلغاء السند",
+      "title": "إلغاء السند {{number}}",
+      "receiptDescription": "السند يفضل مسجّل بحالة «ملغى بقيد عكسي»، ويتعمل قيد عكسي بتاريخ الإلغاء. الفواتير اللي اتسددت بيه ترجع مفتوحة، والمبلغ يخرج من الخزينة. الشيك اللي اتحصّل أو اتظهّر ما ينفعش يتلغي.",
+      "supplierDescription": "السند يفضل مسجّل بحالة «ملغى بقيد عكسي»، ويتعمل قيد عكسي بتاريخ الإلغاء. فواتير المورد ترجع مستحقة، والمبلغ يرجع للخزينة، والشيك المظهّر يرجع في الحافظة. الشيك اللي البنك صرفه ما ينفعش يتلغي.",
+      "reason": "سبب الإلغاء",
+      "reasonPlaceholder": "مثلاً: السند اتسجل لعميل غلط",
+      "date": "تاريخ الإلغاء (تاريخ القيد العكسي)",
+      "confirm": "إلغاء السند",
+      "success": "تم إلغاء السند وعمل القيد العكسي",
+      "notice": "السند ده اتلغى بتاريخ {{date}} — السبب: {{reason}}"
+    }
   },
   "taxes": {
     "none": "بدون",
@@ -4221,8 +4238,10 @@
       "sales_invoice": "فاتورة مبيعات",
       "sales_credit_note": "إشعار دائن",
       "payment_received": "سند قبض",
+      "payment_received_void": "إلغاء سند قبض",
       "purchase_invoice": "فاتورة مشتريات",
       "supplier_payment": "سند صرف لمورد",
+      "supplier_payment_void": "إلغاء سند صرف لمورد",
       "purchase_debit_note": "إشعار خصم (مرتجع مشتريات)",
       "cheque_bounced": "شيك مرتد",
       "customer_refund": "رد مبلغ لعميل",
@@ -4309,7 +4328,9 @@
     "movements": {
       "opening_balance": "رصيد أول المدة",
       "payment_received": "تحصيل من عميل",
+      "payment_received_void": "إلغاء تحصيل من عميل",
       "supplier_payment": "سداد لمورد",
+      "supplier_payment_void": "إلغاء سداد لمورد",
       "pos_variance": "فرق جرد نقطة البيع",
       "expense": "مصروف",
       "income": "إيراد",

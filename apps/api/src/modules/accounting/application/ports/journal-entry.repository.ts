@@ -55,6 +55,8 @@ export interface JournalEntryRepository {
   ): Promise<JournalEntry | null>;
   /** A non-cancelled entry that reverses `id`, if any. */
   findActiveReversalOf(db: Kysely<TenantDatabase>, id: string): Promise<JournalEntry | null>;
+  /** Every entry whose source_reference_id is this document (any source_reference_type), oldest first. */
+  listBySourceReferenceId(db: Kysely<TenantDatabase>, sourceReferenceId: string): Promise<JournalEntry[]>;
   delete(db: Kysely<TenantDatabase>, id: string): Promise<boolean>;
 }
 

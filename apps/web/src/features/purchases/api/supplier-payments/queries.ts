@@ -5,6 +5,7 @@ import type {
   SupplierOutstandingInvoiceDto,
   SupplierPaymentDto,
   SupplierPaymentWithAllocationsDto,
+  VoidPaymentDto,
 } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
@@ -75,6 +76,21 @@ export function useCancelSupplierPayment() {
   return useMutation({
     mutationFn: (id: string) => apiPost<SupplierPaymentDto>(`/supplier-payments/${id}/cancel`),
     onSuccess: (data) => invalidate(data.id),
+  });
+}
+
+/** Voids a posted supplier payment (migration 0141): reversing entry on the void date, its invoices are payable again. */
+export function useVoidSupplierPayment() {
+  const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: VoidPaymentDto }) =>
+      apiPost<SupplierPaymentWithAllocationsDto>(`/supplier-payments/${id}/void`, input),
+    onSuccess: (data) => {
+      invalidate(data.id);
+      // An endorsed customer cheque comes back in hand.
+      queryClient.invalidateQueries({ queryKey: ['cheques'] });
+    },
   });
 }
 

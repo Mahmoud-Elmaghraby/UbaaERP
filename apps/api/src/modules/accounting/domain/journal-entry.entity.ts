@@ -121,6 +121,8 @@ export interface CreateAutoJournalEntryInput {
   sourceReferenceId: string;
   /** Year-end closing only: posts into a period that is already closed. */
   allowClosedPeriod?: boolean;
+  /** Migration 0141: the automatic entry this one mirrors (a voided document). */
+  reversalOfEntryId?: string | null;
 }
 
 /** sourceReferenceType of the year-end closing entry (sourceReferenceId = the fiscal year). */

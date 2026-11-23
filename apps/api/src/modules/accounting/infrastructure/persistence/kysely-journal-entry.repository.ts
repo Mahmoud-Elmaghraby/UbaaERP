@@ -244,6 +244,16 @@ export class KyselyJournalEntryRepository implements JournalEntryRepository {
     return row ? toDomain(row) : null;
   }
 
+  async listBySourceReferenceId(db: Kysely<TenantDatabase>, sourceReferenceId: string): Promise<JournalEntry[]> {
+    const rows = await db
+      .selectFrom('journal_entries')
+      .selectAll()
+      .where('source_reference_id', '=', sourceReferenceId)
+      .orderBy('created_at')
+      .execute();
+    return rows.map(toDomain);
+  }
+
   async delete(db: Kysely<TenantDatabase>, id: string): Promise<boolean> {
     const result = await db.deleteFrom('journal_entries').where('id', '=', id).executeTakeFirst();
     return result.numDeletedRows > 0n;

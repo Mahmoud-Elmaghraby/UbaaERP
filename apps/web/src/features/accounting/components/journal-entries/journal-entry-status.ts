@@ -11,8 +11,17 @@ export function journalEntryStatusLabelKey(status: JournalEntryStatus): string {
   return `accounting.journalEntries.status.${status}`;
 }
 
-/** 'payment_fx:<invoiceId>' → 'payment_fx' — the label key of a source reference type. */
+/**
+ * 'payment_fx:<invoiceId>' → 'payment_fx' — the label key of a source reference type. The mirror
+ * entry of a voided document ('<type>:void', migration 0141) has its own label: '<type>_void'.
+ */
 export function sourceRefKey(type: string): string {
+  const base = type.split(':')[0]!;
+  return type.endsWith(':void') ? `${base}_void` : base;
+}
+
+/** The document type behind a source reference type, for its page link ('payment_received:void' → 'payment_received'). */
+export function sourceRouteKey(type: string): string {
   return type.split(':')[0]!;
 }
 

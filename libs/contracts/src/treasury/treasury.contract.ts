@@ -192,6 +192,9 @@ export type TreasuryVoucherQueryDto = z.infer<typeof treasuryVoucherQuerySchema>
 export const treasuryMovementKindSchema = z.enum([
   'opening_balance',
   'payment_received',
+  /** Migration 0141: a voided receipt / supplier payment, on its void date. */
+  'payment_received_void',
+  'supplier_payment_void',
   'supplier_payment',
   'pos_variance',
   'customer_refund',

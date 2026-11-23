@@ -5,6 +5,7 @@ export const SUPPLIER_PAYMENT_STATUS_VARIANT: Record<SupplierPaymentStatusDto, N
   draft: 'neutral',
   posted: 'info',
   cancelled: 'danger',
+  voided: 'danger',
 };
 
 export function supplierPaymentStatusLabelKey(status: SupplierPaymentStatusDto): string {

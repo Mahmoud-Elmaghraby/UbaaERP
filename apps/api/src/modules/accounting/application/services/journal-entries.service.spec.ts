@@ -183,3 +183,58 @@ describe('JournalEntriesService.listPage', () => {
     expect(repo.listPage).toHaveBeenCalledWith(db, { status: 'draft', search: 'rent' }, { limit: 25, offset: 50 });
   });
 });
+
+describe('JournalEntriesService.reverseAutoEntriesOf (voided payments, migration 0141)', () => {
+  function setup(entries: JournalEntry[]) {
+    const { service, repo } = build(entries);
+    (repo as unknown as { listBySourceReferenceId: jest.Mock }).listBySourceReferenceId = jest.fn().mockResolvedValue(entries);
+    (repo as unknown as { delete: jest.Mock }).delete = jest.fn().mockResolvedValue(true);
+    const createAuto = jest.spyOn(service, 'createAuto').mockResolvedValue({} as never);
+    return { service, repo, createAuto };
+  }
+  const auto = (id: string, type: string, status: JournalEntry['status'] = 'posted') =>
+    entry({ id, source: 'auto', status, sourceReferenceType: type, sourceReferenceId: 'pay-1' });
+
+  it('mirrors the payment entry and its exchange differences on the void date, keyed <type>:void', async () => {
+    const { service, createAuto } = setup([
+      auto('je-pay', 'payment_received'),
+      auto('je-fx', 'payment_fx:alloc-1'),
+      auto('je-col', 'cheque_collected'),
+      auto('je-old', 'payment_received:void'),
+    ]);
+    const count = await service.reverseAutoEntriesOf(db, 'pay-1', {
+      sourceReferenceTypes: ['payment_received', 'payment_fx'],
+      entryDate: '2026-11-20',
+      description: 'إلغاء سند قبض',
+    });
+    expect(count).toBe(2);
+    expect(createAuto.mock.calls.map((c) => c[1].sourceReferenceType)).toEqual(['payment_received:void', 'payment_fx:alloc-1:void']);
+    const first = createAuto.mock.calls[0]![1];
+    expect(first.entryDate).toBe('2026-11-20');
+    expect(first.reversalOfEntryId).toBe('je-pay');
+    // Debit and credit swapped.
+    expect(first.lines.map((l) => [l.debitAmountMinorUnits, l.creditAmountMinorUnits])).toEqual([
+      ['0', '1000'],
+      ['1000', '0'],
+    ]);
+  });
+
+  it('removes a draft original awaiting approval instead of mirroring it', async () => {
+    const { service, repo, createAuto } = setup([auto('je-draft', 'supplier_payment', 'draft')]);
+    const count = await service.reverseAutoEntriesOf(db, 'pay-1', {
+      sourceReferenceTypes: ['supplier_payment'],
+      entryDate: '2026-11-20',
+      description: 'x',
+    });
+    expect(count).toBe(1);
+    expect(createAuto).not.toHaveBeenCalled();
+    expect((repo as unknown as { delete: jest.Mock }).delete).toHaveBeenCalledWith(db, 'je-draft');
+  });
+
+  it('answers 0 when the payment has no entry yet (the listener retries)', async () => {
+    const { service } = setup([]);
+    await expect(
+      service.reverseAutoEntriesOf(db, 'pay-1', { sourceReferenceTypes: ['payment_received'], entryDate: '2026-11-20', description: 'x' }),
+    ).resolves.toBe(0);
+  });
+});

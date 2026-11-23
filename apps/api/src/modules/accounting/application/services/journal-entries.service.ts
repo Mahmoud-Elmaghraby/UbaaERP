@@ -458,6 +458,51 @@ export class JournalEntriesService {
     if (existing && existing.source === 'auto') await this.entries.delete(db, existing.id);
   }
 
+  /**
+   * Voiding a document (migration 0141): mirrors every automatic entry it made — those of
+   * `sourceReferenceTypes`, or starting with one of them followed by ':' (e.g. 'payment_fx:<id>') —
+   * dated `entryDate`, each keyed '<type>:void' on the same document so a retry never doubles it.
+   * A draft original still waiting for approval is removed instead (it never reached the books).
+   * Returns how many entries the document had; 0 means its posting hasn't run yet.
+   */
+  async reverseAutoEntriesOf(
+    db: Kysely<TenantDatabase>,
+    sourceReferenceId: string,
+    options: { sourceReferenceTypes: string[]; entryDate: string; description: string },
+  ): Promise<number> {
+    const matches = (type: string | null): boolean =>
+      !!type && !type.endsWith(':void') && options.sourceReferenceTypes.some((t) => type === t || type.startsWith(`${t}:`));
+    const originals = (await this.entries.listBySourceReferenceId(db, sourceReferenceId)).filter(
+      (e) => e.source === 'auto' && matches(e.sourceReferenceType),
+    );
+    for (const original of originals) {
+      const voidType = `${original.sourceReferenceType}:void`;
+      if (original.status === 'draft') {
+        await this.entries.delete(db, original.id);
+        continue;
+      }
+      if (original.status !== 'posted') continue;
+      const lines = await this.lines.listByJournalEntryId(db, original.id);
+      await this.createAuto(db, {
+        entryDate: options.entryDate,
+        description: options.description,
+        branchId: original.branchId,
+        reversalOfEntryId: original.id,
+        sourceReferenceType: voidType,
+        sourceReferenceId,
+        lines: lines.map((line) => ({
+          accountId: line.accountId,
+          debitAmountMinorUnits: line.creditAmount.toMinorUnits().toString(),
+          creditAmountMinorUnits: line.debitAmount.toMinorUnits().toString(),
+          description: line.description,
+          costCenterId: line.costCenterId,
+          branchId: line.branchId,
+        })),
+      });
+    }
+    return originals.length;
+  }
+
   async delete(db: Kysely<TenantDatabase>, id: string): Promise<void> {
     const entry = await this.entries.findById(db, id);
     if (!entry) throw entityNotFound('JOURNAL_ENTRY', id);
@@ -549,6 +594,7 @@ export class JournalEntriesService {
           sourceReferenceType: input.sourceReferenceType,
           sourceReferenceId: input.sourceReferenceId,
           branchId: input.branchId ?? null,
+          reversalOfEntryId: input.reversalOfEntryId ?? null,
         });
         const lines = await this.lines.createMany(trx, entry.id, builtLines);
         return { ...entry, lines };

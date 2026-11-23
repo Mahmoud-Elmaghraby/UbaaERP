@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { moneySchema, positiveMoneySchema } from '../inventory/money.contract';
-import { paymentMethodSchema } from '../sales/payment-received.contract';
+import { paymentMethodSchema, paymentVoidSchema } from '../sales/payment-received.contract';
 
 /** Supplier Payments — the Purchases mirror of Sales' Payments Received (migration 0090). */
-export const supplierPaymentStatusSchema = z.enum(['draft', 'posted', 'cancelled']);
+export const supplierPaymentStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'voided']);
 export type SupplierPaymentStatusDto = z.infer<typeof supplierPaymentStatusSchema>;
 
 export const supplierPaymentAllocationSchema = z.object({
@@ -35,6 +35,8 @@ export const supplierPaymentSchema = z.object({
     .default(null),
   /** The customer cheque endorsed over as this payment. */
   endorsedChequeId: z.string().uuid().nullable().default(null),
+  /** Migration 0141: set once the posted payment was voided. */
+  voided: paymentVoidSchema.nullable().default(null),
   notes: z.string().nullable(),
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),

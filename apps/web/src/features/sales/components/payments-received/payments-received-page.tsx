@@ -19,7 +19,7 @@ import { SALES } from '../../../../lib/permissions';
 import { useBranchColumn } from '../../../../components/list/branch-column';
 
 type StatusTab = 'all' | 'unallocated' | PaymentReceivedStatusDto;
-const STATUS_TABS: readonly StatusTab[] = ['all', 'draft', 'posted', 'unallocated', 'bounced', 'cancelled'];
+const STATUS_TABS: readonly StatusTab[] = ['all', 'draft', 'posted', 'unallocated', 'bounced', 'voided', 'cancelled'];
 
 function hasUnallocated(row: PaymentReceivedRegisterRowDto): boolean {
   return row.status === 'posted' && BigInt(row.unallocatedMinorUnits) > 0n;
@@ -35,7 +35,7 @@ export function PaymentsReceivedPage() {
   const { data: payments, isLoading } = usePaymentReceivedRegister();
 
   const counts = useMemo(() => {
-    const result: Record<StatusTab, number> = { all: 0, draft: 0, posted: 0, unallocated: 0, cancelled: 0, bounced: 0 };
+    const result: Record<StatusTab, number> = { all: 0, draft: 0, posted: 0, unallocated: 0, cancelled: 0, bounced: 0, voided: 0 };
     for (const payment of payments ?? []) {
       result.all += 1;
       result[payment.status] += 1;
@@ -95,7 +95,7 @@ export function PaymentsReceivedPage() {
         accessorFn: (row) => Number(row.unallocatedMinorUnits),
         cell: ({ row }) => (
           <div className={AMOUNT_CELL}>
-            {row.original.status === 'cancelled' || row.original.status === 'bounced' ? (
+            {row.original.status === 'cancelled' || row.original.status === 'bounced' || row.original.status === 'voided' ? (
               <span className="text-muted-foreground">—</span>
             ) : (
               <Amount value={row.original.unallocatedMinorUnits} currency={row.original.currency} zeroAsDash />
