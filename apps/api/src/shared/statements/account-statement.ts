@@ -19,6 +19,9 @@ export type PartyLedgerKind =
   /** Migration 0141: a voided receipt / supplier payment — the amount counts again from the void date. */
   | 'payment_received_void'
   | 'supplier_payment_void'
+  /** Migration 0142: a financial credit note (no goods returned) and its void. */
+  | 'financial_credit_note'
+  | 'financial_credit_note_void'
   /** Migration 0135: the settlement (early-payment) discount given with a receipt. */
   | 'settlement_discount'
   | 'customer_refund'

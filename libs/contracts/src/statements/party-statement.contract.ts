@@ -19,6 +19,9 @@ export const partyLedgerKindSchema = z.enum([
   /** Migration 0141: a voided receipt / supplier payment, on its void date. */
   'payment_received_void',
   'supplier_payment_void',
+  /** Migration 0142: a financial credit note (no goods returned) and its void. */
+  'financial_credit_note',
+  'financial_credit_note_void',
   'cheque_bounced',
   /** Migration 0135: settlement (early-payment) discount given with a receipt. */
   'settlement_discount',

@@ -74,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { to: '/sales/channels', permission: [SALES.view, SALES.settingsManage], labelKey: 'channels.nav', feature: 'sales.channels' },
           { to: '/sales/sales-returns', permission: SALES.view, labelKey: 'sales.tabs.salesReturns' },
           { to: '/sales/sales-credit-notes', permission: SALES.view, labelKey: 'sales.tabs.salesCreditNotes' },
+          { to: '/sales/financial-credit-notes', permission: SALES.view, labelKey: 'sales.tabs.financialCreditNotes' },
           { to: '/sales/reports/analysis', permission: SALES.reportsView, labelKey: 'salesAnalysis.nav' },
           { to: '/sales/eta-credentials', permission: SALES.settingsManage, labelKey: 'sales.tabs.etaCredentials', section: 'settings' },
         ],

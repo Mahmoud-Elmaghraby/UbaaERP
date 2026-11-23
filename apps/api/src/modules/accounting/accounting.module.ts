@@ -35,6 +35,7 @@ import { CostCentersService } from './application/services/cost-centers.service'
 import { BankAccountsService } from './application/services/bank-accounts.service';
 import { LedgerAmountService } from './application/services/ledger-amount.service';
 import { AccountingPaymentPostingListener } from './infrastructure/events/accounting-payment-posting.listener';
+import { AccountingFinancialNotePostingListener } from './infrastructure/events/accounting-financial-note-posting.listener';
 import { AccountingOpeningBalanceListener } from './infrastructure/events/accounting-opening-balance.listener';
 import { AccountingTreasuryPostingListener } from './infrastructure/events/accounting-treasury-posting.listener';
 import { AccountingHrPostingListener } from './infrastructure/events/accounting-hr-posting.listener';
@@ -229,6 +230,7 @@ import { LedgerIntegrityController } from './presentation/ledger-integrity.contr
     LedgerIntegrityService,
     LedgerAmountService,
     AccountingPaymentPostingListener,
+    AccountingFinancialNotePostingListener,
     AccountingOpeningBalanceListener,
     AccountingTreasuryPostingListener,
     AccountingHrPostingListener,

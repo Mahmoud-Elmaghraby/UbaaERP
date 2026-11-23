@@ -4,6 +4,7 @@ describe('branchSourceType', () => {
   it('maps a cancellation / reversal entry to the document it undoes', () => {
     expect(branchSourceType('treasury_voucher_cancellation')).toBe('treasury_voucher');
     expect(branchSourceType('customer_refund_cancel')).toBe('customer_refund');
+    expect(branchSourceType('payment_received:void')).toBe('payment_received');
     expect(branchSourceType('sales_invoice_reversal')).toBe('sales_invoice');
   });
 

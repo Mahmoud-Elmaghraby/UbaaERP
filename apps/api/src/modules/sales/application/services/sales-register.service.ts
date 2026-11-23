@@ -84,6 +84,16 @@ export class SalesRegisterService {
       .groupBy('pa.sales_invoice_id')
       .execute();
     const paid = new Map(paidRows.map((r) => [r.sales_invoice_id, BigInt(String(r.paid).split('.')[0]!)]));
+    // Migration 0142: what posted financial credit notes settled on each invoice.
+    const noteRows = await db
+      .selectFrom('financial_credit_note_allocations as a')
+      .innerJoin('financial_credit_notes as n', 'n.id', 'a.financial_credit_note_id')
+      .select(['a.sales_invoice_id', sql<string>`SUM(a.amount)`.as('credited')])
+      .where('n.status', '=', 'posted')
+      .where('a.sales_invoice_id', 'in', ids)
+      .groupBy('a.sales_invoice_id')
+      .execute();
+    const noteCredited = new Map(noteRows.map((r) => [r.sales_invoice_id, BigInt(String(r.credited).split('.')[0]!)]));
 
     // Installment schedules (migration 0111): the due date is the earliest unpaid installment's.
     const installmentRows = await db
@@ -106,12 +116,12 @@ export class SalesRegisterService {
       const total = invoiceLines.length ? calculateSalesInvoiceTotal(invoiceLines.map(lineForTotals)) : null;
       const totalMinor = total?.toMinorUnits() ?? 0n;
       const paidMinor = paid.get(row.id) ?? 0n;
-      let creditedMinor = 0n;
+      let creditedMinor = row.status === 'posted' ? (noteCredited.get(row.id) ?? 0n) : 0n;
       if (row.status === 'posted') {
         const available = creditLeft.get(row.sales_order_id) ?? 0n;
-        creditedMinor = [available, totalMinor - paidMinor].reduce((a, b) => (a < b ? a : b));
-        if (creditedMinor < 0n) creditedMinor = 0n;
-        creditLeft.set(row.sales_order_id, available - creditedMinor);
+        const returnCredit = [available, totalMinor - paidMinor - creditedMinor].reduce((a, b) => (a < b ? a : b));
+        creditedMinor += returnCredit > 0n ? returnCredit : 0n;
+        creditLeft.set(row.sales_order_id, available - (returnCredit > 0n ? returnCredit : 0n));
       }
       const outstanding = row.status === 'posted' ? totalMinor - paidMinor - creditedMinor : 0n;
       const date = row.invoice_date ?? localIsoDate(row.created_at);
@@ -254,7 +264,25 @@ export class SalesRegisterService {
       .where('p.customer_id', '=', customerId)
       .where('p.status', '=', 'posted')
       .execute();
-    const unallocatedMinor = perPayment.reduce((sum, p) => sum + BigInt(p.amount_amount) - BigInt(String(p.allocated ?? '0').split('.')[0]!), 0n);
+    const paymentsUnallocated = perPayment.reduce((sum, p) => sum + BigInt(p.amount_amount) - BigInt(String(p.allocated ?? '0').split('.')[0]!), 0n);
+    // Migration 0142: a posted financial credit note's unallocated remainder is credit to apply too.
+    const perNote = await db
+      .selectFrom('financial_credit_notes as n')
+      .select([
+        'n.total_amount',
+        (eb) =>
+          eb
+            .selectFrom('financial_credit_note_allocations as a')
+            .select(sql<string>`COALESCE(SUM(a.amount), 0)`.as('a'))
+            .whereRef('a.financial_credit_note_id', '=', 'n.id')
+            .as('allocated'),
+      ])
+      .where('n.customer_id', '=', customerId)
+      .where('n.status', '=', 'posted')
+      .execute();
+    const unallocatedMinor =
+      paymentsUnallocated +
+      perNote.reduce((sum, n) => sum + BigInt(n.total_amount) - BigInt(String(n.allocated ?? '0').split('.')[0]!), 0n);
     return {
       customerId,
       currency: invoices[0]?.currency || customer.default_currency,

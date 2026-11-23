@@ -30,6 +30,7 @@ export const DEFAULT_DOCUMENT_NUMBERING: Record<string, { prefix: string; paddin
   payment_received: { prefix: 'RCV-', paddingLength: 5 },
   channel_settlement: { prefix: 'STL-', paddingLength: 5 },
   customer_refund: { prefix: 'RFD-', paddingLength: 5 },
+  financial_credit_note: { prefix: 'FCN-', paddingLength: 5 },
   // Purchases
   purchase_requisition: { prefix: 'PRQ-', paddingLength: 5 },
   request_for_quotation: { prefix: 'RFQ-', paddingLength: 5 },
@@ -38,6 +39,7 @@ export const DEFAULT_DOCUMENT_NUMBERING: Record<string, { prefix: string; paddin
   purchase_invoice: { prefix: 'PINV-', paddingLength: 5 },
   purchase_return: { prefix: 'PRT-', paddingLength: 5 },
   purchase_debit_note: { prefix: 'DBN-', paddingLength: 5 },
+  financial_debit_note: { prefix: 'FDN-', paddingLength: 5 },
   supplier_payment: { prefix: 'PAY-', paddingLength: 5 },
   // Inventory
   stock_transfer: { prefix: 'TRF-', paddingLength: 5 },

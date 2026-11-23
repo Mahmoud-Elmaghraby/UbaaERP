@@ -11,6 +11,7 @@ export const ENTITY_ROUTES: Record<string, (id: string) => string> = {
   payment_received: (id) => `/sales/payments-received/${id}`,
   sales_return: (id) => `/sales/sales-returns/${id}`,
   sales_credit_note: (id) => `/sales/sales-credit-notes/${id}`,
+  financial_credit_note: (id) => `/sales/financial-credit-notes/${id}`,
   channel_settlement: (id) => `/sales/settlements/${id}`,
   supplier: (id) => `/purchases/suppliers/${id}`,
   purchase_requisition: (id) => `/purchases/purchase-requisitions/${id}`,

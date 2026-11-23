@@ -244,6 +244,43 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       });
     }
 
+    // Financial credit notes (migration 0142): credit from the note date; a voided one comes back on its void date.
+    let notes = db
+      .selectFrom('financial_credit_notes')
+      .select(['id', 'note_number', 'customer_id', 'note_date', 'reference', 'total_amount', 'currency', 'status', 'void_date', 'void_reason', 'created_at'])
+      .where('status', 'in', ['posted', 'voided']);
+    if (customerId) notes = notes.where('customer_id', '=', customerId);
+    for (const note of await notes.execute()) {
+      const noteDate = toIsoDay(note.note_date);
+      entries.push({
+        partyId: note.customer_id,
+        currency: note.currency,
+        date: noteDate,
+        kind: 'financial_credit_note',
+        documentId: note.id,
+        number: note.note_number,
+        reference: note.reference,
+        amountMinor: -BigInt(note.total_amount),
+        dueDate: null,
+        sequence: note.created_at.toISOString(),
+      });
+      if (note.status === 'voided') {
+        const voidDate = toIsoDay(note.void_date ?? note.created_at);
+        entries.push({
+          partyId: note.customer_id,
+          currency: note.currency,
+          date: voidDate,
+          kind: 'financial_credit_note_void',
+          documentId: note.id,
+          number: note.note_number,
+          reference: note.void_reason,
+          amountMinor: BigInt(note.total_amount),
+          dueDate: null,
+          sequence: `${voidDate}T23:59:59`,
+        });
+      }
+    }
+
     // Manual journal lines naming this customer (migration 0132).
     entries.push(...(await journalPartyEntries(db, 'customer', customerId)));
 

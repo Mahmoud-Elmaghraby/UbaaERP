@@ -20,7 +20,8 @@ export interface TaxReportRow {
 /**
  * Every tax line of the documents in the range — the ONE definition of what
  * the tax report counts: posted sales invoices (+), issued sales credit
- * notes (−), posted purchase invoices (+) and purchase debit notes (−).
+ * notes (−), financial credit notes (− / + when voided), posted purchase invoices (+) and
+ * purchase debit notes (−).
  * Documents are dated by their own date (else the day they were created).
  */
 function taxedDocuments(range: { from: string; to: string }) {
@@ -39,6 +40,21 @@ function taxedDocuments(range: { from: string; to: string }) {
         JOIN sales_credit_note_lines l ON l.sales_credit_note_id = c.id
         CROSS JOIN LATERAL jsonb_array_elements(l.taxes) AS t(tax)
        WHERE COALESCE(r.return_date, c.created_at::date) BETWEEN ${range.from}::date AND ${range.to}::date
+      UNION ALL
+      -- Financial credit notes (migration 0142): − on the note date; a voided note + again on its void date.
+      SELECT 'output', -1, n.id, n.currency, n.note_date, t.tax
+        FROM financial_credit_notes n
+        JOIN financial_credit_note_lines l ON l.financial_credit_note_id = n.id
+        CROSS JOIN LATERAL jsonb_array_elements(l.taxes) AS t(tax)
+       WHERE n.status IN ('posted', 'voided')
+         AND n.note_date BETWEEN ${range.from}::date AND ${range.to}::date
+      UNION ALL
+      SELECT 'output', 1, n.id, n.currency, n.void_date, t.tax
+        FROM financial_credit_notes n
+        JOIN financial_credit_note_lines l ON l.financial_credit_note_id = n.id
+        CROSS JOIN LATERAL jsonb_array_elements(l.taxes) AS t(tax)
+       WHERE n.status = 'voided'
+         AND n.void_date BETWEEN ${range.from}::date AND ${range.to}::date
       UNION ALL
       SELECT 'input', 1, i.id, l.unit_price_currency, COALESCE(i.invoice_date, i.created_at::date), t.tax
         FROM purchase_invoices i

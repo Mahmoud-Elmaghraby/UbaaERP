@@ -76,6 +76,7 @@ import { SalesOrdersService } from './application/services/sales-orders.service'
 import { DeliveriesService } from './application/services/deliveries.service';
 import { SalesInvoicesService } from './application/services/sales-invoices.service';
 import { PaymentsReceivedService } from './application/services/payments-received.service';
+import { FinancialCreditNotesService } from './application/services/financial-credit-notes.service';
 import { SalesReturnsService } from './application/services/sales-returns.service';
 import { SalesCreditNotesService } from './application/services/sales-credit-notes.service';
 import { PosSessionsService } from './application/services/pos-sessions.service';
@@ -88,6 +89,7 @@ import { SalesOrdersController } from './presentation/sales-orders.controller';
 import { DeliveriesController } from './presentation/deliveries.controller';
 import { SalesInvoicesController } from './presentation/sales-invoices.controller';
 import { PaymentsReceivedController } from './presentation/payments-received.controller';
+import { FinancialCreditNotesController } from './presentation/financial-credit-notes.controller';
 import { SalesReturnsController } from './presentation/sales-returns.controller';
 import { SalesCreditNotesController } from './presentation/sales-credit-notes.controller';
 import { PosSessionsController } from './presentation/pos-sessions.controller';
@@ -238,6 +240,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     DeliveriesController,
     SalesInvoicesController,
     PaymentsReceivedController,
+    FinancialCreditNotesController,
     SalesReturnsController,
     SalesCreditNotesController,
     PosSessionsController,
@@ -296,6 +299,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     DeliveriesService,
     SalesInvoicesService,
     PaymentsReceivedService,
+    FinancialCreditNotesService,
     SalesReturnsService,
     SalesCreditNotesService,
     PosSessionsService,

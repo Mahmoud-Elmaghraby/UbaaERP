@@ -89,6 +89,21 @@ const EtaCredentialsPage = lazy(() =>
     default: m.EtaCredentialsPage,
   })),
 );
+const FinancialCreditNotesPage = lazy(() =>
+  import("./components/financial-credit-notes").then((m) => ({
+    default: m.FinancialCreditNotesPage,
+  })),
+);
+const FinancialCreditNoteEditorPage = lazy(() =>
+  import("./components/financial-credit-notes").then((m) => ({
+    default: m.FinancialCreditNoteEditorPage,
+  })),
+);
+const FinancialCreditNotePage = lazy(() =>
+  import("./components/financial-credit-notes").then((m) => ({
+    default: m.FinancialCreditNotePage,
+  })),
+);
 const SalesCreditNotesPage = lazy(() =>
   import("./components/sales-credit-notes").then((m) => ({
     default: m.SalesCreditNotesPage,
@@ -232,6 +247,9 @@ export const salesRoutes: RouteObject[] = [
       { path: "sales-returns", element: <SalesReturnsPage /> },
       { path: "sales-returns/new", element: <SalesReturnCreatePage /> },
       { path: "sales-returns/:id", element: <SalesReturnDetailsPage /> },
+      { path: "financial-credit-notes", element: <FinancialCreditNotesPage /> },
+      { path: "financial-credit-notes/new", element: <FinancialCreditNoteEditorPage /> },
+      { path: "financial-credit-notes/:id", element: <FinancialCreditNotePage /> },
       { path: "sales-credit-notes", element: <SalesCreditNotesPage /> },
       {
         path: "sales-credit-notes/:id",

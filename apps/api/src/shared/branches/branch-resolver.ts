@@ -77,6 +77,7 @@ type SourceTable =
   | 'sales_credit_notes'
   | 'payments_received'
   | 'customer_refunds'
+  | 'financial_credit_notes'
   | 'pos_sessions'
   | 'channel_settlements'
   | 'purchase_invoices'
@@ -91,6 +92,7 @@ const SOURCE_TABLES: Record<string, SourceTable> = {
   sales_credit_note: 'sales_credit_notes',
   payment_received: 'payments_received',
   customer_refund: 'customer_refunds',
+  financial_credit_note: 'financial_credit_notes',
   pos_session: 'pos_sessions',
   channel_settlement: 'channel_settlements',
   purchase_invoice: 'purchase_invoices',
@@ -130,6 +132,8 @@ const REVERSAL_SUFFIXES = ['_cancellation', '_cancel', '_reversal'] as const;
  */
 export function branchSourceType(sourceType: string): string {
   if (sourceType.startsWith('payment_fx:')) return 'payment_fx';
+  // The mirror of a voided document (migration 0141): '<type>:void' belongs to that document.
+  if (sourceType.endsWith(':void')) return branchSourceType(sourceType.slice(0, -':void'.length));
   for (const suffix of REVERSAL_SUFFIXES) {
     if (sourceType.endsWith(suffix)) {
       const base = sourceType.slice(0, -suffix.length);

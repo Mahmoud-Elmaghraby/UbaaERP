@@ -794,6 +794,30 @@ export const AR_MESSAGES: Record<string, string> = {
   'PRODUCT_IMPORT.OPENING_WAREHOUSE_REQUIRED': 'لازم تختار المخزن عشان تسجّل رصيد أول المدة.',
   'PRODUCT_IMPORT.OPTION_NAME_REQUIRED': 'لازم تكتب اسم الخاصية (زي المقاس أو اللون).',
   'PRODUCT_IMPORT.TOO_MANY_ROWS': 'الملف فيه صفوف أكتر من الحد المسموح ({max}).',
+  // Migration 0141: voiding a posted receipt / supplier payment.
+  'PAYMENT.NOT_VOIDABLE': 'السند "{number}" حالته "{status}" — الإلغاء بقيد عكسي للسند المرحّل بس.',
+  'PAYMENT.VOID_BEFORE_PAYMENT': 'تاريخ الإلغاء {date} قبل تاريخ السند {paymentDate}.',
+  'PAYMENT.VOID_CHEQUE_NOT_IN_HAND': 'الشيك بتاع السند "{number}" مبقاش في الحافظة ({chequeStatus}) — ارتده أو ألغي سند الصرف اللي اتظهّر عليه الأول.',
+  'PAYMENT.VOID_POS': 'السند "{number}" اتعمل من نقطة البيع — بيتسوّى مع تقفيل الوردية مش بالإلغاء.',
+  'PAYMENT.VOID_CHANNEL_SETTLEMENT': 'السند "{number}" تابع لتسوية المنصة "{settlement}" المرحّلة.',
+  'SUPPLIER_PAYMENT.NOT_VOIDABLE': 'السند "{number}" حالته "{status}" — الإلغاء بقيد عكسي للسند المرحّل بس.',
+  'SUPPLIER_PAYMENT.VOID_BEFORE_PAYMENT': 'تاريخ الإلغاء {date} قبل تاريخ السند {paymentDate}.',
+  'SUPPLIER_PAYMENT.VOID_CHEQUE_CLEARED': 'شيك السند "{number}" البنك صرفه خلاص — مينفعش يتلغي.',
+  'JOURNAL_ENTRY.VOID_BEFORE_POSTING': 'قيد المستند {number} لسه ما اترحّلش — الإلغاء هيتسجل أول ما يترحّل.',
+  // Migration 0142: financial credit notes.
+  'FINANCIAL_CREDIT_NOTE.NOT_FOUND': 'الإشعار الدائن المطلوب مش موجود.',
+  'FINANCIAL_CREDIT_NOTE.CURRENCY_MISMATCH': 'المبالغ لازم تكون بعملة {currency} (اتبعت {lineCurrency}).',
+  'FINANCIAL_CREDIT_NOTE.TOTAL_NOT_POSITIVE': 'إجمالي الإشعار لازم يكون أكبر من صفر.',
+  'FINANCIAL_CREDIT_NOTE.NOT_POSTABLE': 'الإشعار "{number}" حالته "{status}" — الترحيل للمسودة بس.',
+  'FINANCIAL_CREDIT_NOTE.NOT_ALLOCATABLE': 'الإشعار "{number}" حالته "{status}" — التخصيص للإشعار المرحّل بس.',
+  'FINANCIAL_CREDIT_NOTE.ALLOCATION_EXCEEDS_AVAILABLE': 'التخصيص ({requested}) أكبر من المتبقي على الإشعار ({available}).',
+  'FINANCIAL_CREDIT_NOTE.ALLOCATION_EXCEEDS_OUTSTANDING': 'المتبقي على الفاتورة {invoice} هو {outstanding} بس (المطلوب {requested}).',
+  'FINANCIAL_CREDIT_NOTE.NOT_VOIDABLE': 'الإشعار "{number}" حالته "{status}" — الإلغاء بقيد عكسي للإشعار المرحّل بس.',
+  'FINANCIAL_CREDIT_NOTE.VOID_BEFORE_NOTE': 'تاريخ الإلغاء {date} قبل تاريخ الإشعار {noteDate}.',
+  'FINANCIAL_CREDIT_NOTE.NOT_CANCELLABLE': 'الإشعار "{number}" حالته "{status}" — الإلغاء للمسودة بس، والمرحّل يتلغي بقيد عكسي.',
+  'FINANCIAL_CREDIT_NOTE.NOT_DELETABLE': 'الإشعار "{number}" حالته "{status}" ومينفعش يتمسح.',
+  'FINANCIAL_CREDIT_NOTE.INVOICE_NOT_POSTED': 'الفاتورة {invoice} مش مرحّلة.',
+  'FINANCIAL_CREDIT_NOTE.INVOICE_CUSTOMER_MISMATCH': 'الفاتورة {invoice} لعميل تاني.',
 };
 
 /** Fallback text for a `code` with no catalog entry — see file header. */

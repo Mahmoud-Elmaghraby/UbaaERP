@@ -39,6 +39,11 @@ const DOCUMENT_LINKS: Partial<Record<PartyStatementRowDto['kind'], (id: string) 
   payment_received: ENTITY_ROUTES.payment_received,
   cheque_bounced: ENTITY_ROUTES.payment_received,
   settlement_discount: ENTITY_ROUTES.payment_received,
+  payment_received_void: ENTITY_ROUTES.payment_received,
+  supplier_payment: ENTITY_ROUTES.supplier_payment,
+  supplier_payment_void: ENTITY_ROUTES.supplier_payment,
+  financial_credit_note: ENTITY_ROUTES.financial_credit_note,
+  financial_credit_note_void: ENTITY_ROUTES.financial_credit_note,
   journal_entry: (id) => `/accounting/journal-entries/${id}`,
 };
 

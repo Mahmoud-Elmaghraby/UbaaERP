@@ -76,6 +76,21 @@ export class KyselyPaymentAllocationRepository implements PaymentAllocationRepos
     for (const row of rows) {
       result[row.sales_invoice_id] = Money.fromMinorUnits(BigInt(row.total), row.allocated_amount_currency);
     }
+    // Migration 0142: what posted financial credit notes settled counts as settled too — a receipt
+    // can never collect what a note already credited.
+    const credited = await db
+      .selectFrom('financial_credit_note_allocations as a')
+      .innerJoin('financial_credit_notes as n', 'n.id', 'a.financial_credit_note_id')
+      .select((eb) => ['a.sales_invoice_id as sales_invoice_id', 'n.currency as currency', eb.fn.sum<string>('a.amount').as('total')])
+      .where('n.status', '=', 'posted')
+      .where('a.sales_invoice_id', 'in', salesInvoiceIds)
+      .groupBy(['a.sales_invoice_id', 'n.currency'])
+      .execute();
+    for (const row of credited) {
+      const amount = Money.fromMinorUnits(BigInt(String(row.total).split('.')[0]!), row.currency);
+      const existing = result[row.sales_invoice_id];
+      result[row.sales_invoice_id] = existing ? existing.add(amount) : amount;
+    }
     return result;
   }
 }

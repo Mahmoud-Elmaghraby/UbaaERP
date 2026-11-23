@@ -1813,6 +1813,9 @@ export interface TenantDatabase {
   hr_payroll_lines: HrPayrollLinesTable;
   hr_payroll_payments: HrPayrollPaymentsTable;
   customer_refunds: CustomerRefundsTable;
+  financial_credit_notes: FinancialCreditNotesTable;
+  financial_credit_note_lines: FinancialCreditNoteLinesTable;
+  financial_credit_note_allocations: FinancialCreditNoteAllocationsTable;
   pos_held_carts: PosHeldCartsTable;
   pos_approvals: PosApprovalsTable;
   price_list_category_rules: PriceListCategoryRulesTable;
@@ -2200,6 +2203,57 @@ export interface TenantFeatureTogglesTable {
 }
 
 /** Migration 0113 — money paid back to a customer (رد مبلغ لعميل). */
+/** Migration 0142 — financial credit note (إشعار دائن مالي): credit with no goods returned. */
+export interface FinancialCreditNotesTable {
+  id: string;
+  note_number: string;
+  customer_id: string;
+  branch_id: string | null;
+  status: Generated<string>;
+  note_date: string;
+  reason: string;
+  sales_invoice_id: string | null;
+  currency: string;
+  prices_include_tax: Generated<boolean>;
+  net_amount: Generated<string>;
+  vat_amount: Generated<string>;
+  table_tax_amount: Generated<string>;
+  withholding_amount: Generated<string>;
+  total_amount: Generated<string>;
+  reference: string | null;
+  notes: string | null;
+  custom_fields: Generated<unknown>;
+  created_by_user_id: string | null;
+  posted_at: Date | null;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_at: Date | null;
+  voided_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface FinancialCreditNoteLinesTable {
+  id: string;
+  financial_credit_note_id: string;
+  line_order: number;
+  description: string;
+  product_variant_id: string | null;
+  cost_center_id: string | null;
+  amount: string;
+  net_amount: string;
+  taxes: Generated<unknown>;
+  created_at: Generated<Date>;
+}
+
+export interface FinancialCreditNoteAllocationsTable {
+  id: string;
+  financial_credit_note_id: string;
+  sales_invoice_id: string;
+  amount: string;
+  created_at: Generated<Date>;
+}
+
 export interface CustomerRefundsTable {
   id: string;
   refund_number: string;

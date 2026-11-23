@@ -14,6 +14,8 @@ const KIND_LABELS: Record<PartyLedgerKind, string> = {
   cheque_bounced: 'شيك مرتد',
   payment_received_void: 'إلغاء سند قبض',
   supplier_payment_void: 'إلغاء سند صرف',
+  financial_credit_note: 'إشعار دائن مالي',
+  financial_credit_note_void: 'إلغاء إشعار دائن مالي',
   settlement_discount: 'خصم تعجيل سداد',
   customer_refund: 'رد مبلغ للعميل',
   purchase_invoice: 'فاتورة مشتريات',

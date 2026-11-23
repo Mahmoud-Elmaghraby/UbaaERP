@@ -31,6 +31,7 @@ export const JOURNAL_SOURCE_TYPES = [
   'sales_credit_note',
   'payment_received',
   'customer_refund',
+  'financial_credit_note',
   'cheque_collected',
   'cheque_bounced',
   'channel_settlement',

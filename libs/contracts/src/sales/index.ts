@@ -18,3 +18,4 @@ export * from './sales-rep.contract';
 export * from './customer-refund.contract';
 export * from './pos-operations.contract';
 export * from './sales-limits.contract';
+export * from './financial-credit-note.contract';

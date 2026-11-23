@@ -82,6 +82,8 @@ export const ENTITY_LABELS = {
   BUDGET: 'Budget',
   BANK_STATEMENT_LINE: 'Bank statement line',
   CUSTOMER_REFUND: 'Customer refund',
+  FINANCIAL_CREDIT_NOTE: 'Financial credit note',
+  FINANCIAL_DEBIT_NOTE: 'Financial debit note',
   POS_HELD_CART: 'Parked sale',
   EMPLOYEE: 'Employee',
   HR_DEPARTMENT: 'Department',
