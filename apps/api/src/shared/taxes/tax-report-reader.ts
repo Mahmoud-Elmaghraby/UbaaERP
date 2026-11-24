@@ -63,6 +63,21 @@ function taxedDocuments(range: { from: string; to: string }) {
        WHERE i.status = 'posted'
          AND COALESCE(i.invoice_date, i.created_at::date) BETWEEN ${range.from}::date AND ${range.to}::date
       UNION ALL
+      -- Financial debit notes (migration 0143): input tax − on the note date; + again when voided.
+      SELECT 'input', -1, n.id, n.currency, n.note_date, t.tax
+        FROM financial_debit_notes n
+        JOIN financial_debit_note_lines l ON l.financial_debit_note_id = n.id
+        CROSS JOIN LATERAL jsonb_array_elements(l.taxes) AS t(tax)
+       WHERE n.status IN ('posted', 'voided')
+         AND n.note_date BETWEEN ${range.from}::date AND ${range.to}::date
+      UNION ALL
+      SELECT 'input', 1, n.id, n.currency, n.void_date, t.tax
+        FROM financial_debit_notes n
+        JOIN financial_debit_note_lines l ON l.financial_debit_note_id = n.id
+        CROSS JOIN LATERAL jsonb_array_elements(l.taxes) AS t(tax)
+       WHERE n.status = 'voided'
+         AND n.void_date BETWEEN ${range.from}::date AND ${range.to}::date
+      UNION ALL
       SELECT 'input', -1, d.id, d.currency, d.debit_note_date::date, t.tax
         FROM purchase_debit_notes d
         JOIN purchase_debit_note_lines l ON l.purchase_debit_note_id = d.id

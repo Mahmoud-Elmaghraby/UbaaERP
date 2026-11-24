@@ -44,6 +44,8 @@ const DOCUMENT_LINKS: Partial<Record<PartyStatementRowDto['kind'], (id: string) 
   supplier_payment_void: ENTITY_ROUTES.supplier_payment,
   financial_credit_note: ENTITY_ROUTES.financial_credit_note,
   financial_credit_note_void: ENTITY_ROUTES.financial_credit_note,
+  financial_debit_note: ENTITY_ROUTES.financial_debit_note,
+  financial_debit_note_void: ENTITY_ROUTES.financial_debit_note,
   journal_entry: (id) => `/accounting/journal-entries/${id}`,
 };
 

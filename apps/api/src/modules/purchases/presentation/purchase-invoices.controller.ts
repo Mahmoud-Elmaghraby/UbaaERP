@@ -3,6 +3,8 @@ import {
   purchaseInvoiceSchema,
   purchaseInvoiceWithLinesSchema,
   createPurchaseInvoiceSchema,
+  voidPaymentSchema,
+  type VoidPaymentDto,
   type PurchaseInvoiceDto,
   type PurchaseInvoiceWithLinesDto,
   type CreatePurchaseInvoiceDto,
@@ -17,6 +19,7 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { PurchaseInvoiceVoidService } from '../application/services/purchase-invoice-void.service';
 import { PurchaseInvoicesService } from '../application/services/purchase-invoices.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
@@ -52,6 +55,7 @@ export class PurchaseInvoicesController {
     private readonly service: PurchaseInvoicesService,
     private readonly connections: TenantConnectionManager,
     private readonly events: PurchasesEventPublisher,
+    private readonly voids: PurchaseInvoiceVoidService,
   ) {}
 
   @Get()
@@ -150,6 +154,19 @@ export class PurchaseInvoicesController {
     const invoice = await this.service.cancel(db, id);
     this.events.publish('purchase_invoice', 'cancelled', { schema, entityId: id, actorUserId: user.sub });
     return invoiceToDto(invoice);
+  }
+
+  /** Cancels a posted invoice by a full return + debit note (#69, migration 0144). */
+  @Post(':id/void')
+  @RequirePermissions(PU.cancel)
+  async void(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(voidPaymentSchema)) body: VoidPaymentDto,
+  ): Promise<PurchaseInvoiceDto> {
+    // No events.publish(): the return / debit note write their own outbox records (§2.7).
+    return invoiceToDto(await this.voids.void(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub }));
   }
 
   @Delete(':id')

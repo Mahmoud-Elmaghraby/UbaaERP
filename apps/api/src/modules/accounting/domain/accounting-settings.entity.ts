@@ -69,6 +69,8 @@ export interface AccountingSettings {
   showDiscountsGross: boolean;
   /** Migration 0135: discounts allowed — gross-posted invoice discounts and receipts' settlement discounts. */
   salesDiscountAccountId: string | null;
+  /** Migration 0143: financial debit notes credit purchase allowances / discounts earned here. */
+  purchaseAllowancesAccountId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -105,4 +107,5 @@ export interface UpdateAccountingSettingsInput {
   salariesPayableAccountId?: string | null;
   showDiscountsGross?: boolean;
   salesDiscountAccountId?: string | null;
+  purchaseAllowancesAccountId?: string | null;
 }

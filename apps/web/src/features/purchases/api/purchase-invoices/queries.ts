@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreatePurchaseInvoiceDto, PurchaseInvoiceDto, PurchaseInvoiceWithLinesDto } from '@erp-platform/contracts';
+import type {
+  VoidPaymentDto, CreatePurchaseInvoiceDto, PurchaseInvoiceDto, PurchaseInvoiceWithLinesDto } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 
@@ -74,6 +75,22 @@ export function usePostPurchaseInvoice() {
 
 export function useCancelPurchaseInvoice() {
   return useStatusTransition('cancel');
+}
+
+/** Cancels a posted invoice by a full return + debit note (#69, migration 0144). */
+export function useVoidPurchaseInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: VoidPaymentDto }) =>
+      apiPost<PurchaseInvoiceDto>(`/purchase-invoices/${id}/void`, input),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoices', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-returns'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-debit-notes'] });
+      queryClient.invalidateQueries({ queryKey: ['supplier-payments'] });
+    },
+  });
 }
 
 export function useDeletePurchaseInvoice() {

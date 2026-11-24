@@ -43,6 +43,8 @@ export interface PurchaseInvoice {
   customFields: Record<string, unknown>;
   /** Migration 0092: unit prices were entered including VAT/table tax. */
   pricesIncludeTax: boolean;
+  /** Migration 0144: set once the posted invoice was cancelled by a full return (#69). */
+  voided?: { date: string; reason: string; at: Date | null; by: string | null } | null;
   createdAt: Date;
   updatedAt: Date;
 }

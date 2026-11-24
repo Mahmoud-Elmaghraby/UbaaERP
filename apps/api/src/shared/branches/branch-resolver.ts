@@ -78,6 +78,7 @@ type SourceTable =
   | 'payments_received'
   | 'customer_refunds'
   | 'financial_credit_notes'
+  | 'financial_debit_notes'
   | 'pos_sessions'
   | 'channel_settlements'
   | 'purchase_invoices'
@@ -93,6 +94,7 @@ const SOURCE_TABLES: Record<string, SourceTable> = {
   payment_received: 'payments_received',
   customer_refund: 'customer_refunds',
   financial_credit_note: 'financial_credit_notes',
+  financial_debit_note: 'financial_debit_notes',
   pos_session: 'pos_sessions',
   channel_settlement: 'channel_settlements',
   purchase_invoice: 'purchase_invoices',

@@ -35,6 +35,7 @@ const DOCUMENTS: Record<string, DocTable> = {
   'payments-received': { table: 'payments_received', scope: 'branch' },
   'customer-refunds': { table: 'customer_refunds', scope: 'branch' },
   'financial-credit-notes': { table: 'financial_credit_notes', scope: 'branch' },
+  'financial-debit-notes': { table: 'financial_debit_notes', scope: 'branch' },
   'pos-sessions': { table: 'pos_sessions', scope: 'branch' },
   'purchase-orders': { table: 'purchase_orders', scope: 'branch' },
   'purchase-invoices': { table: 'purchase_invoices', scope: 'branch' },

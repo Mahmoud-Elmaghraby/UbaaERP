@@ -37,6 +37,9 @@ const PurchaseReturnPage = lazy(() => returns().then((m) => ({ default: m.Purcha
 const debitNotes = () => import('./components/purchase-debit-notes');
 const DebitNotesPage = lazy(() => debitNotes().then((m) => ({ default: m.DebitNotesPage })));
 const DebitNotePage = lazy(() => debitNotes().then((m) => ({ default: m.DebitNotePage })));
+const financialDebitNotes = () => import('./components/financial-debit-notes');
+const FinancialDebitNoteEditorPage = lazy(() => financialDebitNotes().then((m) => ({ default: m.FinancialDebitNoteEditorPage })));
+const FinancialDebitNotePage = lazy(() => financialDebitNotes().then((m) => ({ default: m.FinancialDebitNotePage })));
 
 const invoices = () => import('./components/purchase-invoices');
 const PurchaseInvoicesPage = lazy(() => invoices().then((m) => ({ default: m.PurchaseInvoicesPage })));
@@ -90,6 +93,9 @@ export const purchasesRoutes: RouteObject[] = [
       { path: 'purchase-returns/:id', element: <PurchaseReturnPage /> },
       { path: 'debit-notes', element: <DebitNotesPage /> },
       { path: 'debit-notes/:id', element: <DebitNotePage /> },
+      { path: 'financial-debit-notes', element: <Navigate to="/purchases/debit-notes?type=financial" replace /> },
+      { path: 'financial-debit-notes/new', element: <FinancialDebitNoteEditorPage /> },
+      { path: 'financial-debit-notes/:id', element: <FinancialDebitNotePage /> },
       { path: 'purchase-invoices', element: <PurchaseInvoicesPage /> },
       { path: 'purchase-invoices/new', element: <PurchaseInvoiceCreatePage /> },
       { path: 'purchase-invoices/:id', element: <PurchaseInvoiceDetailsPage /> },

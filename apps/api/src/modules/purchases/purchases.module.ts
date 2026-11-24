@@ -60,6 +60,8 @@ import { PurchaseReturnsService } from './application/services/purchase-returns.
 import { PurchaseDebitNotesService } from './application/services/purchase-debit-notes.service';
 import { PurchaseInvoicesService } from './application/services/purchase-invoices.service';
 import { SupplierPaymentsService } from './application/services/supplier-payments.service';
+import { FinancialDebitNotesService } from './application/services/financial-debit-notes.service';
+import { PurchaseInvoiceVoidService } from './application/services/purchase-invoice-void.service';
 
 import { SuppliersController } from './presentation/suppliers.controller';
 import { PurchaseRequisitionsController } from './presentation/purchase-requisitions.controller';
@@ -70,6 +72,7 @@ import { GoodsReceiptsController } from './presentation/goods-receipts.controlle
 import { PurchaseReturnsController } from './presentation/purchase-returns.controller';
 import { PurchaseInvoicesController } from './presentation/purchase-invoices.controller';
 import { SupplierPaymentsController } from './presentation/supplier-payments.controller';
+import { FinancialDebitNotesController } from './presentation/financial-debit-notes.controller';
 
 import { PurchasesEventPublisher } from './infrastructure/events/purchases-event-publisher';
 import { PRODUCT_TRACKING_READER } from './application/ports/product-tracking.reader';
@@ -153,6 +156,7 @@ import { PurchasesLedgerChecks } from './infrastructure/statements/purchases-led
     PurchaseReturnsController,
     PurchaseInvoicesController,
     SupplierPaymentsController,
+    FinancialDebitNotesController,
   ],
   providers: [
     PurchasesLedgerChecks,
@@ -197,6 +201,8 @@ import { PurchasesLedgerChecks } from './infrastructure/statements/purchases-led
     PurchaseAnalysisService,
     PurchaseInvoicesService,
     SupplierPaymentsService,
+    FinancialDebitNotesService,
+    PurchaseInvoiceVoidService,
     PurchasesEventPublisher,
   ],
 })

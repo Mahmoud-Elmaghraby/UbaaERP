@@ -8,6 +8,7 @@ import type {
 import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
 function toDomain(row: Selectable<PurchaseInvoicesTable>): PurchaseInvoice {
   return {
     id: row.id,
@@ -21,6 +22,9 @@ function toDomain(row: Selectable<PurchaseInvoicesTable>): PurchaseInvoice {
     notes: row.notes,
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     pricesIncludeTax: row.prices_include_tax,
+    voided: row.void_date
+      ? { date: toIsoDay(row.void_date), reason: row.void_reason ?? '', at: row.voided_at ?? null, by: row.voided_by ?? null }
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

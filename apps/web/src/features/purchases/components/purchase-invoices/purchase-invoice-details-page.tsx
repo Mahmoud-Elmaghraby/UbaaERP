@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,14 +13,17 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  toast,
   useHasFeature,
 } from '@erp-platform/ui';
-import { Banknote, CheckCircle2, FileQuestion, Info } from 'lucide-react';
+import { Ban, Banknote, CheckCircle2, FileQuestion, Info } from 'lucide-react';
+import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
+import { ApiError } from '../../../../lib/api-client';
 
 import { AttachmentsPanel } from '../../../attachments/components/attachments-panel';
 import { useSupplier } from '../../api/suppliers/queries';
 import { usePurchaseOrder } from '../../api/purchase-orders/queries';
-import { usePurchaseInvoice } from '../../api/purchase-invoices/queries';
+import { usePurchaseInvoice, useVoidPurchaseInvoice } from '../../api/purchase-invoices/queries';
 import { useSupplierOutstandingInvoices } from '../../api/supplier-payments/queries';
 import { useVariantIndex } from '../../../../components/product/use-variant-index';
 import {
@@ -35,6 +38,7 @@ import {
 } from '../../../../components/document/document-layout';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
 import { formatAmount } from '../../../../lib/money';
+import { formatDate } from '../../../../lib/format-date';
 import { LineTaxesNote } from '../../../../components/taxes/line-taxes-note';
 import { taxTotalsRowsFromDto } from '../../../../components/taxes/tax-totals';
 import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
@@ -56,6 +60,8 @@ export function PurchaseInvoiceDetailsPage() {
   const { data: supplier } = useSupplier(order?.supplierId);
   const variantIndex = useVariantIndex();
   const actions = usePurchaseInvoiceActions();
+  const voidInvoice = useVoidPurchaseInvoice();
+  const [voiding, setVoiding] = useState(false);
   // Settings hub limits (price above the last one, supplier number, approval for a direct invoice).
   const { data: limitsCheck } = usePurchaseLimitsCheck('purchase-invoices', invoice?.id, invoice?.status === 'draft');
   const purchaseOrdersEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS);
@@ -99,6 +105,20 @@ export function PurchaseInvoiceDetailsPage() {
   const currency = invoice.totalAmount.currency;
   const isDraft = invoice.status === 'draft';
   const isPosted = invoice.status === 'posted';
+  // Migration 0144: a posted, unpaid invoice is cancelled by a full return + debit note.
+  const canVoid = isPosted && !invoice.voided && settlement !== undefined && BigInt(settlement?.paidAmount.amountMinorUnits ?? '0') === 0n;
+
+  async function confirmVoid(input: { reason: string; date: string }): Promise<boolean> {
+    if (!invoice) return false;
+    try {
+      await voidInvoice.mutateAsync({ id: invoice.id, input });
+      toast.success(t('purchases.purchaseInvoices.voidSuccess'));
+      return true;
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('common.error'));
+      return false;
+    }
+  }
 
   // Where this invoice sits in the purchasing flow. Steps the tenant turned off are hidden
   // (their documents are auto-created behind the scenes, never shown to the user).
@@ -201,6 +221,14 @@ export function PurchaseInvoiceDetailsPage() {
                 </Can>
               </>
             ) : null}
+            {canVoid ? (
+              <Can permission={PURCH.cancel}>
+                <Button variant="ghost" className="text-danger hover:bg-danger-soft hover:text-danger" onClick={() => setVoiding(true)}>
+                  <Ban />
+                  {t('purchases.purchaseInvoices.void')}
+                </Button>
+              </Can>
+            ) : null}
             {isPosted && order && settlement && !fullyPaid ? (
               <Can permission={PURCH.create}>
                 <Button asChild>
@@ -218,9 +246,24 @@ export function PurchaseInvoiceDetailsPage() {
 
       <DocumentChain steps={steps} label={t('documents.chain')} />
 
+      <VoidPaymentDialog
+        open={voiding}
+        onOpenChange={setVoiding}
+        number={invoice.invoiceNumber}
+        paymentDate={invoice.invoiceDate}
+        description={t('purchases.purchaseInvoices.voidDescription')}
+        busy={voidInvoice.isPending}
+        onConfirm={confirmVoid}
+      />
+
       <DocumentBody
         main={
           <>
+            {invoice.voided ? (
+              <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2.5 text-sm font-medium text-danger">
+                {t('payments.void.notice', { date: formatDate(invoice.voided.date), reason: invoice.voided.reason })}
+              </p>
+            ) : null}
             {isDraft ? <PurchaseLimitsCallout check={limitsCheck} /> : null}
             {invoice.status !== 'cancelled' ? (
               <div className="flex items-start gap-2.5 rounded-xl border border-info/20 bg-info-soft px-4 py-3 text-[13px] text-info">

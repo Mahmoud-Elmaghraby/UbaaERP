@@ -1474,6 +1474,11 @@ export interface PurchaseInvoicesTable {
   prices_include_tax: Generated<boolean>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0144: cancelled by a full return + debit note (#69). */
+  void_date: Generated<string | null>;
+  void_reason: Generated<string | null>;
+  voided_at: Generated<Date | null>;
+  voided_by: Generated<string | null>;
 }
 
 export interface PurchaseInvoiceLinesTable {
@@ -1816,6 +1821,9 @@ export interface TenantDatabase {
   financial_credit_notes: FinancialCreditNotesTable;
   financial_credit_note_lines: FinancialCreditNoteLinesTable;
   financial_credit_note_allocations: FinancialCreditNoteAllocationsTable;
+  financial_debit_notes: FinancialDebitNotesTable;
+  financial_debit_note_lines: FinancialDebitNoteLinesTable;
+  financial_debit_note_allocations: FinancialDebitNoteAllocationsTable;
   pos_held_carts: PosHeldCartsTable;
   pos_approvals: PosApprovalsTable;
   price_list_category_rules: PriceListCategoryRulesTable;
@@ -2062,6 +2070,8 @@ export interface AccountingSettingsTable {
   /** Migration 0135 — post sales revenue before discounts; discounts to sales_discount_account_id. */
   show_discounts_gross: Generated<boolean>;
   sales_discount_account_id: Generated<string | null>;
+  /** Migration 0143 — financial debit notes credit purchase allowances here («خصم مكتسب»). */
+  purchase_allowances_account_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -2250,6 +2260,57 @@ export interface FinancialCreditNoteAllocationsTable {
   id: string;
   financial_credit_note_id: string;
   sales_invoice_id: string;
+  amount: string;
+  created_at: Generated<Date>;
+}
+
+/** Migration 0143 — financial debit note (إشعار مدين مالي): supplier credit with no goods returned. */
+export interface FinancialDebitNotesTable {
+  id: string;
+  note_number: string;
+  supplier_id: string;
+  branch_id: string | null;
+  status: Generated<string>;
+  note_date: string;
+  reason: string;
+  purchase_invoice_id: string | null;
+  currency: string;
+  prices_include_tax: Generated<boolean>;
+  net_amount: Generated<string>;
+  vat_amount: Generated<string>;
+  table_tax_amount: Generated<string>;
+  withholding_amount: Generated<string>;
+  total_amount: Generated<string>;
+  reference: string | null;
+  notes: string | null;
+  custom_fields: Generated<unknown>;
+  created_by_user_id: string | null;
+  posted_at: Date | null;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_at: Date | null;
+  voided_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface FinancialDebitNoteLinesTable {
+  id: string;
+  financial_debit_note_id: string;
+  line_order: number;
+  description: string;
+  product_variant_id: string | null;
+  cost_center_id: string | null;
+  amount: string;
+  net_amount: string;
+  taxes: Generated<unknown>;
+  created_at: Generated<Date>;
+}
+
+export interface FinancialDebitNoteAllocationsTable {
+  id: string;
+  financial_debit_note_id: string;
+  purchase_invoice_id: string;
   amount: string;
   created_at: Generated<Date>;
 }

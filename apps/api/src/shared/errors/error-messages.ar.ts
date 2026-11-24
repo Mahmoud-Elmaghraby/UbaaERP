@@ -818,6 +818,27 @@ export const AR_MESSAGES: Record<string, string> = {
   'FINANCIAL_CREDIT_NOTE.NOT_DELETABLE': 'الإشعار "{number}" حالته "{status}" ومينفعش يتمسح.',
   'FINANCIAL_CREDIT_NOTE.INVOICE_NOT_POSTED': 'الفاتورة {invoice} مش مرحّلة.',
   'FINANCIAL_CREDIT_NOTE.INVOICE_CUSTOMER_MISMATCH': 'الفاتورة {invoice} لعميل تاني.',
+  // Migration 0143: financial debit notes.
+  'FINANCIAL_DEBIT_NOTE.NOT_FOUND': 'الإشعار المدين المطلوب مش موجود.',
+  'FINANCIAL_DEBIT_NOTE.CURRENCY_MISMATCH': 'المبالغ لازم تكون بعملة {currency} (اتبعت {lineCurrency}).',
+  'FINANCIAL_DEBIT_NOTE.TOTAL_NOT_POSITIVE': 'إجمالي الإشعار لازم يكون أكبر من صفر.',
+  'FINANCIAL_DEBIT_NOTE.NOT_POSTABLE': 'الإشعار "{number}" حالته "{status}" — الترحيل للمسودة بس.',
+  'FINANCIAL_DEBIT_NOTE.NOT_ALLOCATABLE': 'الإشعار "{number}" حالته "{status}" — التخصيص للإشعار المرحّل بس.',
+  'FINANCIAL_DEBIT_NOTE.ALLOCATION_EXCEEDS_AVAILABLE': 'التخصيص ({requested}) أكبر من المتبقي على الإشعار ({available}).',
+  'FINANCIAL_DEBIT_NOTE.ALLOCATION_EXCEEDS_OUTSTANDING': 'المتبقي على الفاتورة {invoice} هو {outstanding} بس (المطلوب {requested}).',
+  'FINANCIAL_DEBIT_NOTE.NOT_VOIDABLE': 'الإشعار "{number}" حالته "{status}" — الإلغاء بقيد عكسي للإشعار المرحّل بس.',
+  'FINANCIAL_DEBIT_NOTE.VOID_BEFORE_NOTE': 'تاريخ الإلغاء {date} قبل تاريخ الإشعار {noteDate}.',
+  'FINANCIAL_DEBIT_NOTE.NOT_CANCELLABLE': 'الإشعار "{number}" حالته "{status}" — الإلغاء للمسودة بس، والمرحّل يتلغي بقيد عكسي.',
+  'FINANCIAL_DEBIT_NOTE.NOT_DELETABLE': 'الإشعار "{number}" حالته "{status}" ومينفعش يتمسح.',
+  'FINANCIAL_DEBIT_NOTE.INVOICE_NOT_POSTED': 'الفاتورة {invoice} مش مرحّلة.',
+  'FINANCIAL_DEBIT_NOTE.INVOICE_SUPPLIER_MISMATCH': 'الفاتورة {invoice} لمورد تاني.',
+  // Migration 0144: cancelling a posted purchase invoice by a full return.
+  'PURCHASE_INVOICE.NOT_VOIDABLE': 'الفاتورة "{number}" حالتها "{status}" — الإلغاء للفاتورة المرحّلة بس.',
+  'PURCHASE_INVOICE.VOID_BEFORE_INVOICE': 'تاريخ الإلغاء {date} قبل تاريخ الفاتورة {invoiceDate}.',
+  'PURCHASE_INVOICE.VOID_HAS_SETTLEMENTS': 'الفاتورة {number} عليها سداد أو إشعارات خصم — ألغيهم الأول.',
+  'PURCHASE_INVOICE.VOID_NOT_DIRECT': 'الفاتورة {number} ما دخّلتش البضاعة بنفسها (ليها إذن استلام منفصل) — رجّع البضاعة بمرتجع من الاستلام.',
+  'PURCHASE_INVOICE.VOID_HAS_RETURNS': 'بضاعة الفاتورة {number} اترجّع منها قبل كده ({returnNumber}) — كمّل بمرتجع للباقي.',
+  'PURCHASE_INVOICE.VOID_HAS_LANDED_COSTS': 'على بضاعة الفاتورة {number} مصاريف شراء إضافية — مينفعش تتلغي تلقائي، اعمل مرتجع.',
 };
 
 /** Fallback text for a `code` with no catalog entry — see file header. */

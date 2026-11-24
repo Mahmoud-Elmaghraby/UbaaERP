@@ -8,7 +8,7 @@ import { spreadDebitNoteCredits, type InvoiceForCreditSpread } from '../../domai
 export interface PurchaseInvoiceBalance {
   purchaseOrderId: string;
   total: Money;
-  /** Allocations of posted supplier payments. */
+  /** Allocations of posted supplier payments and posted financial debit notes (0143). */
   paid: Money;
   /** Purchase debit notes credited to this invoice (spread per order, oldest invoice first). */
   debited: Money;
@@ -78,6 +78,20 @@ export async function readPurchaseInvoiceBalances(
   const paid = new Map<string, bigint>();
   for (const row of paidRows) {
     if (row.allocated_amount_currency !== totals.get(row.purchase_invoice_id)?.currency) continue;
+    paid.set(row.purchase_invoice_id, (paid.get(row.purchase_invoice_id) ?? 0n) + BigInt(String(row.total).split('.')[0]!));
+  }
+
+  // Migration 0143: what posted financial debit notes settled on each invoice counts as settled.
+  const noteRows = await db
+    .selectFrom('financial_debit_note_allocations as a')
+    .innerJoin('financial_debit_notes as n', 'n.id', 'a.financial_debit_note_id')
+    .select(['a.purchase_invoice_id', 'n.currency', (eb) => eb.fn.sum<string>('a.amount').as('total')])
+    .where('n.status', '=', 'posted')
+    .where('a.purchase_invoice_id', 'in', invoiceIds)
+    .groupBy(['a.purchase_invoice_id', 'n.currency'])
+    .execute();
+  for (const row of noteRows) {
+    if (row.currency !== totals.get(row.purchase_invoice_id)?.currency) continue;
     paid.set(row.purchase_invoice_id, (paid.get(row.purchase_invoice_id) ?? 0n) + BigInt(String(row.total).split('.')[0]!));
   }
 

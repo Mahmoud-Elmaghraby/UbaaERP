@@ -66,6 +66,7 @@ function makeAccountingSettings(overrides: Partial<AccountingSettings> = {}): Ac
     notesReceivableAccountId: null,
     showDiscountsGross: false,
     salesDiscountAccountId: null,
+    purchaseAllowancesAccountId: null,
     employeeAdvancesAccountId: null,
     salariesExpenseAccountId: null,
     salariesPayableAccountId: null,

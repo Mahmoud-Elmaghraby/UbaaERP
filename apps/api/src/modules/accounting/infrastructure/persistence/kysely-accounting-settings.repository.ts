@@ -39,6 +39,7 @@ function toDomain(row: Selectable<AccountingSettingsTable>): AccountingSettings 
     salariesPayableAccountId: row.salaries_payable_account_id ?? null,
     showDiscountsGross: row.show_discounts_gross ?? false,
     salesDiscountAccountId: row.sales_discount_account_id ?? null,
+    purchaseAllowancesAccountId: row.purchase_allowances_account_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -189,6 +190,7 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
         ...(input.salariesPayableAccountId !== undefined ? { salaries_payable_account_id: input.salariesPayableAccountId } : {}),
         ...(input.showDiscountsGross !== undefined ? { show_discounts_gross: input.showDiscountsGross } : {}),
         ...(input.salesDiscountAccountId !== undefined ? { sales_discount_account_id: input.salesDiscountAccountId } : {}),
+        ...(input.purchaseAllowancesAccountId !== undefined ? { purchase_allowances_account_id: input.purchaseAllowancesAccountId } : {}),
         ...(input.landedCostClearingAccountId !== undefined
           ? { landed_cost_clearing_account_id: input.landedCostClearingAccountId }
           : {}),

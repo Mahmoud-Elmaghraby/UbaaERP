@@ -51,6 +51,7 @@ function settings(overrides: Partial<AccountingSettings> = {}): AccountingSettin
     notesReceivableAccountId: null,
     showDiscountsGross: false,
     salesDiscountAccountId: null,
+    purchaseAllowancesAccountId: null,
     employeeAdvancesAccountId: null,
     salariesExpenseAccountId: null,
     salariesPayableAccountId: null,

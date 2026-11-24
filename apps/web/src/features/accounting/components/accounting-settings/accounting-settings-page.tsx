@@ -45,6 +45,7 @@ const MAPPING_GROUPS: { titleKey: string; fields: { name: MappingName; labelKey:
       { name: 'accountsPayableAccountId', labelKey: 'accounting.settings.accountsPayable' },
       { name: 'grniAccountId', labelKey: 'accounting.settings.grni' },
       { name: 'purchaseExpenseAccountId', labelKey: 'accounting.settings.purchaseExpense' },
+      { name: 'purchaseAllowancesAccountId', labelKey: 'accounting.settings.purchaseAllowances' },
       { name: 'landedCostClearingAccountId', labelKey: 'accounting.settings.landedCostClearing' },
     ],
   },

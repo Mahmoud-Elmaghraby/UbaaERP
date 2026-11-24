@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paymentVoidSchema } from '../sales/payment-received.contract';
 import { moneySchema, nonNegativeMoneySchema } from '../inventory/money.contract';
 import { receiptLotSchema } from './goods-receipt.contract';
 import { documentTotalsSchema, lineTaxRuleIdsSchema, lineTaxSchema } from '../settings/tax-rule.contract';
@@ -37,6 +38,8 @@ export const purchaseInvoiceSchema = z.object({
   customFields: z.record(z.unknown()),
   pricesIncludeTax: z.boolean(),
   createdAt: z.coerce.date(),
+  /** Migration 0144: set once the posted invoice was cancelled by a full return (#69). */
+  voided: paymentVoidSchema.nullable().optional(),
   updatedAt: z.coerce.date(),
 });
 export type PurchaseInvoiceDto = z.infer<typeof purchaseInvoiceSchema>;

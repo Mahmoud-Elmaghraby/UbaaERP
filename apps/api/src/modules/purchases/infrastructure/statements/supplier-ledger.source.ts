@@ -142,6 +142,44 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       }
     }
 
+    // Financial debit notes (migration 0143): what we owe drops from the note date; a voided note
+    // brings it back on its void date.
+    let notes = db
+      .selectFrom('financial_debit_notes')
+      .select(['id', 'note_number', 'supplier_id', 'note_date', 'reference', 'total_amount', 'currency', 'status', 'void_date', 'void_reason', 'created_at'])
+      .where('status', 'in', ['posted', 'voided']);
+    if (supplierId) notes = notes.where('supplier_id', '=', supplierId);
+    for (const note of await notes.execute()) {
+      const noteDate = toIsoDay(note.note_date);
+      entries.push({
+        partyId: note.supplier_id,
+        currency: note.currency,
+        date: noteDate,
+        kind: 'financial_debit_note',
+        documentId: note.id,
+        number: note.note_number,
+        reference: note.reference,
+        amountMinor: -BigInt(note.total_amount),
+        dueDate: null,
+        sequence: note.created_at.toISOString(),
+      });
+      if (note.status === 'voided') {
+        const voidDate = toIsoDay(note.void_date ?? note.created_at);
+        entries.push({
+          partyId: note.supplier_id,
+          currency: note.currency,
+          date: voidDate,
+          kind: 'financial_debit_note_void',
+          documentId: note.id,
+          number: note.note_number,
+          reference: note.void_reason,
+          amountMinor: BigInt(note.total_amount),
+          dueDate: null,
+          sequence: `${voidDate}T23:59:59`,
+        });
+      }
+    }
+
     let payments = db
       .selectFrom('supplier_payments')
       .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason'])
