@@ -16,6 +16,7 @@ import type {
   PostponeLoanDto,
   RepayLoanDto,
   LoanFromCustodyDto,
+  HrVoidDto,
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
@@ -25,11 +26,28 @@ import { OutboxWriterService } from '../../../shared/outbox/application/services
 import { TreasuryMovementRegistry } from '../../../shared/treasury/treasury-movements';
 import { findTreasury } from '../../../shared/treasury/treasury-reader';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
-import { addMonths, allocatePayment, buildSchedule, monthStart } from '../domain/loan';
+import { addMonths, buildSchedule, monthStart } from '../domain/loan';
 import { assertDocumentDate } from '../../../shared/time/document-date-guard';
+import { localIsoDate } from '../../../shared/time/local-date';
+import { closeIfRepaid, settleFromRepayment, unsettle } from './loan-settlements';
+
+export { closeIfRepaid };
 
 export const HR_LOAN_DISBURSED = 'hr.loan.disbursed';
 export const HR_LOAN_REPAID = 'hr.loan.repaid';
+/** Migration 0145: a paid-out loan / a cash repayment undone (Accounting mirrors its entry). */
+export const HR_LOAN_VOIDED = 'hr.loan.voided';
+export const HR_LOAN_REPAYMENT_VOIDED = 'hr.loan.repayment_voided';
+
+/** Outbox metadata of both voids. */
+export interface HrLoanVoidedMetadata {
+  number: string;
+  loanNumber: string;
+  voidDate: string;
+  reason: string;
+  treasuryId: string;
+  amount: { amountMinorUnits: string; currency: string };
+}
 
 /** Outbox metadata of both loan money events (Accounting books them; Treasury lists them). */
 export interface HrLoanMoneyEventMetadata {
@@ -70,7 +88,7 @@ export class LoansService {
     const row = await this.summaryQuery(db)
       .leftJoin('treasuries as t', 't.id', 'l.treasury_id')
       .leftJoin('users as u', 'u.id', 'l.decided_by')
-      .select(['l.reason', 'l.treasury_id', 't.name as treasury_name', 'u.full_name as decided_by_name', 'l.decision_note'])
+      .select(['l.reason', 'l.treasury_id', 't.name as treasury_name', 'u.full_name as decided_by_name', 'l.decision_note', 'l.void_date', 'l.void_reason'])
       .where('l.id', '=', id)
       .executeTakeFirst();
     if (!row) throw entityNotFound('HR_LOAN', id);
@@ -78,7 +96,7 @@ export class LoansService {
     const repayments = await db
       .selectFrom('hr_loan_repayments as r')
       .innerJoin('treasuries as t', 't.id', 'r.treasury_id')
-      .select(['r.id', 'r.number', 'r.repaid_on', 't.name as treasury_name', 'r.amount_minor'])
+      .select(['r.id', 'r.number', 'r.repaid_on', 't.name as treasury_name', 'r.amount_minor', 'r.status', 'r.void_date', 'r.void_reason'])
       .where('r.loan_id', '=', id)
       .orderBy('r.repaid_on')
       .orderBy('r.created_at')
@@ -90,6 +108,8 @@ export class LoansService {
       treasuryName: row.treasury_name,
       decidedByName: row.decided_by_name,
       decisionNote: row.decision_note,
+      voidDate: row.void_date,
+      voidReason: row.void_reason,
       installments: installments.map((i) => {
         const amount = BigInt(i.amount_minor);
         const paid = BigInt(i.paid_minor);
@@ -108,6 +128,9 @@ export class LoansService {
         date: r.repaid_on,
         treasuryName: r.treasury_name,
         amountMinorUnits: r.amount_minor,
+        status: r.status as 'posted' | 'voided',
+        voidDate: r.void_date,
+        voidReason: r.void_reason,
       })),
     };
   }
@@ -273,24 +296,7 @@ export class LoansService {
     const amount = BigInt(input.amountMinorUnits);
     await withTransaction(db, async (trx) => {
       await assertDocumentDate(trx, input.date);
-      const installments = await trx
-        .selectFrom('hr_loan_installments')
-        .select(['id', 'amount_minor', 'paid_minor'])
-        .where('loan_id', '=', id)
-        .orderBy('sequence')
-        .forUpdate()
-        .execute();
-      const allocation = allocatePayment(
-        installments.map((i) => ({ id: i.id, amount: BigInt(i.amount_minor), paid: BigInt(i.paid_minor) })),
-        amount,
-      );
-      for (const a of allocation) {
-        await trx
-          .updateTable('hr_loan_installments')
-          .set((eb) => ({ paid_minor: sql`${eb.ref('paid_minor')} + ${a.add.toString()}::bigint` }))
-          .where('id', '=', a.id)
-          .execute();
-      }
+      // The installments are locked and paid by settleFromRepayment() (overpayment refused there).
       const repaymentId = randomUUID();
       const { formatted } = await this.numbering.allocateNext(trx, 'loan_repayment');
       await trx
@@ -306,7 +312,7 @@ export class LoansService {
           created_by: ctx.userId,
         })
         .execute();
-      await closeIfRepaid(trx, id);
+      await settleFromRepayment(trx, id, repaymentId, amount);
       await this.writeEvent(trx, HR_LOAN_REPAID, ctx, repaymentId, {
         number: formatted,
         loanNumber: loan.number,
@@ -338,6 +344,93 @@ export class LoansService {
       for (const i of open) await trx.updateTable('hr_loan_installments').set({ due_month: addMonths(i.due_month, 1) }).where('id', '=', i.id).execute();
     });
     return this.get(db, id);
+  }
+
+  /**
+   * Gap #17: undoes the payout of a loan nothing was repaid on yet (by payroll or in cash): the money
+   * goes back into the treasury (or custody) it came from on the void date, Accounting mirrors the
+   * payout entry, and the loan ends 'voided'. A loan with repayments needs those undone first.
+   */
+  async voidLoan(db: Kysely<TenantDatabase>, id: string, input: HrVoidDto, ctx: Context): Promise<LoanDto> {
+    const loan = await this.requireStatus(db, id, ['active', 'closed']);
+    const voidDate = input.date ?? localIsoDate();
+    if (voidDate < loan.disbursed_on!) {
+      throw new BusinessRuleError('The void date is before the loan was paid out.', {
+        code: 'HR_LOAN.VOID_BEFORE_DISBURSE',
+        params: { date: voidDate, disbursedOn: loan.disbursed_on! },
+      });
+    }
+    await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, voidDate, { future: true });
+      await trx.selectFrom('hr_loans').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+      const paid = await trx
+        .selectFrom('hr_loan_installments')
+        .select(sql<string>`coalesce(sum(paid_minor), 0)`.as('paid'))
+        .where('loan_id', '=', id)
+        .executeTakeFirstOrThrow();
+      if (BigInt(paid.paid) > 0n) {
+        throw new BusinessRuleError('Part of this loan was already repaid — undo the repayments first.', {
+          code: 'HR_LOAN.VOID_HAS_REPAYMENTS',
+          params: { number: loan.number },
+        });
+      }
+      const updated = await trx
+        .updateTable('hr_loans')
+        .set({ status: 'voided', void_date: voidDate, void_reason: input.reason.trim(), voided_at: new Date(), voided_by: ctx.userId })
+        .where('id', '=', id)
+        .where('status', 'in', ['active', 'closed'])
+        .executeTakeFirst();
+      if (!updated.numUpdatedRows) throw notInStatus();
+      await this.writeVoidEvent(trx, HR_LOAN_VOIDED, ctx, id, {
+        number: loan.number,
+        loanNumber: loan.number,
+        voidDate,
+        reason: input.reason.trim(),
+        treasuryId: loan.treasury_id!,
+        amount: { amountMinorUnits: loan.amount_minor, currency: loan.currency },
+      });
+    });
+    return this.get(db, id);
+  }
+
+  /**
+   * Gap #17: undoes a cash repayment. The installments it paid reopen by exactly what it paid (the
+   * settlement trace), a closed loan becomes active again, the money leaves the treasury on the void
+   * date (a cash box can't go below zero) and Accounting mirrors the repayment entry.
+   */
+  async voidRepayment(db: Kysely<TenantDatabase>, loanId: string, repaymentId: string, input: HrVoidDto, ctx: Context): Promise<LoanDto> {
+    const loan = await this.requireStatus(db, loanId, ['active', 'closed']);
+    const repayment = await db.selectFrom('hr_loan_repayments').selectAll().where('id', '=', repaymentId).where('loan_id', '=', loanId).executeTakeFirst();
+    if (!repayment) throw entityNotFound('HR_LOAN_REPAYMENT', repaymentId);
+    if (repayment.status !== 'posted') throw notInStatus();
+    const voidDate = input.date ?? localIsoDate();
+    if (voidDate < repayment.repaid_on) {
+      throw new BusinessRuleError('The void date is before the repayment.', {
+        code: 'HR_LOAN.VOID_BEFORE_REPAYMENT',
+        params: { date: voidDate, repaidOn: repayment.repaid_on },
+      });
+    }
+    await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, voidDate, { future: true });
+      await this.treasuryMovements.assertCanWithdraw(trx, repayment.treasury_id, BigInt(repayment.amount_minor));
+      const updated = await trx
+        .updateTable('hr_loan_repayments')
+        .set({ status: 'voided', void_date: voidDate, void_reason: input.reason.trim(), voided_at: new Date(), voided_by: ctx.userId })
+        .where('id', '=', repaymentId)
+        .where('status', '=', 'posted')
+        .executeTakeFirst();
+      if (!updated.numUpdatedRows) throw notInStatus();
+      await unsettle(trx, { repaymentId });
+      await this.writeVoidEvent(trx, HR_LOAN_REPAYMENT_VOIDED, ctx, repaymentId, {
+        number: repayment.number,
+        loanNumber: loan.number,
+        voidDate,
+        reason: input.reason.trim(),
+        treasuryId: repayment.treasury_id,
+        amount: { amountMinorUnits: repayment.amount_minor, currency: repayment.currency },
+      });
+    });
+    return this.get(db, loanId);
   }
 
   // ── bonuses and penalties ─────────────────────────────────────────────────
@@ -388,6 +481,22 @@ export class LoansService {
     if (found.some((f) => f.status === 'terminated')) {
       throw new BusinessRuleError('One of the employees has left.', { code: 'EMPLOYEE.TERMINATED_READ_ONLY' });
     }
+    // Gap #18: a month already in a posted run would never pay it — it belongs to a later month.
+    const posted = await db
+      .selectFrom('hr_payroll_lines as l')
+      .innerJoin('hr_payroll_runs as r', 'r.id', 'l.run_id')
+      .innerJoin('employees as e', 'e.id', 'l.employee_id')
+      .select(['e.full_name', 'r.number'])
+      .where('l.employee_id', 'in', ids)
+      .where('l.pay_month', '=', monthStart(input.month))
+      .where('r.status', 'in', ['posted', 'paid'])
+      .executeTakeFirst();
+    if (posted) {
+      throw new BusinessRuleError(`${posted.full_name}'s month is already in posted payroll ${posted.number}.`, {
+        code: 'HR_PAY_ADJUSTMENT.MONTH_POSTED',
+        params: { name: posted.full_name, number: posted.number, month: input.month },
+      });
+    }
     await db
       .insertInto('hr_pay_adjustments')
       .values(
@@ -422,7 +531,7 @@ export class LoansService {
     const loan = await db
       .selectFrom('hr_loans as l')
       .innerJoin('employees as e', 'e.id', 'l.employee_id')
-      .select(['l.id', 'l.number', 'l.employee_id', 'l.status', 'l.amount_minor', 'l.currency', 'l.disbursed_on', 'e.full_name as employee_name'])
+      .select(['l.id', 'l.number', 'l.employee_id', 'l.status', 'l.amount_minor', 'l.currency', 'l.disbursed_on', 'l.treasury_id', 'e.full_name as employee_name'])
       .where('l.id', '=', id)
       .executeTakeFirst();
     if (!loan) throw entityNotFound('HR_LOAN', id);
@@ -465,6 +574,18 @@ export class LoansService {
     });
   }
 
+  private writeVoidEvent(trx: Kysely<TenantDatabase>, eventType: string, ctx: Context, entityId: string, metadata: HrLoanVoidedMetadata) {
+    return this.outbox.write(trx, eventType, {
+      schema: ctx.schema,
+      entityType: eventType === HR_LOAN_VOIDED ? 'loan' : 'loan_repayment',
+      entityId,
+      action: 'voided',
+      actorUserId: ctx.userId,
+      occurredAt: new Date(),
+      metadata: metadata as unknown as Record<string, unknown>,
+    });
+  }
+
   private summaryQuery(db: Kysely<TenantDatabase>) {
     return db
       .selectFrom('hr_loans as l')
@@ -485,17 +606,6 @@ export class LoansService {
         sql<string>`(SELECT coalesce(sum(i.amount_minor - i.paid_minor), 0) FROM hr_loan_installments i WHERE i.loan_id = l.id)`.as('remaining'),
       ]);
   }
-}
-
-/** A loan whose installments are all paid is closed (payroll deductions call this too). */
-export async function closeIfRepaid(trx: Kysely<TenantDatabase>, loanId: string): Promise<void> {
-  const open = await trx
-    .selectFrom('hr_loan_installments')
-    .select('id')
-    .where('loan_id', '=', loanId)
-    .whereRef('paid_minor', '<', 'amount_minor')
-    .executeTakeFirst();
-  if (!open) await trx.updateTable('hr_loans').set({ status: 'closed' }).where('id', '=', loanId).where('status', '=', 'active').execute();
 }
 
 async function assertNotOwn(db: Kysely<TenantDatabase>, employeeId: string, userId: string): Promise<void> {
@@ -537,7 +647,8 @@ function toSummary(r: {
     currency: r.currency,
     installmentCount: Number(r.installment_count),
     firstMonth: r.first_month.slice(0, 7),
-    remainingMinorUnits: String(r.remaining),
+    // A voided loan (migration 0145) owes nothing: its money went back.
+    remainingMinorUnits: r.status === 'voided' ? '0' : String(r.remaining),
     status: r.status as LoanStatusDto,
     disbursedOn: r.disbursed_on,
     createdAt: new Date(r.created_at).toISOString(),

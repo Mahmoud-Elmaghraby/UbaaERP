@@ -5,8 +5,12 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const minorUnits = z.string().regex(/^\d+$/);
 const signedMinorUnits = z.string().regex(/^-?\d+$/);
 
-/** draft (calculated, editable) → posted (approved, in the books, loans and adjustments settled) → paid. */
-export const payrollRunStatusSchema = z.enum(['draft', 'posted', 'paid']);
+/**
+ * draft (calculated, editable) → posted (approved, in the books, loans and adjustments settled) → paid.
+ * Migration 0145: a posted run with no live payment can be reversed ('reversed', read-only); a
+ * corrected draft of the same month and scope is created with it.
+ */
+export const payrollRunStatusSchema = z.enum(['draft', 'posted', 'paid', 'reversed']);
 export type PayrollRunStatusDto = z.infer<typeof payrollRunStatusSchema>;
 
 /** The amounts HR may change on a line before posting (the rest comes from the employee's records). */
@@ -77,8 +81,26 @@ export const payrollRunSchema = payrollRunSummarySchema.extend({
   totals: z.record(z.string()),
   lines: z.array(payrollLineSchema),
   payments: z.array(
-    z.object({ id: z.string().uuid(), number: z.string(), date: isoDate, treasuryName: z.string(), amountMinorUnits: minorUnits, lineCount: z.number().int() }),
+    z.object({
+      id: z.string().uuid(),
+      number: z.string(),
+      date: isoDate,
+      treasuryName: z.string(),
+      amountMinorUnits: minorUnits,
+      lineCount: z.number().int(),
+      /** Migration 0145: a voided payment no longer counts; its lines went back to unpaid. */
+      status: z.enum(['posted', 'voided']),
+      voidDate: isoDate.nullable(),
+      voidReason: z.string().nullable(),
+    }),
   ),
+  /** Migration 0145: set on a reversed run. */
+  reversalDate: isoDate.nullable(),
+  reversalReason: z.string().nullable(),
+  reversedByName: z.string().nullable(),
+  /** The reversed run this one corrects, and the run that corrects this one. */
+  replacesRun: z.object({ id: z.string().uuid(), number: z.string() }).nullable(),
+  replacedByRun: z.object({ id: z.string().uuid(), number: z.string() }).nullable(),
   /** Employees left out because another run of the month already has them. */
   skippedEmployees: z.array(z.string()),
 });
@@ -109,6 +131,16 @@ export const payPayrollSchema = z.object({
   lineIds: z.array(z.string().uuid()).max(5000).optional(),
 });
 export type PayPayrollDto = z.infer<typeof payPayrollSchema>;
+
+/**
+ * Undo a salary payment or a whole posted run (gap #17). A reason is required. The date defaults to
+ * today for a payment and to the run month's last day for a run; never before the original.
+ */
+export const hrVoidSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  date: isoDate.nullable().optional(),
+});
+export type HrVoidDto = z.infer<typeof hrVoidSchema>;
 
 export const payrollRunQuerySchema = z.object({ year: z.coerce.number().int().min(2000).max(2100).optional(), status: payrollRunStatusSchema.optional() });
 export type PayrollRunQueryDto = z.infer<typeof payrollRunQuerySchema>;

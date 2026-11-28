@@ -25,7 +25,7 @@ import {
   toast,
   useHasPermission,
 } from '@erp-platform/ui';
-import { CheckCircle2, Download, FileQuestion, Plus, RefreshCw, Trash2, Wallet } from 'lucide-react';
+import { CheckCircle2, Download, FileQuestion, Plus, RefreshCw, Trash2, Undo2, Wallet } from 'lucide-react';
 
 import { ApiError } from '../../../lib/api-client';
 import { HR } from '../../../lib/permissions';
@@ -33,6 +33,8 @@ import { decimalToMinorUnits, formatAmount, formatMoney, minorUnitsToDecimalStri
 import { downloadXlsx } from '../../../lib/xlsx';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { TreasurySelect } from '../../../components/document/treasury-select';
+import { VoidPaymentDialog } from '../../../components/document/void-payment-dialog';
+import { formatDate } from '../../../lib/format-date';
 import { PrintButton, openPrint } from '../../../components/printing/print-button';
 import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../../components/document/document-layout';
 import { useBranches } from '../../settings/queries';
@@ -40,7 +42,18 @@ import { useCreatePayrollRun, useDeletePayrollRun, useDepartments, usePayrollAct
 
 const ALL = '__all__';
 const PATH = '/hr/payroll';
-const STATUS_VARIANT: Record<PayrollRunStatusDto, 'warning' | 'info' | 'success'> = { draft: 'warning', posted: 'info', paid: 'success' };
+const STATUS_VARIANT: Record<PayrollRunStatusDto, 'warning' | 'info' | 'success' | 'danger'> = {
+  draft: 'warning',
+  posted: 'info',
+  paid: 'success',
+  reversed: 'danger',
+};
+
+/** The run month's last day (YYYY-MM → YYYY-MM-DD): a reversal defaults to it, like the posting. */
+function monthEnd(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return `${month}-${String(new Date(Date.UTC(y!, m!, 0)).getUTCDate()).padStart(2, '0')}`;
+}
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof ApiError ? err.message : fallback;
@@ -230,6 +243,8 @@ export function PayrollRunPage() {
   const remove = useDeletePayrollRun();
   const [lineId, setLineId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  const [reversing, setReversing] = useState(false);
+  const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
 
   if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
   if (isError || !run) return <EmptyState icon={<FileQuestion />} title={t('hr.payroll.notFound')} />;
@@ -243,6 +258,30 @@ export function PayrollRunPage() {
       toast.success(t('hr.saved'));
     } catch (err) {
       toast.error(errorText(err, t('common.error')));
+    }
+  }
+
+  async function confirmReverse(input: { reason: string; date: string }): Promise<boolean> {
+    try {
+      const reversed = await act.mutateAsync({ action: 'reverse', input });
+      toast.success(t('hr.payroll.reverse.success', { number: reversed.replacedByRun?.number ?? '' }));
+      if (reversed.replacedByRun) navigate(`${PATH}/${reversed.replacedByRun.id}`);
+      return true;
+    } catch (err) {
+      toast.error(errorText(err, t('common.error')));
+      return false;
+    }
+  }
+
+  async function confirmVoidPayment(input: { reason: string; date: string }): Promise<boolean> {
+    if (!voidingPaymentId) return false;
+    try {
+      await act.mutateAsync({ action: 'voidPayment', paymentId: voidingPaymentId, input });
+      toast.success(t('hr.payroll.voidPayment.success'));
+      return true;
+    } catch (err) {
+      toast.error(errorText(err, t('common.error')));
+      return false;
     }
   }
 
@@ -380,6 +419,14 @@ export function PayrollRunPage() {
                 </Button>
               </Can>
             ) : null}
+            {run.status === 'posted' && !run.payments.some((p) => p.status === 'posted') ? (
+              <Can permission={HR.payrollApprove}>
+                <Button variant="outline" className="text-destructive" onClick={() => setReversing(true)}>
+                  <Undo2 className="me-1 h-4 w-4" />
+                  {t('hr.payroll.reverse.action')}
+                </Button>
+              </Can>
+            ) : null}
             {run.status === 'posted' ? (
               <Can permission={HR.payrollPay}>
                 <Button onClick={() => setPaying(true)}>
@@ -394,6 +441,24 @@ export function PayrollRunPage() {
       <DocumentBody
         main={
           <>
+            {run.status === 'reversed' ? (
+              <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2.5 text-sm font-medium text-danger">
+                {t('hr.payroll.reverse.notice', { date: formatDate(run.reversalDate ?? ''), reason: run.reversalReason ?? '', name: run.reversedByName ?? '' })}
+                {run.replacedByRun ? (
+                  <Button variant="link" className="h-auto p-0 ps-2 text-danger underline" onClick={() => navigate(`${PATH}/${run.replacedByRun!.id}`)}>
+                    {t('hr.payroll.reverse.openReplacement', { number: run.replacedByRun.number })}
+                  </Button>
+                ) : null}
+              </p>
+            ) : null}
+            {run.replacesRun ? (
+              <p className="rounded-lg bg-info-soft px-3 py-2.5 text-sm text-info">
+                {t('hr.payroll.reverse.replaces')}
+                <Button variant="link" className="h-auto p-0 ps-1 text-info underline" onClick={() => navigate(`${PATH}/${run.replacesRun!.id}`)}>
+                  {run.replacesRun.number}
+                </Button>
+              </p>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-4">
               {(
                 [
@@ -419,8 +484,21 @@ export function PayrollRunPage() {
               <SectionCard title={t('hr.payroll.payments')}>
                 <ul className="grid gap-1 text-sm">
                   {run.payments.map((p) => (
-                    <li key={p.id} className="tabular-nums">
-                      {p.number} — {p.date} — {p.treasuryName} — {formatMoney(p.amountMinorUnits, run.currency)} ({t('hr.payroll.employeesCount', { count: p.lineCount })})
+                    <li key={p.id} className="flex flex-wrap items-center gap-2 tabular-nums">
+                      <span className={p.status === 'voided' ? 'text-muted-foreground line-through' : undefined}>
+                        {p.number} — {p.date} — {p.treasuryName} — {formatMoney(p.amountMinorUnits, run.currency)} ({t('hr.payroll.employeesCount', { count: p.lineCount })})
+                      </span>
+                      {p.status === 'voided' ? (
+                        <Badge variant="danger" title={p.voidReason ?? undefined}>
+                          {t('hr.payroll.voidPayment.voided', { date: formatDate(p.voidDate ?? '') })}
+                        </Badge>
+                      ) : run.status === 'posted' || run.status === 'paid' ? (
+                        <Can permission={HR.payrollPay}>
+                          <Button variant="ghost" size="sm" className="h-7 text-destructive" onClick={() => setVoidingPaymentId(p.id)}>
+                            {t('hr.payroll.voidPayment.action')}
+                          </Button>
+                        </Can>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -431,6 +509,29 @@ export function PayrollRunPage() {
       />
       <LineDialog run={run} line={line} onClose={() => setLineId(null)} />
       <PayDialog run={run} open={paying} onClose={() => setPaying(false)} />
+      <VoidPaymentDialog
+        open={reversing}
+        onOpenChange={setReversing}
+        number={run.number}
+        paymentDate={monthEnd(run.month)}
+        defaultDate={monthEnd(run.month)}
+        title={t('hr.payroll.reverse.title', { number: run.number })}
+        description={t('hr.payroll.reverse.description')}
+        confirmLabel={t('hr.payroll.reverse.action')}
+        busy={act.isPending}
+        onConfirm={confirmReverse}
+      />
+      <VoidPaymentDialog
+        open={voidingPaymentId !== null}
+        onOpenChange={(o) => !o && setVoidingPaymentId(null)}
+        number={run.payments.find((p) => p.id === voidingPaymentId)?.number ?? ''}
+        paymentDate={run.payments.find((p) => p.id === voidingPaymentId)?.date ?? null}
+        title={t('hr.payroll.voidPayment.title', { number: run.payments.find((p) => p.id === voidingPaymentId)?.number ?? '' })}
+        description={t('hr.payroll.voidPayment.description')}
+        confirmLabel={t('hr.payroll.voidPayment.action')}
+        busy={act.isPending}
+        onConfirm={confirmVoidPayment}
+      />
     </>
   );
 }

@@ -9,6 +9,7 @@ import { JournalEntriesService } from '../../application/services/journal-entrie
 import { AccountingSettingsService } from '../../application/services/accounting-settings.service';
 import { LedgerAmountService } from '../../application/services/ledger-amount.service';
 import { requiredAccount, resolveTreasuryAccount } from '../../application/services/treasury-account-resolver';
+import { BusinessRuleError } from '../../../../shared/errors/domain-errors';
 
 /** HR's loan money events (see LoansService in the HR module — not imported, CLAUDE.md §2.6). */
 interface LoanMoneyMetadata {
@@ -33,6 +34,23 @@ interface PayrollPostedMetadata {
   liabilities?: { accountId: string; amountMinorUnits: string }[];
 }
 
+/** Gap #17 voids (see LoansService / PayrollService). */
+interface HrVoidMetadata {
+  number: string;
+  loanNumber?: string;
+  runNumber?: string;
+  voidDate: string;
+  reason: string;
+  treasuryId: string;
+  amount: { amountMinorUnits: string; currency: string };
+}
+interface PayrollReversedMetadata {
+  number: string;
+  month: string;
+  reversalDate: string;
+  reason: string;
+  expenseMinorUnits: string;
+}
 interface PayrollPaidMetadata {
   number: string;
   runNumber: string;
@@ -50,6 +68,8 @@ interface PayrollPaidMetadata {
  *                                        Cr employee advances (installments) / Cr salaries payable (net)
  *                                        Cr each deduction's liability account (social insurance, tax…)
  *   salaries paid (hr.payroll.paid)      Dr salaries payable / Cr the treasury's account
+ * Gap #17 (migration 0145): a voided loan payout / cash repayment / salary payment and a reversed
+ * run mirror their original entry on the void / reversal date (JournalEntriesService.reverseAutoEntriesOf).
  */
 @Injectable()
 export class AccountingHrPostingListener {
@@ -135,6 +155,60 @@ export class AccountingHrPostingListener {
       sourceReferenceType: 'hr_payroll_payment',
       sourceReferenceId: payload.entityId,
     });
+  }
+
+  @OnOutboxEvent('hr.loan.voided', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handleLoanVoided(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as HrVoidMetadata | undefined;
+    return this.mirror(payload, 'hr_loan', `إلغاء صرف سلفة ${m?.loanNumber ?? ''}`, m?.voidDate, m?.reason, m?.amount?.amountMinorUnits);
+  }
+
+  @OnOutboxEvent('hr.loan.repayment_voided', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handleRepaymentVoided(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as HrVoidMetadata | undefined;
+    return this.mirror(payload, 'hr_loan_repayment', `إلغاء سداد سلفة ${m?.loanNumber ?? ''} — ${m?.number ?? ''}`, m?.voidDate, m?.reason, m?.amount?.amountMinorUnits);
+  }
+
+  @OnOutboxEvent('hr.payroll.payment_voided', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handlePayrollPaymentVoided(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as HrVoidMetadata | undefined;
+    return this.mirror(payload, 'hr_payroll_payment', `إلغاء صرف مرتبات ${m?.runNumber ?? ''} — ${m?.number ?? ''}`, m?.voidDate, m?.reason, m?.amount?.amountMinorUnits);
+  }
+
+  @OnOutboxEvent('hr.payroll.reversed', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  handlePayrollReversed(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as PayrollReversedMetadata | undefined;
+    return this.mirror(payload, 'hr_payroll', `عكس مسير رواتب ${m?.month ?? ''} — ${m?.number ?? ''}`, m?.reversalDate, m?.reason, m?.expenseMinorUnits);
+  }
+
+  /**
+   * Mirrors the document's entry. No entry yet while the document had money → the original is still
+   * in the outbox (or awaiting approval): throw so this retries after it.
+   */
+  private async mirror(
+    payload: DomainEventPayload,
+    sourceType: string,
+    label: string,
+    date: string | undefined,
+    reason: string | undefined,
+    amountMinorUnits: string | undefined,
+  ): Promise<void> {
+    if (!date) {
+      this.logger.warn(`HR void event "${payload.entityId}" has no date — ignoring.`);
+      return;
+    }
+    const db = this.connections.getClient(payload.schema);
+    const reversed = await this.journalEntries.reverseAutoEntriesOf(db, payload.entityId, {
+      sourceReferenceTypes: [sourceType],
+      entryDate: date,
+      description: reason ? `${label} (${reason})` : label,
+    });
+    if (reversed === 0 && amountMinorUnits && amountMinorUnits !== '0') {
+      throw new BusinessRuleError(`The entry of ${label} is not posted yet — its reversal waits for it.`, {
+        code: 'JOURNAL_ENTRY.VOID_BEFORE_POSTING',
+        params: { number: label },
+      });
+    }
   }
 
   /**

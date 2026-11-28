@@ -3,6 +3,7 @@ import {
   createLoanSchema,
   createPayAdjustmentsSchema,
   disburseLoanSchema,
+  hrVoidSchema,
   loanFromCustodySchema,
   loanDecisionSchema,
   loanQuerySchema,
@@ -12,6 +13,7 @@ import {
   type CreateLoanDto,
   type CreatePayAdjustmentsDto,
   type DisburseLoanDto,
+  type HrVoidDto,
   type LoanDecisionDto,
   type LoanDto,
   type LoanFromCustodyDto,
@@ -39,8 +41,8 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { LoansService } from '../application/loans.service';
 
 /**
- * Employee loans. Paying out and repaying are audited through their own outbox events
- * (hr.loan.disbursed / hr.loan.repaid); the other writes through @AuditChanges.
+ * Employee loans. Paying out, repaying and voiding either are audited through their own outbox
+ * events (hr.loan.disbursed / repaid / voided / repayment_voided); the other writes through @AuditChanges.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
@@ -154,6 +156,33 @@ export class LoansController {
     @Body(new ZodValidationPipe(postponeLoanSchema)) body: PostponeLoanDto,
   ): Promise<LoanDto> {
     return this.service.postpone(this.connections.getClient(schema), id, body);
+  }
+
+  /** Gap #17: voids the payout of a loan nothing was repaid on (money back to its treasury). */
+  @Post(':id/void')
+  @NoAudit()
+  @RequirePermissions(HR.loansApprove)
+  voidLoan(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(hrVoidSchema)) body: HrVoidDto,
+  ): Promise<LoanDto> {
+    return this.service.voidLoan(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
+  }
+
+  /** Gap #17: voids a cash repayment (the installments it paid reopen). */
+  @Post(':id/repayments/:repaymentId/void')
+  @NoAudit()
+  @RequirePermissions(HR.loansApprove)
+  voidRepayment(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('repaymentId', new ParseUUIDPipe()) repaymentId: string,
+    @Body(new ZodValidationPipe(hrVoidSchema)) body: HrVoidDto,
+  ): Promise<LoanDto> {
+    return this.service.voidRepayment(this.connections.getClient(schema), id, repaymentId, body, { schema, userId: user.sub });
   }
 }
 

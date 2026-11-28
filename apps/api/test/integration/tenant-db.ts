@@ -25,3 +25,8 @@ export function openIntegrationDb(): Kysely<TenantDatabase> {
 export function uniqueSuffix(): string {
   return Math.random().toString(36).slice(2, 10);
 }
+
+/** The tenant's main branch (migration 0130): treasuries and documents need a branch. */
+export async function mainBranchId(db: Kysely<TenantDatabase>): Promise<string> {
+  return (await db.selectFrom('branches').select('id').where('is_main', '=', true).executeTakeFirstOrThrow()).id;
+}

@@ -338,7 +338,8 @@ async function assertNotPaid(db: Kysely<TenantDatabase>, employeeId: string, fro
     .innerJoin('hr_payroll_runs as r', 'r.id', 'l.run_id')
     .select(['r.number', 'l.pay_month'])
     .where('l.employee_id', '=', employeeId)
-    .where('r.status', '<>', 'draft')
+    // A reversed run (migration 0145) no longer holds the month.
+    .where('r.status', 'in', ['posted', 'paid'])
     .where(sql<boolean>`l.pay_month + interval '1 month' > ${from}::date`)
     .orderBy('l.pay_month', 'desc')
     .executeTakeFirst();

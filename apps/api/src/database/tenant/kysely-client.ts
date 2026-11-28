@@ -847,6 +847,11 @@ export interface HrLoansTable {
   disbursed_by: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  /** Migration 0145: set when voided. */
+  void_date: string | null;
+  void_reason: string | null;
+  voided_at: Date | null;
+  voided_by: string | null;
 }
 
 export interface HrLoanInstallmentsTable {
@@ -867,6 +872,23 @@ export interface HrLoanRepaymentsTable {
   amount_minor: string;
   currency: string;
   created_by: string | null;
+  created_at: Generated<Date>;
+  /** Migration 0145: posted | voided. */
+  status: Generated<string>;
+  /** Migration 0145: set when voided. */
+  void_date: string | null;
+  void_reason: string | null;
+  voided_at: Date | null;
+  voided_by: string | null;
+}
+
+/** Migration 0145: which payroll line or cash repayment paid how much of an installment. */
+export interface HrLoanSettlementsTable {
+  id: string;
+  installment_id: string;
+  amount_minor: string;
+  payroll_line_id: string | null;
+  repayment_id: string | null;
   created_at: Generated<Date>;
 }
 
@@ -898,6 +920,12 @@ export interface HrPayrollRunsTable {
   posted_at: Date | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  /** Migration 0145: a reversed run (status 'reversed') and the run it corrects. */
+  reversal_date: string | null;
+  reversal_reason: string | null;
+  reversed_at: Date | null;
+  reversed_by: string | null;
+  replaces_run_id: string | null;
 }
 
 export interface HrPayrollLinesTable {
@@ -925,6 +953,8 @@ export interface HrPayrollLinesTable {
   details: Generated<unknown>;
   warnings: Generated<string[]>;
   payment_id: string | null;
+  /** Migration 0145: the line belongs to a reversed run and no longer holds the employee's month. */
+  reversed: Generated<boolean>;
 }
 
 export interface HrPayrollPaymentsTable {
@@ -938,6 +968,14 @@ export interface HrPayrollPaymentsTable {
   line_count: number;
   created_by: string | null;
   created_at: Generated<Date>;
+  /** Migration 0145: posted | voided, and the lines it paid (kept after a void clears their payment_id). */
+  status: Generated<string>;
+  line_ids: Generated<string[]>;
+  /** Migration 0145: set when voided. */
+  void_date: string | null;
+  void_reason: string | null;
+  voided_at: Date | null;
+  voided_by: string | null;
 }
 
 export interface SalesRepsTable {
@@ -1813,6 +1851,7 @@ export interface TenantDatabase {
   hr_loans: HrLoansTable;
   hr_loan_installments: HrLoanInstallmentsTable;
   hr_loan_repayments: HrLoanRepaymentsTable;
+  hr_loan_settlements: HrLoanSettlementsTable;
   hr_pay_adjustments: HrPayAdjustmentsTable;
   hr_payroll_runs: HrPayrollRunsTable;
   hr_payroll_lines: HrPayrollLinesTable;

@@ -4,6 +4,7 @@ import { sql, type Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type {
   CreatePayrollRunDto,
+  HrVoidDto,
   PayPayrollDto,
   PayrollLineDto,
   PayrollOverrideFieldDto,
@@ -24,10 +25,11 @@ import { findTreasury } from '../../../shared/treasury/treasury-reader';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { addDays, datesBetween, scheduledMinutes } from '../domain/attendance';
 import { countLeaveDays } from '../domain/leave';
-import { addMonths, allocatePayment, monthStart } from '../domain/loan';
+import { addMonths, monthStart } from '../domain/loan';
 import { computePayroll, type DayRateBasis, type PayrollRules } from '../domain/payroll';
 import { computeSalary, type SalaryComponentCalculation, type SalaryComponentKind } from '../domain/salary';
-import { closeIfRepaid } from './loans.service';
+import { settleFromPayroll, unsettle } from './loan-settlements';
+import { localIsoDate } from '../../../shared/time/local-date';
 import { loadHolidays, loadShiftRules } from './shift-rules';
 import { assertDocumentDate } from '../../../shared/time/document-date-guard';
 import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
@@ -37,6 +39,28 @@ import { assertMappingsConfigured, assertPostableAccount, type RequiredMapping }
 
 export const HR_PAYROLL_POSTED = 'hr.payroll.posted';
 export const HR_PAYROLL_PAID = 'hr.payroll.paid';
+/** Migration 0145 (gap #17): a salary payment voided / a posted run reversed — Accounting mirrors the entry. */
+export const HR_PAYROLL_PAYMENT_VOIDED = 'hr.payroll.payment_voided';
+export const HR_PAYROLL_REVERSED = 'hr.payroll.reversed';
+
+export interface HrPayrollPaymentVoidedMetadata {
+  number: string;
+  runNumber: string;
+  voidDate: string;
+  reason: string;
+  treasuryId: string;
+  amount: { amountMinorUnits: string; currency: string };
+}
+
+export interface HrPayrollReversedMetadata {
+  number: string;
+  month: string;
+  reversalDate: string;
+  reason: string;
+  expenseMinorUnits: string;
+  replacementRunId: string;
+  replacementNumber: string;
+}
 
 /** Outbox metadata of the posting (one entry per run). */
 export interface HrPayrollPostedMetadata {
@@ -117,7 +141,21 @@ export class PayrollService {
   async get(db: Kysely<TenantDatabase>, id: string): Promise<PayrollRunDto> {
     const run = await this.summaryQuery(db)
       .leftJoin('users as pu', 'pu.id', 'r.posted_by')
-      .select(['r.branch_id', 'r.department_id', 'r.notes', 'r.posted_at', 'r.skipped_employees', 'pu.full_name as posted_by_name'])
+      .leftJoin('users as ru', 'ru.id', 'r.reversed_by')
+      .leftJoin('hr_payroll_runs as rr', 'rr.id', 'r.replaces_run_id')
+      .select([
+        'r.branch_id',
+        'r.department_id',
+        'r.notes',
+        'r.posted_at',
+        'r.skipped_employees',
+        'pu.full_name as posted_by_name',
+        'r.reversal_date',
+        'r.reversal_reason',
+        'ru.full_name as reversed_by_name',
+        'rr.id as replaces_id',
+        'rr.number as replaces_number',
+      ])
       .where('r.id', '=', id)
       .executeTakeFirst();
     if (!run) throw entityNotFound('HR_PAYROLL_RUN', id);
@@ -134,10 +172,11 @@ export class PayrollService {
     const payments = await db
       .selectFrom('hr_payroll_payments as p')
       .innerJoin('treasuries as t', 't.id', 'p.treasury_id')
-      .select(['p.id', 'p.number', 'p.paid_on', 't.name as treasury_name', 'p.amount_minor', 'p.line_count'])
+      .select(['p.id', 'p.number', 'p.paid_on', 't.name as treasury_name', 'p.amount_minor', 'p.line_count', 'p.status', 'p.void_date', 'p.void_reason'])
       .where('p.run_id', '=', id)
       .orderBy('p.created_at')
       .execute();
+    const replacedBy = await db.selectFrom('hr_payroll_runs').select(['id', 'number']).where('replaces_run_id', '=', id).orderBy('created_at', 'desc').executeTakeFirst();
     const totals: Record<string, string> = {};
     for (const [key, column] of AMOUNTS) totals[key] = lines.reduce((s, l) => s + BigInt(l[column]), 0n).toString();
     totals.manualAdjustment = lines.reduce((s, l) => s + BigInt(l.manual_adjustment_minor), 0n).toString();
@@ -185,8 +224,16 @@ export class PayrollService {
         treasuryName: p.treasury_name,
         amountMinorUnits: p.amount_minor,
         lineCount: p.line_count,
+        status: p.status as 'posted' | 'voided',
+        voidDate: p.void_date,
+        voidReason: p.void_reason,
       })),
       skippedEmployees: run.skipped_employees,
+      reversalDate: run.reversal_date,
+      reversalReason: run.reversal_reason,
+      reversedByName: run.reversed_by_name,
+      replacesRun: run.replaces_id ? { id: run.replaces_id, number: run.replaces_number! } : null,
+      replacedByRun: replacedBy ? { id: replacedBy.id, number: replacedBy.number } : null,
     };
   }
 
@@ -204,7 +251,9 @@ export class PayrollService {
     if (input.departmentId) q = q.where('department_id', '=', input.departmentId);
     const candidates = await q.orderBy('code').execute();
     const taken = new Set(
-      (await db.selectFrom('hr_payroll_lines').select('employee_id').where('pay_month', '=', month).execute()).map((r) => r.employee_id),
+      (await db.selectFrom('hr_payroll_lines').select('employee_id').where('pay_month', '=', month).where('reversed', '=', false).execute()).map(
+        (r) => r.employee_id,
+      ),
     );
     const employees = candidates.filter((e) => !taken.has(e.id));
     if (employees.length === 0) {
@@ -294,6 +343,20 @@ export class PayrollService {
   async post(db: Kysely<TenantDatabase>, id: string, ctx: Ctx): Promise<PayrollRunDto> {
     const run = await this.requireRun(db, id, 'draft');
     await this.assertPayrollMappings(db, id, ctx.schema);
+    // Gap #18: the run is recomputed first. A draft calculated before a bonus / penalty was added or
+    // deleted, a leave approved or the attendance fixed would post stale figures (and lose or pay
+    // twice the adjustments). If anything moved, the new figures are kept and HR reviews them.
+    const changed = await withTransaction(db, async (trx) => {
+      await trx.selectFrom('hr_payroll_runs').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+      const before = await trx.selectFrom('hr_payroll_lines').selectAll().where('run_id', '=', id).execute();
+      await this.calculate(trx, id);
+      const after = await trx.selectFrom('hr_payroll_lines').selectAll().where('run_id', '=', id).execute();
+      return after.filter((l) => {
+        const b = before.find((x) => x.id === l.id);
+        return !b || AMOUNTS.some(([, column]) => String(b[column]) !== String(l[column]));
+      }).length;
+    });
+    if (changed > 0) throw staleRun(changed);
     await withTransaction(db, async (trx) => {
       // The run is booked on the last day of its month.
       await assertDocumentDate(trx, addDays(addMonths(run.pay_month, 1), -1));
@@ -302,15 +365,26 @@ export class PayrollService {
       for (const line of lines) {
         const details = (line.details ?? {}) as { adjustmentIds?: string[] };
         if (details.adjustmentIds?.length) {
-          await trx
+          const claimed = await trx
             .updateTable('hr_pay_adjustments')
             .set({ payroll_run_id: id })
             .where('id', 'in', details.adjustmentIds)
             .where('payroll_run_id', 'is', null)
-            .execute();
+            .executeTakeFirst();
+          // Deleted or taken by another run since the recalculation a moment ago.
+          if (Number(claimed.numUpdatedRows) !== details.adjustmentIds.length) throw staleRun(1);
         }
-        await settleInstallments(trx, line.employee_id, run.pay_month, BigInt(line.loan_minor));
+        await settleFromPayroll(trx, line, run.pay_month, BigInt(line.loan_minor));
       }
+      // Added since the recalculation: it would never be paid.
+      const missed = await trx
+        .selectFrom('hr_pay_adjustments')
+        .select('id')
+        .where('employee_id', 'in', lines.map((l) => l.employee_id))
+        .where('pay_month', '=', run.pay_month)
+        .where('payroll_run_id', 'is', null)
+        .executeTakeFirst();
+      if (missed) throw staleRun(1);
       const updated = await trx
         .updateTable('hr_payroll_runs')
         .set({ status: 'posted', posted_by: ctx.userId, posted_at: new Date() })
@@ -408,6 +482,7 @@ export class PayrollService {
           amount_minor: amount.toString(),
           currency: run.currency,
           line_count: lines.length,
+          line_ids: lines.map((l) => l.id),
           created_by: ctx.userId,
         })
         .execute();
@@ -432,6 +507,165 @@ export class PayrollService {
           metadata: metadata as unknown as Record<string, unknown>,
         });
       }
+    });
+    return this.get(db, id);
+  }
+
+  /**
+   * Gap #17: voids a salary payment. Its lines go back to unpaid (the run back to posted), the
+   * money returns to the treasury on the void date and Accounting mirrors the payment entry. The
+   * payment stays on record with the lines it paid.
+   */
+  async voidPayment(db: Kysely<TenantDatabase>, runId: string, paymentId: string, input: HrVoidDto, ctx: Ctx): Promise<PayrollRunDto> {
+    const run = await db.selectFrom('hr_payroll_runs').selectAll().where('id', '=', runId).executeTakeFirst();
+    if (!run) throw entityNotFound('HR_PAYROLL_RUN', runId);
+    if (run.status !== 'posted' && run.status !== 'paid') throw wrongStatus();
+    const payment = await db.selectFrom('hr_payroll_payments').selectAll().where('id', '=', paymentId).where('run_id', '=', runId).executeTakeFirst();
+    if (!payment) throw entityNotFound('HR_PAYROLL_PAYMENT', paymentId);
+    if (payment.status !== 'posted') throw wrongStatus();
+    const voidDate = input.date ?? localIsoDate();
+    if (voidDate < payment.paid_on) {
+      throw new BusinessRuleError('The void date is before the payment.', {
+        code: 'HR_PAYROLL.VOID_BEFORE_PAYMENT',
+        params: { date: voidDate, paidOn: payment.paid_on },
+      });
+    }
+    const reason = input.reason.trim();
+    await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, voidDate, { future: true });
+      const updated = await trx
+        .updateTable('hr_payroll_payments')
+        .set({ status: 'voided', void_date: voidDate, void_reason: reason, voided_at: new Date(), voided_by: ctx.userId })
+        .where('id', '=', paymentId)
+        .where('status', '=', 'posted')
+        .executeTakeFirst();
+      if (!updated.numUpdatedRows) throw wrongStatus();
+      await trx.updateTable('hr_payroll_lines').set({ payment_id: null }).where('payment_id', '=', paymentId).execute();
+      await trx.updateTable('hr_payroll_runs').set({ status: 'posted' }).where('id', '=', runId).where('status', '=', 'paid').execute();
+      if (BigInt(payment.amount_minor) > 0n) {
+        const metadata: HrPayrollPaymentVoidedMetadata = {
+          number: payment.number,
+          runNumber: run.number,
+          voidDate,
+          reason,
+          treasuryId: payment.treasury_id,
+          amount: { amountMinorUnits: payment.amount_minor, currency: payment.currency },
+        };
+        await this.outbox.write(trx, HR_PAYROLL_PAYMENT_VOIDED, {
+          schema: ctx.schema,
+          entityType: 'payroll_payment',
+          entityId: paymentId,
+          action: 'voided',
+          actorUserId: ctx.userId,
+          occurredAt: new Date(),
+          metadata: metadata as unknown as Record<string, unknown>,
+        });
+      }
+    });
+    return this.get(db, runId);
+  }
+
+  /**
+   * Gap #17: reverses a posted run that has no live payment (void its payments first). The loan
+   * installments it deducted reopen by exactly what it paid, its bonuses / penalties are free again,
+   * the salary history of the month unlocks, and Accounting mirrors the run's entry on the reversal
+   * date (default: the month's last day, like the original). The run stays on record as 'reversed';
+   * a corrected draft of the same month and scope — with HR's replaced amounts and hand
+   * adjustments — is created in the same step. Returns the reversed run (replacedByRun → the draft).
+   */
+  async reverse(db: Kysely<TenantDatabase>, id: string, input: HrVoidDto, ctx: Ctx): Promise<PayrollRunDto> {
+    const run = await this.requireRun(db, id, 'posted');
+    const monthEnd = addDays(addMonths(run.pay_month, 1), -1);
+    const date = input.date ?? monthEnd;
+    if (date < monthEnd) {
+      throw new BusinessRuleError('A run is reversed on or after the last day of its month.', {
+        code: 'HR_PAYROLL.REVERSE_BEFORE_POSTING',
+        params: { date, monthEnd },
+      });
+    }
+    const reason = input.reason.trim();
+    await withTransaction(db, async (trx) => {
+      await assertDocumentDate(trx, date);
+      const locked = await trx.selectFrom('hr_payroll_runs').select('status').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      if (locked.status !== 'posted') throw wrongStatus();
+      const live = await trx
+        .selectFrom('hr_payroll_payments')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('run_id', '=', id)
+        .where('status', '=', 'posted')
+        .executeTakeFirstOrThrow();
+      if (Number(live.n) > 0) {
+        throw new BusinessRuleError('Void the salary payments of this run first.', {
+          code: 'HR_PAYROLL.REVERSE_HAS_PAYMENTS',
+          params: { count: Number(live.n) },
+        });
+      }
+      const lines = await trx.selectFrom('hr_payroll_lines').selectAll().where('run_id', '=', id).execute();
+      await unsettle(trx, { payrollLineIds: lines.map((l) => l.id) });
+      await trx.updateTable('hr_pay_adjustments').set({ payroll_run_id: null }).where('payroll_run_id', '=', id).execute();
+      await trx.updateTable('hr_payroll_lines').set({ reversed: true }).where('run_id', '=', id).execute();
+      await trx
+        .updateTable('hr_payroll_runs')
+        .set({ status: 'reversed', reversal_date: date, reversal_reason: reason, reversed_at: new Date(), reversed_by: ctx.userId })
+        .where('id', '=', id)
+        .execute();
+
+      // The corrected draft: same month and scope, HR's own figures carried over.
+      const replacementId = randomUUID();
+      const { formatted } = await this.numbering.allocateNext(trx, 'payroll_run');
+      await trx
+        .insertInto('hr_payroll_runs')
+        .values({
+          id: replacementId,
+          number: formatted,
+          pay_month: run.pay_month,
+          branch_id: run.branch_id,
+          department_id: run.department_id,
+          currency: run.currency,
+          notes: run.notes,
+          replaces_run_id: id,
+          created_by: ctx.userId,
+        })
+        .execute();
+      if (lines.length) {
+        await trx
+          .insertInto('hr_payroll_lines')
+          .values(
+            lines.map((l) => ({
+              id: randomUUID(),
+              run_id: replacementId,
+              employee_id: l.employee_id,
+              pay_month: l.pay_month,
+              overridden: l.overridden,
+              absence_minor: l.absence_minor,
+              late_minor: l.late_minor,
+              overtime_minor: l.overtime_minor,
+              manual_adjustment_minor: l.manual_adjustment_minor,
+              manual_adjustment_note: l.manual_adjustment_note,
+            })),
+          )
+          .execute();
+        await this.calculate(trx, replacementId);
+      }
+
+      const metadata: HrPayrollReversedMetadata = {
+        number: run.number,
+        month: run.pay_month.slice(0, 7),
+        reversalDate: date,
+        reason,
+        expenseMinorUnits: lines.reduce((sum, l) => sum + BigInt(l.expense_minor), 0n).toString(),
+        replacementRunId: replacementId,
+        replacementNumber: formatted,
+      };
+      await this.outbox.write(trx, HR_PAYROLL_REVERSED, {
+        schema: ctx.schema,
+        entityType: 'payroll',
+        entityId: id,
+        action: 'reversed',
+        actorUserId: ctx.userId,
+        occurredAt: new Date(),
+        metadata: metadata as unknown as Record<string, unknown>,
+      });
     });
     return this.get(db, id);
   }
@@ -677,38 +911,16 @@ export class PayrollService {
         sql<string>`(SELECT count(*) FROM hr_payroll_lines l WHERE l.run_id = r.id)`.as('employee_count'),
         sql<string>`(SELECT coalesce(sum(l.gross_minor), 0) FROM hr_payroll_lines l WHERE l.run_id = r.id)`.as('gross'),
         sql<string>`(SELECT coalesce(sum(l.net_minor), 0) FROM hr_payroll_lines l WHERE l.run_id = r.id)`.as('net'),
-        sql<string>`(SELECT coalesce(sum(p.amount_minor), 0) FROM hr_payroll_payments p WHERE p.run_id = r.id)`.as('paid'),
+        sql<string>`(SELECT coalesce(sum(p.amount_minor), 0) FROM hr_payroll_payments p WHERE p.run_id = r.id AND p.status = 'posted')`.as('paid'),
       ]);
   }
 }
 
-/** Pays an employee's open installments due up to the month, oldest first, from a payroll deduction. */
-async function settleInstallments(trx: Kysely<TenantDatabase>, employeeId: string, month: string, amount: bigint): Promise<void> {
-  if (amount <= 0n) return;
-  const installments = await trx
-    .selectFrom('hr_loan_installments as i')
-    .innerJoin('hr_loans as l', 'l.id', 'i.loan_id')
-    .select(['i.id', 'i.loan_id', 'i.amount_minor', 'i.paid_minor'])
-    .where('l.employee_id', '=', employeeId)
-    .where('l.status', '=', 'active')
-    .where('i.due_month', '<=', month)
-    .whereRef('i.paid_minor', '<', 'i.amount_minor')
-    .orderBy('i.due_month')
-    .orderBy('i.sequence')
-    .forUpdate()
-    .execute();
-  const allocation = allocatePayment(
-    installments.map((i) => ({ id: i.id, amount: BigInt(i.amount_minor), paid: BigInt(i.paid_minor) })),
-    amount,
-  );
-  for (const a of allocation) {
-    await trx
-      .updateTable('hr_loan_installments')
-      .set((eb) => ({ paid_minor: sql`${eb.ref('paid_minor')} + ${a.add.toString()}::bigint` }))
-      .where('id', '=', a.id)
-      .execute();
-  }
-  for (const loanId of new Set(installments.map((i) => i.loan_id))) await closeIfRepaid(trx, loanId);
+function staleRun(lines: number): BusinessRuleError {
+  return new BusinessRuleError('The run changed since it was calculated — review the new figures and post again.', {
+    code: 'HR_PAYROLL.STALE',
+    params: { lines },
+  });
 }
 
 function wrongStatus(): BusinessRuleError {

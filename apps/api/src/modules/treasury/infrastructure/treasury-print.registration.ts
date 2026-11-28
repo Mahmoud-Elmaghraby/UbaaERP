@@ -26,6 +26,11 @@ const MOVEMENT_LABELS: Record<string, string> = {
   employee_loan: 'سلفة موظف',
   employee_loan_repayment: 'سداد سلفة موظف',
   payroll: 'صرف مرتبات',
+  payment_received_void: 'إلغاء تحصيل من عميل',
+  supplier_payment_void: 'إلغاء سداد لمورد',
+  employee_loan_void: 'إلغاء صرف سلفة',
+  employee_loan_repayment_void: 'إلغاء سداد سلفة',
+  payroll_void: 'إلغاء صرف مرتبات',
   journal_entry: 'قيد يومية',
 };
 

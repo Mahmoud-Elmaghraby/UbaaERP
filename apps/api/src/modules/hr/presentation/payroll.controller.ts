@@ -1,10 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   createPayrollRunSchema,
+  hrVoidSchema,
   payPayrollSchema,
   payrollRunQuerySchema,
   updatePayrollLineSchema,
   type CreatePayrollRunDto,
+  type HrVoidDto,
   type PayPayrollDto,
   type PayrollRunDto,
   type PayrollRunQueryDto,
@@ -111,5 +113,32 @@ export class PayrollController {
     @Body(new ZodValidationPipe(payPayrollSchema)) body: PayPayrollDto,
   ): Promise<PayrollRunDto> {
     return this.service.pay(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
+  }
+
+  /** Gap #17: voids a salary payment (lines back to unpaid, reversing entry on the void date). */
+  @Post(':id/payments/:paymentId/void')
+  @NoAudit()
+  @RequirePermissions(HR.payrollPay)
+  voidPayment(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('paymentId', new ParseUUIDPipe()) paymentId: string,
+    @Body(new ZodValidationPipe(hrVoidSchema)) body: HrVoidDto,
+  ): Promise<PayrollRunDto> {
+    return this.service.voidPayment(this.connections.getClient(schema), id, paymentId, body, { schema, userId: user.sub });
+  }
+
+  /** Gap #17: reverses a posted run with no live payment and opens its corrected draft. */
+  @Post(':id/reverse')
+  @NoAudit()
+  @RequirePermissions(HR.payrollApprove)
+  reverse(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(hrVoidSchema)) body: HrVoidDto,
+  ): Promise<PayrollRunDto> {
+    return this.service.reverse(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
   }
 }

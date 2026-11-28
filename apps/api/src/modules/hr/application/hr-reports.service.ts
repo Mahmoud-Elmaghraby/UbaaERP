@@ -68,7 +68,7 @@ export class HrReportsService {
           sql<string>`sum(l.loan_minor)`.as('loan'),
           sql<string>`sum(l.expense_minor)`.as('expense'),
         ])
-        .where('r.status', '<>', 'draft')
+        .where('r.status', 'in', ['posted', 'paid'])
         .where('l.pay_month', '>=', from)
         .where('l.pay_month', '<=', to)
         .groupBy(sql`to_char(l.pay_month, 'YYYY-MM')`)
@@ -91,7 +91,7 @@ export class HrReportsService {
           .innerJoin('employees as e', 'e.id', 'l.employee_id')
           .leftJoin('hr_departments as d', 'd.id', 'e.department_id')
           .select(['d.name', sql<string>`sum(l.expense_minor)`.as('expense')])
-          .where('r.status', '<>', 'draft')
+          .where('r.status', 'in', ['posted', 'paid'])
           .where('l.pay_month', '>=', from)
           .where('l.pay_month', '<=', to)
           .groupBy('d.name')

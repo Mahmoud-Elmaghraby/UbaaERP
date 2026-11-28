@@ -31,6 +31,8 @@ import { HR } from '../../../lib/permissions';
 import { decimalToMinorUnits, formatAmount, formatMoney, minorUnitsToDecimalString } from '../../../lib/money';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { TreasurySelect } from '../../../components/document/treasury-select';
+import { VoidPaymentDialog } from '../../../components/document/void-payment-dialog';
+import { formatDate } from '../../../lib/format-date';
 import { useBaseCurrency } from '../../settings/queries';
 import {
   useCreateLoan,
@@ -54,6 +56,7 @@ const STATUS_VARIANT: Record<LoanStatusDto, 'warning' | 'info' | 'success' | 'ne
   closed: 'neutral',
   rejected: 'danger',
   cancelled: 'neutral',
+  voided: 'danger',
 };
 
 function errorText(err: unknown, fallback: string) {
@@ -267,10 +270,27 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
   const [note, setNote] = useState('');
   const [money, setMoney] = useState<{ mode: 'disburse' | 'repay'; treasuryId: string | null; date: string; amount: string } | null>(null);
   const [openedFor, setOpenedFor] = useState<string | null>(null);
+  /** Gap #17: undoing the payout, or one cash repayment. */
+  const [voiding, setVoiding] = useState<{ kind: 'loan' } | { kind: 'repayment'; id: string; number: string; date: string } | null>(null);
   if (id !== openedFor) {
     setOpenedFor(id);
     setNote('');
     setMoney(null);
+    setVoiding(null);
+  }
+
+  async function confirmVoid(input: { reason: string; date: string }): Promise<boolean> {
+    if (!loan || !voiding) return false;
+    try {
+      await act.mutateAsync(
+        voiding.kind === 'loan' ? { id: loan.id, action: 'void', input } : { id: loan.id, action: 'voidRepayment', repaymentId: voiding.id, input },
+      );
+      toast.success(t(voiding.kind === 'loan' ? 'hr.loans.void.success' : 'hr.loans.voidRepayment.success'));
+      return true;
+    } catch (err) {
+      toast.error(errorText(err, t('common.error')));
+      return false;
+    }
   }
 
   async function run(action: LoanAction, confirmText?: string) {
@@ -306,6 +326,11 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
                 <Stat label={t('hr.loans.remaining')} value={formatMoney(loan.remainingMinorUnits, loan.currency)} />
                 <Stat label={t('hr.loans.paidOut')} value={loan.disbursedOn ? `${loan.disbursedOn} — ${loan.treasuryName}` : '—'} />
               </div>
+              {loan.status === 'voided' ? (
+                <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 font-medium text-danger">
+                  {t('hr.loans.void.notice', { date: formatDate(loan.voidDate ?? ''), reason: loan.voidReason ?? '' })}
+                </p>
+              ) : null}
               {loan.reason ? <p className="text-muted-foreground">{loan.reason}</p> : null}
               {loan.decisionNote ? (
                 <p className="text-muted-foreground">
@@ -341,8 +366,24 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
               {loan.repayments.length ? (
                 <ul className="grid gap-1 text-xs text-muted-foreground">
                   {loan.repayments.map((r) => (
-                    <li key={r.id}>
-                      {r.number} — {r.date} — {r.treasuryName} — {formatAmount(r.amountMinorUnits)}
+                    <li key={r.id} className="flex flex-wrap items-center gap-2">
+                      <span className={r.status === 'voided' ? 'line-through' : undefined}>
+                        {r.number} — {r.date} — {r.treasuryName} — {formatAmount(r.amountMinorUnits)}
+                      </span>
+                      {r.status === 'voided' ? (
+                        <Badge variant="danger" title={r.voidReason ?? undefined}>
+                          {t('hr.loans.voidRepayment.voided', { date: formatDate(r.voidDate ?? '') })}
+                        </Badge>
+                      ) : canApprove && (loan.status === 'active' || loan.status === 'closed') ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-destructive"
+                          onClick={() => setVoiding({ kind: 'repayment', id: r.id, number: r.number, date: r.date })}
+                        >
+                          {t('hr.loans.voidRepayment.action')}
+                        </Button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -404,7 +445,15 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
                 {loan.status === 'approved' && canManage && !money ? (
                   <Button onClick={() => setMoney({ mode: 'disburse', treasuryId: null, date: today(), amount: '' })}>{t('hr.loans.disburse')}</Button>
                 ) : null}
-                {loan.status !== 'closed' && loan.status !== 'rejected' && loan.status !== 'cancelled' && nextOpen && canManage ? (
+                {(loan.status === 'active' || loan.status === 'closed') &&
+                canApprove &&
+                !money &&
+                loan.installments.every((i) => i.paidMinorUnits === '0') ? (
+                  <Button variant="ghost" className="text-destructive" disabled={act.isPending} onClick={() => setVoiding({ kind: 'loan' })}>
+                    {t('hr.loans.void.action')}
+                  </Button>
+                ) : null}
+                {loan.status !== 'closed' && loan.status !== 'rejected' && loan.status !== 'cancelled' && loan.status !== 'voided' && nextOpen && canManage ? (
                   <Button
                     variant="outline"
                     disabled={act.isPending}
@@ -423,6 +472,21 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
                 ) : null}
               </div>
             </div>
+            <VoidPaymentDialog
+              open={voiding !== null}
+              onOpenChange={(o) => !o && setVoiding(null)}
+              number={voiding?.kind === 'repayment' ? voiding.number : loan.number}
+              paymentDate={voiding?.kind === 'repayment' ? voiding.date : loan.disbursedOn}
+              title={
+                voiding?.kind === 'repayment'
+                  ? t('hr.loans.voidRepayment.title', { number: voiding.number })
+                  : t('hr.loans.void.title', { number: loan.number })
+              }
+              description={t(voiding?.kind === 'repayment' ? 'hr.loans.voidRepayment.description' : 'hr.loans.void.description')}
+              confirmLabel={t(voiding?.kind === 'repayment' ? 'hr.loans.voidRepayment.action' : 'hr.loans.void.action')}
+              busy={act.isPending}
+              onConfirm={confirmVoid}
+            />
           </>
         )}
       </DialogContent>

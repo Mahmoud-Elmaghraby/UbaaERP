@@ -38,6 +38,7 @@ export class HrLedgerChecks implements LedgerCheckSource, OnModuleInit {
     const payments = await db
       .selectFrom('hr_payroll_payments')
       .select(['currency', (eb) => eb.fn.sum<string>('amount_minor').as('paid')])
+      .where('status', '=', 'posted')
       .groupBy('currency')
       .execute();
     const net = BigInt(runs.find((r) => r.currency === currency)?.net ?? '0');

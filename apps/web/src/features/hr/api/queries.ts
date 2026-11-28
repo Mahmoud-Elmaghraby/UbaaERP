@@ -8,6 +8,7 @@ import type {
   AttendanceDayDto,
   CarryOverLeaveDto,
   CreatePayrollRunDto,
+  HrVoidDto,
   PayPayrollDto,
   PayrollRunDto,
   PayrollRunQueryDto,
@@ -369,12 +370,18 @@ export type LoanAction =
   | { action: 'approve' | 'reject' | 'cancel'; input: { note?: string | null } }
   | { action: 'disburse'; input: DisburseLoanDto }
   | { action: 'repay'; input: RepayLoanDto }
-  | { action: 'postpone'; input: { month: string } };
+  | { action: 'postpone'; input: { month: string } }
+  /** Gap #17: void the payout, or one cash repayment. */
+  | { action: 'void'; input: HrVoidDto }
+  | { action: 'voidRepayment'; repaymentId: string; input: HrVoidDto };
 
 export function useLoanAction() {
   const invalidate = useInvalidateHrAndTreasury();
   return useMutation({
-    mutationFn: ({ id, ...rest }: { id: string } & LoanAction) => apiPost<LoanDto>(`/hr/loans/${id}/${rest.action}`, rest.input),
+    mutationFn: ({ id, ...rest }: { id: string } & LoanAction) =>
+      rest.action === 'voidRepayment'
+        ? apiPost<LoanDto>(`/hr/loans/${id}/repayments/${rest.repaymentId}/void`, rest.input)
+        : apiPost<LoanDto>(`/hr/loans/${id}/${rest.action}`, rest.input),
     onSuccess: invalidate,
   });
 }
@@ -413,7 +420,10 @@ export type PayrollAction =
   | { action: 'post' }
   | { action: 'pay'; input: PayPayrollDto }
   | { action: 'updateLine'; lineId: string; input: UpdatePayrollLineDto }
-  | { action: 'removeLine'; lineId: string };
+  | { action: 'removeLine'; lineId: string }
+  /** Gap #17: void a salary payment; reverse the posted run (opens its corrected draft). */
+  | { action: 'voidPayment'; paymentId: string; input: HrVoidDto }
+  | { action: 'reverse'; input: HrVoidDto };
 
 export function usePayrollAction(runId: string) {
   const invalidate = useInvalidateHrAndTreasury();
@@ -431,6 +441,10 @@ export function usePayrollAction(runId: string) {
           return apiPatch<PayrollRunDto>(`${base}/lines/${a.lineId}`, a.input);
         case 'removeLine':
           return apiDelete<PayrollRunDto>(`${base}/lines/${a.lineId}`);
+        case 'voidPayment':
+          return apiPost<PayrollRunDto>(`${base}/payments/${a.paymentId}/void`, a.input);
+        case 'reverse':
+          return apiPost<PayrollRunDto>(`${base}/reverse`, a.input);
       }
     },
     onSuccess: invalidate,

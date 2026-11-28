@@ -99,6 +99,8 @@ export const ENTITY_LABELS = {
   HR_PAY_ADJUSTMENT: 'Bonus or penalty',
   HR_PAYROLL_RUN: 'Payroll run',
   HR_PAYROLL_LINE: 'Payroll line',
+  HR_LOAN_REPAYMENT: 'Loan repayment',
+  HR_PAYROLL_PAYMENT: 'Salary payment',
 } as const;
 
 export type EntityKey = keyof typeof ENTITY_LABELS;

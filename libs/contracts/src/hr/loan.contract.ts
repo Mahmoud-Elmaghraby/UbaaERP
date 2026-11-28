@@ -7,8 +7,11 @@ const minorUnits = z.string().regex(/^\d+$/);
 
 // ── loans and advances (السلف) ─────────────────────────────────────────────
 
-/** pending → approved → active (paid out) → closed (repaid); pending/approved → rejected / cancelled. */
-export const loanStatusSchema = z.enum(['pending', 'approved', 'active', 'closed', 'rejected', 'cancelled']);
+/**
+ * pending → approved → active (paid out) → closed (repaid); pending/approved → rejected / cancelled.
+ * Migration 0145: an active loan nothing was repaid on can be voided (the money goes back).
+ */
+export const loanStatusSchema = z.enum(['pending', 'approved', 'active', 'closed', 'rejected', 'cancelled', 'voided']);
 export type LoanStatusDto = z.infer<typeof loanStatusSchema>;
 
 export const loanInstallmentSchema = z.object({
@@ -28,6 +31,10 @@ export const loanRepaymentSchema = z.object({
   date: isoDate,
   treasuryName: z.string(),
   amountMinorUnits: minorUnits,
+  /** Migration 0145: a voided repayment no longer counts; the installments it paid reopened. */
+  status: z.enum(['posted', 'voided']),
+  voidDate: isoDate.nullable(),
+  voidReason: z.string().nullable(),
 });
 export type LoanRepaymentDto = z.infer<typeof loanRepaymentSchema>;
 
@@ -55,6 +62,9 @@ export const loanSchema = loanSummarySchema.extend({
   treasuryName: z.string().nullable(),
   decidedByName: z.string().nullable(),
   decisionNote: z.string().nullable(),
+  /** Migration 0145: set on a voided loan. */
+  voidDate: isoDate.nullable(),
+  voidReason: z.string().nullable(),
   installments: z.array(loanInstallmentSchema),
   repayments: z.array(loanRepaymentSchema),
 });

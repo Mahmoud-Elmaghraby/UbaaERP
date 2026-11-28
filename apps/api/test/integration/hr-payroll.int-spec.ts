@@ -18,7 +18,7 @@ import type { FeatureAvailabilityService } from '../../src/shared/plans/feature-
 import { HrPayrollMovements } from '../../src/modules/hr/infrastructure/hr-payroll-movements';
 import { payslipLines } from '../../src/modules/hr/infrastructure/hr-print.registration';
 import { HrReportsService } from '../../src/modules/hr/application/hr-reports.service';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** HR step 6 (migration 0128): the monthly payroll run, end to end. */
 describe('HR payroll (integration, real Postgres)', () => {
@@ -115,7 +115,7 @@ describe('HR payroll (integration, real Postgres)', () => {
     const box = randomUUID();
     await db
       .insertInto('treasuries')
-      .values({ id: box, code: `PY-${s}`, name: `Box ${s}`, kind: 'cash', bank_name: null, account_number: null, iban: null, currency, chart_of_account_id: null, opening_balance_amount: '5000000', opening_balance_date: '2026-01-01', notes: null })
+      .values({ id: box, code: `PY-${s}`, name: `Box ${s}`, kind: 'cash', bank_name: null, account_number: null, iban: null, currency, chart_of_account_id: null, opening_balance_amount: '5000000', opening_balance_date: '2026-01-01', notes: null, branch_id: await mainBranchId(db) })
       .execute();
     const loan = await loans.create(db, { employeeId: e.id, amountMinorUnits: '200000', installmentCount: 2, firstMonth: '2026-03' }, null);
     await loans.approve(db, loan.id, {}, approver);

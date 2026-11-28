@@ -3,7 +3,10 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
 
-/** Salaries paid out of a treasury, for treasury balances and statements. */
+/**
+ * Salaries paid out of a treasury, for treasury balances and statements. A voided payment
+ * (migration 0145) keeps its row and adds the money coming back on the void date.
+ */
 @Injectable()
 export class HrPayrollMovements implements TreasuryMovementSource, OnModuleInit {
   constructor(private readonly registry: TreasuryMovementRegistry) {}
@@ -16,20 +19,44 @@ export class HrPayrollMovements implements TreasuryMovementSource, OnModuleInit 
     let q = db
       .selectFrom('hr_payroll_payments as p')
       .innerJoin('hr_payroll_runs as r', 'r.id', 'p.run_id')
-      .select(['p.id', 'p.number', 'p.treasury_id', 'p.paid_on', 'p.amount_minor', 'p.currency', 'p.created_at', 'p.line_count', 'r.number as run_number', 'r.pay_month'])
+      .select([
+        'p.id',
+        'p.number',
+        'p.treasury_id',
+        'p.paid_on',
+        'p.amount_minor',
+        'p.currency',
+        'p.created_at',
+        'p.line_count',
+        'p.status',
+        'p.void_date',
+        'p.voided_at',
+        'r.number as run_number',
+        'r.pay_month',
+      ])
       .where('p.amount_minor', '>', '0');
     if (treasuryId) q = q.where('p.treasury_id', '=', treasuryId);
-    return (await q.execute()).map((p) => ({
-      treasuryId: p.treasury_id,
-      date: p.paid_on,
-      amountMinor: -BigInt(p.amount_minor),
-      currency: p.currency,
-      kind: 'payroll',
-      documentId: p.id,
-      number: p.number,
-      counterparty: `${p.run_number} — ${p.pay_month.slice(0, 7)}`,
-      description: `${p.line_count}`,
-      sequence: new Date(p.created_at).toISOString(),
-    }));
+    const out: TreasuryMovement[] = [];
+    for (const p of await q.execute()) {
+      const base = {
+        treasuryId: p.treasury_id,
+        currency: p.currency,
+        documentId: p.id,
+        number: p.number,
+        counterparty: `${p.run_number} — ${p.pay_month.slice(0, 7)}`,
+        description: `${p.line_count}`,
+      };
+      out.push({ ...base, date: p.paid_on, amountMinor: -BigInt(p.amount_minor), kind: 'payroll', sequence: new Date(p.created_at).toISOString() });
+      if (p.status === 'voided' && p.void_date) {
+        out.push({
+          ...base,
+          date: p.void_date,
+          amountMinor: BigInt(p.amount_minor),
+          kind: 'payroll_void',
+          sequence: new Date(p.voided_at ?? p.created_at).toISOString(),
+        });
+      }
+    }
+    return out;
   }
 }

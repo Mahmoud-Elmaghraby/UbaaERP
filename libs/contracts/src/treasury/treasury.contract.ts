@@ -206,6 +206,10 @@ export const treasuryMovementKindSchema = z.enum([
   'employee_loan',
   'employee_loan_repayment',
   'payroll',
+  /** Migration 0145: a voided loan payout / cash repayment / salary payment, on its void date. */
+  'employee_loan_void',
+  'employee_loan_repayment_void',
+  'payroll_void',
   /** Migration 0132: a manual journal line naming the treasury. */
   'journal_entry',
 ]);

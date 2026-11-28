@@ -18,6 +18,7 @@ import { todayIso } from '../../lib/format-date';
 /**
  * Voiding a posted receipt / supplier payment (migration 0141): a reason (required) and the void
  * date — the day the reversing entry is booked (today by default, never before the payment date).
+ * HR reversals (migration 0145) reuse it with their own title, default date and button.
  */
 export function VoidPaymentDialog({
   open,
@@ -27,6 +28,9 @@ export function VoidPaymentDialog({
   description,
   busy,
   onConfirm,
+  title,
+  confirmLabel,
+  defaultDate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,17 +39,21 @@ export function VoidPaymentDialog({
   description: string;
   busy: boolean;
   onConfirm: (input: { reason: string; date: string }) => Promise<boolean>;
+  title?: string;
+  confirmLabel?: string;
+  /** Today when omitted. */
+  defaultDate?: string;
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useState(defaultDate ?? todayIso());
 
   useEffect(() => {
     if (open) {
       setReason('');
-      setDate(todayIso());
+      setDate(defaultDate ?? todayIso());
     }
-  }, [open]);
+  }, [open, defaultDate]);
 
   const valid = reason.trim().length >= 3 && Boolean(date) && (!paymentDate || date >= paymentDate.slice(0, 10));
 
@@ -58,7 +66,7 @@ export function VoidPaymentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t('payments.void.title', { number })}</DialogTitle>
+          <DialogTitle>{title ?? t('payments.void.title', { number })}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -90,7 +98,7 @@ export function VoidPaymentDialog({
             {t('common.cancel')}
           </Button>
           <Button type="button" variant="destructive" disabled={busy || !valid} onClick={() => void submit()}>
-            {t('payments.void.confirm')}
+            {confirmLabel ?? t('payments.void.confirm')}
           </Button>
         </DialogFooter>
       </DialogContent>

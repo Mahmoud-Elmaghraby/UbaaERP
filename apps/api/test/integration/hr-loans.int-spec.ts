@@ -9,7 +9,7 @@ import { TreasuryMovementRegistry } from '../../src/shared/treasury/treasury-mov
 import { EmployeesService } from '../../src/modules/hr/application/employees.service';
 import { LoansService } from '../../src/modules/hr/application/loans.service';
 import { HrLoanMovements } from '../../src/modules/hr/infrastructure/hr-loan-movements';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** HR step 5 (migration 0127): loans through a treasury, and bonuses/penalties. */
 describe('HR loans (integration, real Postgres)', () => {
@@ -58,6 +58,7 @@ describe('HR loans (integration, real Postgres)', () => {
         opening_balance_amount: openingMinor,
         opening_balance_date: '2026-01-01',
         notes: null,
+        branch_id: await mainBranchId(db),
       })
       .execute();
     return id;
