@@ -5,7 +5,7 @@
    1. ~~#31 branch bypass on manual movements~~ (done 2026-11-28)
    2. ~~#57 / #61 sales role separation and reps' "own records only"~~ (done 2026-11-28, 0146)
    3. ~~#58 audit trail gaps~~ (done 2026-11-28, 0147)
-   4. #59 / #60 / #82 / #83 large-data lists and paging
+   4. ~~#59 / #60 / #82 / #83 large-data lists and paging~~ (done 2026-11-28, 0148–0150)
    5. #71–74 purchases: discounts, flexible returns, draft editing, invoice list
    6. #85 FEFO lots written back to the delivery
    7. #88 returns to a damaged / expired location

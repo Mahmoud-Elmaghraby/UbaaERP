@@ -136,7 +136,7 @@ export function DateRangeFilter({ from, to, onChange }: { from: string | null; t
 }
 
 /** "١٢٣ فاتورة · الإجمالي … · المتبقي …" for the whole filtered result, per currency. */
-export function ListTotals({ totals, countLabel, outstandingLabel }: { totals: PageCurrencyTotalsDto[]; countLabel: (count: number) => string; outstandingLabel: string }) {
+export function ListTotals({ totals, countLabel, outstandingLabel }: { totals: PageCurrencyTotalsDto[]; countLabel: (count: number) => string; outstandingLabel?: string }) {
   const { t } = useTranslation();
   const lines = useMemo(() => totals.filter((row) => row.count > 0), [totals]);
   if (lines.length === 0) return null;
@@ -148,9 +148,11 @@ export function ListTotals({ totals, countLabel, outstandingLabel }: { totals: P
           <span className="text-muted-foreground">
             {t('list.totals.total')}: <Amount value={row.totalMinorUnits} currency={row.currency} />
           </span>
-          <span className="text-muted-foreground">
-            {outstandingLabel}: <Amount value={row.outstandingMinorUnits} currency={row.currency} />
-          </span>
+          {outstandingLabel ? (
+            <span className="text-muted-foreground">
+              {outstandingLabel}: <Amount value={row.outstandingMinorUnits} currency={row.currency} />
+            </span>
+          ) : null}
         </div>
       ))}
     </div>

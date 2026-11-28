@@ -93,7 +93,7 @@ export const purchasesRoutes: RouteObject[] = [
       { path: 'purchase-returns/:id', element: <PurchaseReturnPage /> },
       { path: 'debit-notes', element: <DebitNotesPage /> },
       { path: 'debit-notes/:id', element: <DebitNotePage /> },
-      { path: 'financial-debit-notes', element: <Navigate to="/purchases/debit-notes?type=financial" replace /> },
+      { path: 'financial-debit-notes', element: <Navigate to="/purchases/debit-notes?status=financial" replace /> },
       { path: 'financial-debit-notes/new', element: <FinancialDebitNoteEditorPage /> },
       { path: 'financial-debit-notes/:id', element: <FinancialDebitNotePage /> },
       { path: 'purchase-invoices', element: <PurchaseInvoicesPage /> },

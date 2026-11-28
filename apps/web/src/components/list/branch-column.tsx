@@ -92,27 +92,34 @@ export function useBranchInfo(
   return name ? [{ label: t("branches.label"), value: name }] : [];
 }
 
-/** A report filter: "كل الفروع" or one branch, kept in the page's URL. Hidden with a single branch. */
+/**
+ * A report / list filter: "كل الفروع" or one branch, kept in the page's URL. Hidden with a single branch.
+ * `compact` drops the label above it (a list toolbar).
+ */
 export function BranchFilter({
   value,
   onChange,
+  compact,
 }: {
   value: string | null;
   onChange: (branchId: string | null) => void;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const { data: branches = [] } = useBranches();
   if (branches.length < 2) return null;
   return (
-    <label className="grid gap-1">
-      <span className="text-xs font-medium text-muted-foreground">
-        {t("branches.label")}
-      </span>
+    <label className={compact ? "contents" : "grid gap-1"}>
+      {compact ? null : (
+        <span className="text-xs font-medium text-muted-foreground">
+          {t("branches.label")}
+        </span>
+      )}
       <Select
         value={value ?? ALL}
         onValueChange={(v) => onChange(v === ALL ? null : v)}
       >
-        <SelectTrigger className="h-9 w-44">
+        <SelectTrigger className="h-9 w-44" aria-label={t("branches.label")}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

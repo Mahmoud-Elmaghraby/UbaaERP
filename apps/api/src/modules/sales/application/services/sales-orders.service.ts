@@ -35,6 +35,8 @@ import { resolveSalesRepId } from './sales-reps.service';
 import { CustomerCreditService } from './customer-credit.service';
 import { SalesLimitsService } from './sales-limits.service';
 import type { SalesLimitsCheckDto } from '@erp-platform/contracts';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 @Injectable()
 export class SalesOrdersService {
@@ -75,7 +77,21 @@ export class SalesOrdersService {
 
   /** The list plus each order's total (both discount levels) — all lines read in one query. */
   async listWithTotals(db: Kysely<TenantDatabase>): Promise<(SalesOrder & { totalAmount: Money | null })[]> {
-    const orders = await this.orders.list(db);
+    return this.withTotals(db, await this.orders.list(db));
+  }
+
+  /** One page of the list (gap #59), each row with its total — only the page's lines are read. */
+  async page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SalesOrder & { customerName: string; invoicedMinorUnits: string } & { totalAmount: Money | null }>> {
+    const result = await this.orders.listPage(db, filters, scope, page);
+    return { ...result, rows: await this.withTotals(db, result.rows) };
+  }
+
+  private async withTotals<T extends SalesOrder>(db: Kysely<TenantDatabase>, orders: T[]): Promise<(T & { totalAmount: Money | null })[]> {
     const lines = await this.lines.listBySalesOrderIds(db, orders.map((o) => o.id));
     const byOrder = new Map<string, typeof lines>();
     for (const line of lines) {

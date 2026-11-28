@@ -30,7 +30,7 @@ import {
 import { CheckCircle2 } from 'lucide-react';
 
 import { useBaseCurrency, useCustomFieldDefinitions } from '../../../settings/queries';
-import { useCustomers } from '../../api/customers/queries';
+import { useCustomer } from '../../api/customers/queries';
 import { useCreatePaymentReceived } from '../../api/payments-received/queries';
 import { useSalesInvoiceRegister } from '../../api/sales-invoices/queries';
 import { CustomerPicker } from '../../lib/customer-picker';
@@ -98,7 +98,6 @@ function PaymentReceivedEditor() {
   const requestedCustomerId = params.get('customerId') ?? '';
   const requestedInvoiceId = params.get('invoiceId');
   const baseCurrency = useBaseCurrency();
-  const { data: customers } = useCustomers();
   const { data: definitions } = useCustomFieldDefinitions(PAYMENT_RECEIVED_ENTITY_TYPE);
   const createPayment = useCreatePaymentReceived();
   const actions = usePaymentReceivedActions();
@@ -145,7 +144,7 @@ function PaymentReceivedEditor() {
   const amountMinor = toMinor(amountText ?? '');
 
   // The customer's currency once known (also for a preselected customer).
-  const customer = (customers ?? []).find((c) => c.id === customerId);
+  const { data: customer } = useCustomer(customerId || null);
   useEffect(() => {
     if (customer?.defaultCurrency && !form.getFieldState('currency').isDirty) {
       form.setValue('currency', customer.defaultCurrency);

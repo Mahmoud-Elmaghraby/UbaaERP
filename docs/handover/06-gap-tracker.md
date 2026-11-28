@@ -12,8 +12,8 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 | Status | Count |
 |---|---|
-| Done | 41 |
-| Partly done | 2 (#19, #59) |
+| Done | 42 |
+| Partly done | 2 (#19, #103) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
 | Open | 59 |
 
@@ -85,7 +85,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 56 | Platform | crit | A | Switching a module off silently drops postings | **done** |
 | 57 | Platform | high | A | Sales permissions can't separate warehouse / rep / accountant / collector | **done** 0146 |
 | 58 | Platform | high | A | Audit trail misses treasury, customer edits, price lists, prices | **done** 0147 |
-| 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | **partly done** 0149: the sales / purchase invoice lists page and filter by branch and own records in SQL; the other lists follow in phase 3 |
+| 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | **done** 0149 / 0150: every large list is server-paged (newest first, 50 a page; customers / suppliers / products by name) with status tabs and counts, date / branch / customer-or-supplier filters, search (Arabic spelling folded), totals of the whole result and Excel export, scoped by branch and reps' own records in SQL: sales and purchase invoices, quotations, sales orders, deliveries, sales returns, credit notes (both kinds), receipts, cheques (both sides, with SQL cards), customers, purchase orders, goods receipts, purchase returns, debit notes (both kinds), supplier payments, requisitions, RFQs, suppliers, products. Customer / supplier pickers search the server; forms read only the chosen party. Left: the RFQ supplier checklist still loads every supplier |
 | 60 | Platform | high | A | Home page downloads every invoice to count drafts | **done**: counts from one-row pages; low stock filtered on the server |
 | 61 | Platform | high | A | No "own records only" scope for reps | **done** 0146 |
 | 62 | Platform | med | B | No attachments on cheques, deliveries, receipts, vouchers, GRNs, transfers | open |
@@ -129,7 +129,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 100 | Treasury | high | A | Voucher cancellation booked to the main branch | **done** |
 | 101 | Treasury | high | A | Default cash box company-wide (shop cash lands in HQ) | open |
 | 102 | Treasury | high | A | Branch users can't send cash to HQ / see received transfers | open |
-| 103 | Treasury | high | A | Cheque registers ignore branch access | open |
+| 103 | Treasury | high | A | Cheque registers ignore branch access | **partly done** (#59): both cheque lists and their cards are branch- (and reps' own-records-) scoped in SQL; collecting / bouncing / clearing a cheque by id is not yet branch-checked |
 | 104 | Treasury | high | A | No per-user treasury access | open |
 | 105 | Treasury | med | B | Voucher cancel needs no separate permission | open |
 | 106 | Treasury | med | B | Balances load every movement in memory under a lock | open |
@@ -143,7 +143,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 1. ~~#31~~ (done 2026-11-28)
 2. ~~#57 / #61~~ (done 2026-11-28)
 3. ~~#58~~ (done 2026-11-28)
-4. #59 / #60 / #82 / #83
+4. ~~#59 / #60 / #82 / #83~~ (done 2026-11-28, 0148–0150)
 5. #71–74
 6. #85
 7. #88

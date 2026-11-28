@@ -59,6 +59,7 @@ function makeVariant(overrides: Partial<ProductVariant> = {}): ProductVariant {
 function makeMockProductRepository(): jest.Mocked<ProductRepository> {
   return {
     list: jest.fn(),
+    listPage: jest.fn(),
     findById: jest.fn(),
     findByCode: jest.fn(),
     create: jest.fn(),

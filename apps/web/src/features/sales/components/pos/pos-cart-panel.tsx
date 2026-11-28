@@ -44,7 +44,10 @@ import {
   toast,
 } from '@erp-platform/ui';
 
-import { useCustomers } from '../../api/customers/queries';
+import { useCustomer, useWalkInCustomer } from '../../api/customers/queries';
+import { useQueryClient } from '@tanstack/react-query';
+import type { CustomerDto } from '@erp-platform/contracts';
+import { apiGet } from '../../../../lib/api-client';
 import { useHoldPosCart, usePosCheckout, usePosExchange, usePosHeldCarts } from '../../api/pos/queries';
 import { useVariantLookup, useVariantLookupMap } from '../../../inventory/api/products/queries';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
@@ -141,7 +144,9 @@ function Kbd({ children }: { children: ReactNode }) {
 export function PosCartPanel({ session }: { session: PosSessionDto }) {
   const { t } = useTranslation();
   const currency = session.openingCashAmount.currency;
-  const { data: customers } = useCustomers();
+  // The walk-in and the chosen customer only — the picker searches the server (gap #59).
+  const { data: walkInRow } = useWalkInCustomer();
+  const queryClient = useQueryClient();
   const { data: catalogue } = useVariantLookup();
   const { data: inventorySettings } = useInventorySettings();
   const checkout = usePosCheckout();
@@ -157,9 +162,10 @@ export function PosCartPanel({ session }: { session: PosSessionDto }) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState<string>(WALK_IN_SENTINEL);
   const variants = useVariantLookupMap();
-  const walkInCustomer = (customers ?? []).find((c) => c.isSystemDefault);
+  const walkInCustomer = walkInRow ?? undefined;
+  const { data: chosenCustomer } = useCustomer(customerId === WALK_IN_SENTINEL ? null : customerId);
   // The walk-in sentinel stands for the tenant's Walk-in Customer, whose list applies too.
-  const pricedCustomer = customerId === WALK_IN_SENTINEL ? walkInCustomer : (customers ?? []).find((c) => c.id === customerId);
+  const pricedCustomer = customerId === WALK_IN_SENTINEL ? walkInCustomer : chosenCustomer;
   const { priceListId, setPriceListId, pricer } = useDocumentPriceList<CartLine>({
     partyPriceListId: pricedCustomer?.priceListId,
     partyId: customerId,
@@ -378,7 +384,7 @@ export function PosCartPanel({ session }: { session: PosSessionDto }) {
     }
   }
 
-  function resumeCart(cart: PosHeldCartDto) {
+  async function resumeCart(cart: PosHeldCartDto) {
     const state = fromHeldPayload(cart.payload);
     if (!state) {
       toast.error(t('pos.held.unreadable'));
@@ -386,7 +392,11 @@ export function PosCartPanel({ session }: { session: PosSessionDto }) {
     }
     const nextCustomer = state.customerId ?? WALK_IN_SENTINEL;
     const nextCustomerRow =
-      nextCustomer === WALK_IN_SENTINEL ? walkInCustomer : (customers ?? []).find((c) => c.id === nextCustomer);
+      nextCustomer === WALK_IN_SENTINEL
+        ? walkInCustomer
+        : await queryClient
+            .fetchQuery({ queryKey: ['customers', nextCustomer], queryFn: () => apiGet<CustomerDto>(`/customers/${nextCustomer}`) })
+            .catch(() => undefined);
     // Once the customer change settles the list on the customer's default, put back the cart's own list.
     restoreList.current = {
       listId: state.priceListId,

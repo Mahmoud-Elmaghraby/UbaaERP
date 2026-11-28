@@ -1,48 +1,27 @@
 import { useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { CustomerDto } from '@erp-platform/contracts';
-import { Badge, Button, Can, DataTable, PageHeader } from '@erp-platform/ui';
-import { Plus, Upload } from 'lucide-react';
+import { Badge, Button, Can } from '@erp-platform/ui';
+import { Plus, Upload, Users } from 'lucide-react';
 
-import { useCustomers } from '../../api/customers/queries';
-import { usePartyBalances } from '../../../statements/queries';
-import { StatusTabs } from '../../../../components/list/status-tabs';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
+import { minorUnitsToDecimalString } from '../../../../lib/money';
 import { SALES } from '../../../../lib/permissions';
 
 const STATUS_TABS = ['all', 'active', 'inactive'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
 
-/** العملاء — search by name / code / phone, a row opens the customer's page. */
+/**
+ * العملاء — server-paged (gap #59): by name, 50 a page, active / inactive tabs with counts, search by name / code /
+ * phone / tax number, each customer's balance (computed for the page's customers only), Excel export. A row opens
+ * the customer's page.
+ */
 export function CustomersPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const status = (params.get('status') as StatusTab | null) ?? 'all';
-  const { data: customers, isLoading } = useCustomers();
-  // One call for every customer's balance (the receivables report, zero balances included).
-  const { data: balances } = usePartyBalances('customer', { nonZeroOnly: false });
-
-  const balanceById = useMemo(
-    () => new Map((balances?.rows ?? []).map((row) => [row.partyId, row.balance])),
-    [balances],
-  );
-
-  const counts = useMemo(() => {
-    const list = customers ?? [];
-    const active = list.filter((c) => c.isActive).length;
-    return { all: list.length, active, inactive: list.length - active };
-  }, [customers]);
-
-  const rows = useMemo(
-    () =>
-      (customers ?? []).filter((c) =>
-        status === 'all' ? true : status === 'active' ? c.isActive : !c.isActive,
-      ),
-    [customers, status],
-  );
 
   const columns = useMemo<ColumnDef<CustomerDto>[]>(
     () => [
@@ -59,21 +38,22 @@ export function CustomersPage() {
       {
         id: 'phone',
         header: t('sales.customers.phone'),
-        accessorFn: (row) => row.phone ?? '',
         cell: ({ row }) =>
           row.original.phone ? <span dir="ltr">{row.original.phone}</span> : <span className="text-muted-foreground">—</span>,
       },
       {
+        id: 'salesRep',
+        header: t('salesReps.field'),
+        cell: ({ row }) => row.original.salesRepName ?? <span className="text-muted-foreground">—</span>,
+      },
+      {
         id: 'balance',
         header: () => <div className="text-end">{t('statements.balances.balance')}</div>,
-        cell: ({ row }) => {
-          const balance = balanceById.get(row.original.id);
-          return (
-            <div className={AMOUNT_CELL}>
-              <Amount value={balance?.amountMinorUnits} currency={balance?.currency} zeroAsDash />
-            </div>
-          );
-        },
+        cell: ({ row }) => (
+          <div className={AMOUNT_CELL}>
+            <Amount value={row.original.balanceMinorUnits} currency={row.original.defaultCurrency} zeroAsDash />
+          </div>
+        ),
       },
       {
         id: 'isActive',
@@ -85,52 +65,64 @@ export function CustomersPage() {
         ),
       },
     ],
-    [t, balanceById],
+    [t],
+  );
+
+  const newButton = (
+    <Can permission={SALES.create}>
+      <Button asChild>
+        <Link to="/sales/customers/new">
+          <Plus className="me-1 h-4 w-4" />
+          {t('sales.customers.newCustomer')}
+        </Link>
+      </Button>
+    </Can>
   );
 
   return (
-    <div className="grid gap-5">
-      <PageHeader
-        title={t('sales.tabs.customers')}
-        description={t('sales.customers.subtitle')}
-        actions={
-          <Can permission={SALES.create}>
-            <>
-              <Button variant="outline" asChild>
-                <Link to="/sales/customers/import">
-                  <Upload className="me-1 h-4 w-4" />
-                  {t('sales.customerImport.button')}
-                </Link>
-              </Button>
-              <Button asChild>
-                <Link to="/sales/customers/new">
-                  <Plus className="me-1 h-4 w-4" />
-                  {t('sales.customers.newCustomer')}
-                </Link>
-              </Button>
-            </>
-          </Can>
-        }
-      />
-      <DataTable
-        columns={columns}
-        data={rows}
-        isLoading={isLoading}
-        searchable
-        searchPlaceholder={t('sales.customers.search')}
-        onRowClick={(customer) => navigate(`/sales/customers/${customer.id}`)}
-        toolbar={
-          <StatusTabs
-            tabs={STATUS_TABS}
-            value={status}
-            onChange={(tab) => setParams(tab === 'all' ? {} : { status: tab }, { replace: true })}
-            label={(tab) =>
-              tab === 'all' ? t('common.all') : tab === 'active' ? t('common.active') : t('common.inactive')
-            }
-            counts={customers ? counts : undefined}
-          />
-        }
-      />
-    </div>
+    <ServerDocumentList<CustomerDto, StatusTab>
+      title={t('sales.tabs.customers')}
+      description={t('sales.customers.subtitle')}
+      newButton={newButton}
+      headerActions={
+        <Can permission={SALES.create}>
+          <Button variant="outline" asChild>
+            <Link to="/sales/customers/import">
+              <Upload className="me-1 h-4 w-4" />
+              {t('sales.customerImport.button')}
+            </Link>
+          </Button>
+        </Can>
+      }
+      path="/customers"
+      queryKey={['customers']}
+      tabs={STATUS_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('common.all') : tab === 'active' ? t('common.active') : t('common.inactive'))}
+      branches={false}
+      dates={false}
+      columns={columns}
+      searchPlaceholder={t('sales.customers.search')}
+      onRowClick={(customer) => navigate(`/sales/customers/${customer.id}`)}
+      empty={{ icon: <Users />, title: t('sales.tabs.customers'), description: t('sales.customers.subtitle') }}
+      exportSpec={{
+        fileName: 'customers',
+        header: [
+          t('sales.customers.code'),
+          t('sales.customers.name'),
+          t('sales.customers.phone'),
+          t('salesReps.field'),
+          t('statements.balances.balance'),
+          t('common.status'),
+        ],
+        row: (row) => [
+          row.code,
+          row.name,
+          row.phone ?? '',
+          row.salesRepName ?? '',
+          row.balanceMinorUnits !== undefined ? Number(minorUnitsToDecimalString(row.balanceMinorUnits)) : null,
+          row.isActive ? t('common.active') : t('common.inactive'),
+        ],
+      }}
+    />
   );
 }

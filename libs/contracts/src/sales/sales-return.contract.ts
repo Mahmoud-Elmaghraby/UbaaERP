@@ -29,6 +29,11 @@ export const salesReturnSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59): the delivery, the customer, and the value of the return's credit note (if issued). */
+  deliveryNumber: z.string().optional(),
+  customerName: z.string().optional(),
+  currency: z.string().nullable().optional(),
+  totalMinorUnits: z.string().nullable().optional(),
 });
 export type SalesReturnDto = z.infer<typeof salesReturnSchema>;
 

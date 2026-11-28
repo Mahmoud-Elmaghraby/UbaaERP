@@ -3,6 +3,8 @@ import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { SALES_RETURN_REPOSITORY, type SalesReturnRepository } from '../ports/sales-return.repository';
 import {
   SALES_RETURN_LINE_REPOSITORY,
@@ -70,6 +72,16 @@ export class SalesReturnsService {
     private readonly creditNotes: SalesCreditNotesService,
     private readonly limits: SalesLimitsService,
   ) {}
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SalesReturn & { deliveryNumber: string; customerName: string; currency: string | null; totalMinorUnits: string | null }>> {
+    return this.returns.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<SalesReturn[]> {
     return this.returns.list(db);

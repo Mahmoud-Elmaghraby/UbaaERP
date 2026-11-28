@@ -8,6 +8,19 @@ import type {
 } from '../../application/ports/quotation.repository';
 import type { Quotation, QuotationStatus } from '../../domain/quotation.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+const LIST: DocumentListSpec = {
+  from: 'quotations d JOIN customers c ON c.id = d.customer_id',
+  extraColumns: 'c.name AS party_name',
+  dateExpr: 'd.created_at::date',
+  branchColumn: 'd.branch_id',
+  docRepColumn: null,
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'd.customer_id',
+  searchColumns: ['d.quotation_number', 'c.name'],
+};
 
 function toDomain(row: Selectable<QuotationsTable>): Quotation {
   return {
@@ -28,6 +41,16 @@ export class KyselyQuotationRepository implements QuotationRepository {
   async list(db: Kysely<TenantDatabase>): Promise<Quotation[]> {
     const rows = await db.selectFrom('quotations').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Quotation & { customerName: string }>> {
+    const result = await pageDocuments<Selectable<QuotationsTable> & { party_name: string }>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map((row) => ({ ...toDomain(row), customerName: row.party_name })) };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<Quotation | null> {

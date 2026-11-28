@@ -53,6 +53,7 @@ import {
   serverPaging,
   useServerListParams,
 } from "../../../../components/list/server-list";
+import { PartyFilter } from "../../../../components/list/server-document-list";
 import { useBranches } from "../../../settings/queries";
 import { downloadXlsx } from "../../../../lib/xlsx";
 import { minorUnitsToDecimalString } from "../../../../lib/money";
@@ -69,7 +70,7 @@ const ALL_REPS = "__all__";
 const NO_REP = "__none__";
 const ALL_BRANCHES = "__all__";
 /** URL params that filter the list (a change goes back to page 1). */
-const FILTER_KEYS = ["status", "from", "to", "rep", "branch"] as const;
+const FILTER_KEYS = ["status", "from", "to", "rep", "branch", "party"] as const;
 
 function isUnpaid(row: SalesInvoiceRegisterRowDto): boolean {
   return row.status === "posted" && BigInt(row.outstandingMinorUnits) > 0n;
@@ -99,6 +100,7 @@ export function SalesInvoicesPage() {
       salesRepId: repFilter !== ALL_REPS && repFilter !== NO_REP ? repFilter : undefined,
       withoutRep: repFilter === NO_REP ? true : undefined,
       branchId: branchFilter !== ALL_BRANCHES ? branchFilter : undefined,
+      customerId: params.get("party") ?? undefined,
       q: list.committedSearch || undefined,
     }),
     [params, status, repFilter, branchFilter, list.committedSearch],
@@ -409,6 +411,7 @@ export function SalesInvoicesPage() {
                 </SelectContent>
               </Select>
             ) : null}
+            <PartyFilter kind="customerId" value={params.get("party")} onChange={(id) => update({ party: id })} />
             <DateRangeFilter
               from={params.get("from")}
               to={params.get("to")}

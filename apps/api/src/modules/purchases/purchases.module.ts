@@ -61,6 +61,7 @@ import { PurchaseDebitNotesService } from './application/services/purchase-debit
 import { PurchaseInvoicesService } from './application/services/purchase-invoices.service';
 import { PurchaseInvoiceRegisterService } from './application/services/purchase-invoice-register.service';
 import { SupplierPaymentsService } from './application/services/supplier-payments.service';
+import { IssuedChequesService } from './application/services/issued-cheques.service';
 import { FinancialDebitNotesService } from './application/services/financial-debit-notes.service';
 import { PurchaseInvoiceVoidService } from './application/services/purchase-invoice-void.service';
 
@@ -203,6 +204,7 @@ import { PurchasesLedgerChecks } from './infrastructure/statements/purchases-led
     PurchaseInvoicesService,
     PurchaseInvoiceRegisterService,
     SupplierPaymentsService,
+    IssuedChequesService,
     FinancialDebitNotesService,
     PurchaseInvoiceVoidService,
     PurchasesEventPublisher,

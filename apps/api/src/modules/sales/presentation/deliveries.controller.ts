@@ -24,8 +24,11 @@ import { DeliveriesService } from '../application/services/deliveries.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
-function deliveryToDto(delivery: Delivery & { salesOrderNumber?: string; customerName?: string }): DeliveryDto {
+function deliveryToDto(delivery: Delivery & { salesOrderNumber?: string; customerName?: string; warehouseName?: string }): DeliveryDto {
   return deliverySchema.parse(delivery);
 }
 
@@ -45,13 +48,24 @@ export class DeliveriesController {
     private readonly events: SalesEventPublisher,
   ) {}
 
+  /**
+   * With `limit`: one page of the filtered list (gap #59), branch (by warehouse) and reps' own-records limits applied
+   * in SQL. Without: the plain list (an order's deliveries, pickers).
+   */
   @Get()
   @RequireAnyPermission(S.view, S.deliveriesView)
   async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
     @Query('salesOrderId') salesOrderId?: string,
-  ): Promise<DeliveryDto[]> {
+  ): Promise<DeliveryDto[] | DocumentPageDto<DeliveryDto>> {
     const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows.map(deliveryToDto), paging);
+    }
     const deliveries = salesOrderId
       ? await this.service.listBySalesOrderId(db, salesOrderId)
       : await this.service.list(db);

@@ -30,7 +30,7 @@ import {
 import { CheckCircle2 } from 'lucide-react';
 
 import { useBaseCurrency, useCustomFieldDefinitions } from '../../../settings/queries';
-import { useSuppliers } from '../../api/suppliers/queries';
+import { useSupplier } from '../../api/suppliers/queries';
 import { useCreateSupplierPayment, useSupplierOutstandingInvoices } from '../../api/supplier-payments/queries';
 import { useReceivedCheques } from '../../../sales/api/cheques/queries';
 import { SupplierPicker } from '../../lib/supplier-picker';
@@ -104,7 +104,6 @@ function SupplierPaymentEditor() {
   const [params] = useSearchParams();
   const requestedInvoiceId = params.get('invoiceId');
   const baseCurrency = useBaseCurrency();
-  const { data: suppliers } = useSuppliers();
   const { data: definitions } = useCustomFieldDefinitions(SUPPLIER_PAYMENT_ENTITY_TYPE);
   const createPayment = useCreateSupplierPayment();
   const actions = useSupplierPaymentActions();
@@ -148,7 +147,7 @@ function SupplierPaymentEditor() {
   const currency = form.watch('currency');
   const paymentMethod = form.watch('paymentMethod');
   const amountMinor = toMinor(form.watch('amount') ?? '');
-  const supplier = suppliers?.find((s) => s.id === supplierId);
+  const { data: supplier } = useSupplier(supplierId || null);
   const isCheque = paymentMethod === 'check';
   const endorsing = isCheque && chequeMode === 'endorse';
 

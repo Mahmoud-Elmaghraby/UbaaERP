@@ -15,6 +15,16 @@ export function useSupplier(id: string | null | undefined) {
   });
 }
 
+/** Whether there is at least one active supplier (the one-row page's total), for "add a supplier first" states (gap #59). */
+export function useHasSuppliers(enabled = true) {
+  return useQuery({
+    queryKey: ['suppliers', 'any'],
+    queryFn: () => apiGet<{ total: number }>('/suppliers?limit=1&offset=0&status=active'),
+    select: (page) => page.total > 0,
+    enabled,
+  });
+}
+
 export function useCreateSupplier() {
   const queryClient = useQueryClient();
   return useMutation({

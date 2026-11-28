@@ -9,6 +9,20 @@ import type {
 } from '../../application/ports/sales-order.repository';
 import type { DiscountType, SalesOrder, SalesOrderStatus } from '../../domain/sales-order.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+const LIST: DocumentListSpec = {
+  from: 'sales_orders d JOIN customers c ON c.id = d.customer_id',
+  extraColumns: `c.name AS party_name,
+    (SELECT COALESCE(SUM(si.grand_total), 0) FROM sales_invoices si WHERE si.sales_order_id = d.id AND si.status <> 'cancelled')::text AS invoiced_total`,
+  dateExpr: 'd.created_at::date',
+  branchColumn: 'd.branch_id',
+  docRepColumn: 'd.sales_rep_id',
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'd.customer_id',
+  searchColumns: ['d.so_number', 'c.name'],
+};
 
 function toDomain(row: Selectable<SalesOrdersTable>): SalesOrder {
   return {
@@ -37,6 +51,19 @@ export class KyselySalesOrderRepository implements SalesOrderRepository {
   async list(db: Kysely<TenantDatabase>): Promise<SalesOrder[]> {
     const rows = await db.selectFrom('sales_orders').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SalesOrder & { customerName: string; invoicedMinorUnits: string }>> {
+    const result = await pageDocuments<Selectable<SalesOrdersTable> & { party_name: string; invoiced_total: string }>(db, LIST, filters, scope, page);
+    return {
+      ...result,
+      rows: result.rows.map((row) => ({ ...toDomain(row), customerName: row.party_name, invoicedMinorUnits: row.invoiced_total })),
+    };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<SalesOrder | null> {

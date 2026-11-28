@@ -14,6 +14,12 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto, type PurchaseDebitNoteRegisterRowDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage } from '../../../shared/list-scope/paged-documents';
+import { PurchaseInvoiceRegisterService } from '../application/services/purchase-invoice-register.service';
+import { CurrentUser } from '../../../shared/auth/current-user.decorator';
+import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import {
   PurchaseDebitNotesService,
@@ -44,8 +50,25 @@ function noteWithLinesToDto(note: DebitNoteRecord): PurchaseDebitNoteWithLinesDt
 export class PurchaseDebitNotesController {
   constructor(
     private readonly service: PurchaseDebitNotesService,
+    private readonly purchaseRegister: PurchaseInvoiceRegisterService,
     private readonly connections: TenantConnectionManager,
   ) {}
+
+  /**
+   * Debit notes of both kinds — return and financial — one page of the merged list (gap #59): kind tab (`status` =
+   * 'return' / 'financial'), supplier, dates, branch, search, with totals of the whole result; branch limits in SQL.
+   */
+  @Get('register')
+  @RequirePermissions(PU.view)
+  async register(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
+  ): Promise<DocumentPageDto<PurchaseDebitNoteRegisterRowDto>> {
+    const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE) ?? { limit: LIST_PAGE_DEFAULT_SIZE, offset: 0 };
+    return this.purchaseRegister.debitNotePage(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+  }
 
   @Get()
   @RequirePermissions(PU.view)

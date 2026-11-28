@@ -23,6 +23,8 @@ import { FeatureAvailabilityService } from '../../../../shared/plans/feature-ava
 import { FEATURE_KEYS } from '../../../../shared/plans/feature-catalog';
 import { assertCurrencyAllowedForTenant } from '../../../../shared/plans/currency-gate';
 import { ProductUnitResolver } from '../../../../shared/catalog/product-unit-resolver';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 @Injectable()
 export class QuotationsService {
@@ -59,7 +61,21 @@ export class QuotationsService {
 
   /** The list plus each quotation's total — all lines read in one query. */
   async listWithTotals(db: Kysely<TenantDatabase>): Promise<(Quotation & { totalAmount: Money | null })[]> {
-    const quotations = await this.quotations.list(db);
+    return this.withTotals(db, await this.quotations.list(db));
+  }
+
+  /** One page of the list (gap #59), each row with its total — only the page's lines are read. */
+  async page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Quotation & { customerName: string; totalAmount: Money | null }>> {
+    const result = await this.quotations.listPage(db, filters, scope, page);
+    return { ...result, rows: await this.withTotals(db, result.rows) };
+  }
+
+  private async withTotals<T extends Quotation>(db: Kysely<TenantDatabase>, quotations: T[]): Promise<(T & { totalAmount: Money | null })[]> {
     const lines = await this.lines.listByQuotationIds(db, quotations.map((q) => q.id));
     const byQuotation = new Map<string, typeof lines>();
     for (const line of lines) {

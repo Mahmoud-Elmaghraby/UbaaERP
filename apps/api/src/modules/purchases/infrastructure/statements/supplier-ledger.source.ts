@@ -40,13 +40,16 @@ export class SupplierLedgerSource implements PartyLedgerSource {
     return rows.map(toParty);
   }
 
-  async listEntries(db: Kysely<TenantDatabase>, supplierId: string | null): Promise<PartyLedgerSourceEntry[]> {
+  async listEntries(db: Kysely<TenantDatabase>, supplierId: string | readonly string[] | null): Promise<PartyLedgerSourceEntry[]> {
+    // One party, several (a page of a list, gap #59) or every party (null).
+    const ids = supplierId === null ? null : typeof supplierId === 'string' ? [supplierId] : [...supplierId];
+    if (ids && ids.length === 0) return [];
     const entries: PartyLedgerSourceEntry[] = [];
 
     let suppliers = db
       .selectFrom('suppliers')
       .select(['id', 'opening_balance_amount', 'opening_balance_currency', 'opening_balance_date', 'default_currency', 'payment_terms_days']);
-    if (supplierId) suppliers = suppliers.where('id', '=', supplierId);
+    if (ids) suppliers = suppliers.where('id', 'in', ids);
     const supplierRows = await suppliers.execute();
     const terms = new Map(supplierRows.map((s) => [s.id, s.payment_terms_days]));
     for (const s of supplierRows) {
@@ -61,7 +64,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       .select(['pi.id', 'pi.invoice_number', 'pi.supplier_invoice_number', 'pi.invoice_date', 'pi.due_date', 'pi.created_at', 'po.supplier_id', 'pi.grand_total', 'pi.total_currency'])
       .where('pi.status', '=', 'posted')
       .where('pi.grand_total', 'is not', null);
-    if (supplierId) invoices = invoices.where('po.supplier_id', '=', supplierId);
+    if (ids) invoices = invoices.where('po.supplier_id', 'in', ids);
     for (const invoice of await invoices.execute()) {
       const total = Money.fromMinorUnits(BigInt(invoice.grand_total!), invoice.total_currency!);
       const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
@@ -86,7 +89,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       .innerJoin('purchase_returns as pr', 'pr.id', 'dn.purchase_return_id')
       .select(['dn.id', 'dn.debit_note_number', 'dn.supplier_id', 'dn.debit_note_date', 'dn.currency', 'dn.created_at', 'pr.return_number', 'dn.grand_total'])
       .where('dn.grand_total', 'is not', null);
-    if (supplierId) debitNotes = debitNotes.where('dn.supplier_id', '=', supplierId);
+    if (ids) debitNotes = debitNotes.where('dn.supplier_id', 'in', ids);
     for (const note of await debitNotes.execute()) {
       entries.push({
         partyId: note.supplier_id,
@@ -108,7 +111,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       .selectFrom('financial_debit_notes')
       .select(['id', 'note_number', 'supplier_id', 'note_date', 'reference', 'total_amount', 'currency', 'status', 'void_date', 'void_reason', 'created_at'])
       .where('status', 'in', ['posted', 'voided']);
-    if (supplierId) notes = notes.where('supplier_id', '=', supplierId);
+    if (ids) notes = notes.where('supplier_id', 'in', ids);
     for (const note of await notes.execute()) {
       const noteDate = toIsoDay(note.note_date);
       entries.push({
@@ -144,7 +147,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       .selectFrom('supplier_payments')
       .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason'])
       .where('status', 'in', ['posted', 'voided']);
-    if (supplierId) payments = payments.where('supplier_id', '=', supplierId);
+    if (ids) payments = payments.where('supplier_id', 'in', ids);
     for (const payment of await payments.execute()) {
       entries.push({
         partyId: payment.supplier_id,

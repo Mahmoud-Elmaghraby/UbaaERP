@@ -25,7 +25,6 @@ import {
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useGoodsReceipts } from '../../api/goods-receipts/queries';
 import { usePurchaseOrders } from '../../api/purchase-orders/queries';
-import { useSuppliers } from '../../api/suppliers/queries';
 import { useCreatePurchaseReturn } from '../../api/purchase-returns/queries';
 import { useGoodsReceiptReturnable, type ReturnableReceiptLine } from '../../hooks/purchase-returns/use-goods-receipt-returnable';
 import { ApiError } from '../../../../lib/api-client';
@@ -72,7 +71,6 @@ export function PurchaseReturnCreatePage() {
   const createReturn = useCreatePurchaseReturn();
   const { data: receipts, isLoading: receiptsLoading } = useGoodsReceipts();
   const { data: orders } = usePurchaseOrders();
-  const { data: suppliers } = useSuppliers();
   const { data: definitions, isLoading: definitionsLoading } = useCustomFieldDefinitions(PURCHASE_RETURN_ENTITY_TYPE);
   const [drafts, setDrafts] = useState<PurchaseReturnLineDrafts>({});
   const [linesError, setLinesError] = useState<string | null>(null);
@@ -81,17 +79,16 @@ export function PurchaseReturnCreatePage() {
   const returnableReceipts = useMemo(() => (receipts ?? []).filter((r) => r.status === 'confirmed'), [receipts]);
   const receiptDocuments = useMemo<PickableDocument[]>(() => {
     const orderById = new Map((orders ?? []).map((o) => [o.id, o]));
-    const supplierName = new Map((suppliers ?? []).map((s) => [s.id, s.name]));
     return returnableReceipts.map((r) => {
       const order = orderById.get(r.purchaseOrderId);
       return {
         id: r.id,
         number: r.receiptNumber,
         date: r.receivedDate ?? String(r.createdAt),
-        party: order ? (supplierName.get(order.supplierId) ?? null) : null,
+        party: order?.supplierName ?? null,
       };
     });
-  }, [returnableReceipts, orders, suppliers]);
+  }, [returnableReceipts, orders]);
 
   const formSchema = useMemo(() => {
     const staticSchema = createPurchaseReturnSchema.omit({ lines: true, customFields: true });

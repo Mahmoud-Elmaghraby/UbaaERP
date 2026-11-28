@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { findTreasury, resolvePaymentTreasury } from '../../../../shared/treasury/treasury-reader';
 import { TreasuryMovementRegistry } from '../../../../shared/treasury/treasury-movements';
@@ -77,6 +79,16 @@ export class SupplierPaymentsService {
     private readonly outboxWriter: OutboxWriterService,
     private readonly treasuryMovements: TreasuryMovementRegistry,
   ) {}
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SupplierPayment & { supplierName: string }>> {
+    return this.payments.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<SupplierPayment[]> {
     return this.payments.list(db);

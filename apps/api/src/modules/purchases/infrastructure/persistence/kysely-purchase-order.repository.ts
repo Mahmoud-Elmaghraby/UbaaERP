@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { PurchaseOrdersTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   PurchaseOrderRepository,
   CreatePurchaseOrderRow,
@@ -8,6 +10,16 @@ import type {
 } from '../../application/ports/purchase-order.repository';
 import type { PurchaseOrder, PurchaseOrderStatus } from '../../domain/purchase-order.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+
+/** The server-paged list (gap #59). */
+const LIST: DocumentListSpec = {
+  from: 'purchase_orders d JOIN suppliers s ON s.id = d.supplier_id',
+  extraColumns: 's.name AS party_name',
+  dateExpr: 'd.created_at::date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.po_number', 's.name'],
+};
 
 function toDomain(row: Selectable<PurchaseOrdersTable>): PurchaseOrder {
   return {
@@ -26,6 +38,16 @@ function toDomain(row: Selectable<PurchaseOrdersTable>): PurchaseOrder {
 }
 
 export class KyselyPurchaseOrderRepository implements PurchaseOrderRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseOrder & { supplierName: string }>> {
+    const result = await pageDocuments<Selectable<PurchaseOrdersTable> & { party_name: string }>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map((row) => ({ ...toDomain(row), supplierName: row.party_name })) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<PurchaseOrder[]> {
     const rows = await db.selectFrom('purchase_orders').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);

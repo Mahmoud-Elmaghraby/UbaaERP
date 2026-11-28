@@ -41,3 +41,29 @@ export interface PageDto<T> {
   offset: number;
   totals: PageCurrencyTotalsDto[];
 }
+
+/** The filters every server-paged document list takes (phase 3): status tab, party, document dates, branch, search. */
+export const documentPageQuerySchema = pageQuerySchema.extend({
+  status: z.string().max(40).optional(),
+  customerId: z.string().uuid().optional(),
+  supplierId: z.string().uuid().optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  branchId: z.string().uuid().optional(),
+});
+export type DocumentPageQueryDto = z.infer<typeof documentPageQuerySchema>;
+
+/** A page of documents with a count per status (key `all` = every status) for the list's tabs. */
+export function documentPageSchema<T extends z.ZodTypeAny>(item: T) {
+  return pageSchema(item).extend({ statusCounts: z.record(z.string(), z.number().int()) });
+}
+export interface DocumentPageDto<T> extends PageDto<T> {
+  statusCounts: Record<string, number>;
+}
+
+
+/** The products list (gap #59): the document-list filters plus a category (its sub-categories included). */
+export const productPageQuerySchema = documentPageQuerySchema.extend({
+  categoryId: z.string().uuid().optional(),
+});
+export type ProductPageQueryDto = z.infer<typeof productPageQuerySchema>;

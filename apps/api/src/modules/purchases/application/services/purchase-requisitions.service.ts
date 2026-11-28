@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import {
   PURCHASE_REQUISITION_REPOSITORY,
   type PurchaseRequisitionRepository,
@@ -39,6 +41,16 @@ export class PurchaseRequisitionsService {
     @Inject(PURCHASE_REQUISITION_LINE_REPOSITORY) private readonly lines: PurchaseRequisitionLineRepository,
     private readonly numberingSequences: NumberingSequencesService,
   ) {}
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseRequisition & { requesterName: string | null }>> {
+    return this.requisitions.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<PurchaseRequisition[]> {
     return this.requisitions.list(db);

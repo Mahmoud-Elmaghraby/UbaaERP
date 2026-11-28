@@ -22,6 +22,8 @@ export const rfqSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59). */
+  requisitionNumber: z.string().nullable().optional(),
 });
 export type RfqDto = z.infer<typeof rfqSchema>;
 

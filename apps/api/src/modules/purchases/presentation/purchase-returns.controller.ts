@@ -17,6 +17,9 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { PurchaseReturnsService } from '../application/services/purchase-returns.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
@@ -49,8 +52,17 @@ export class PurchaseReturnsController {
   @RequirePermissions(PU.view)
   async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
     @Query('goodsReceiptId') goodsReceiptId?: string,
-  ): Promise<PurchaseReturnDto[]> {
+  ): Promise<PurchaseReturnDto[] | DocumentPageDto<PurchaseReturnDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(returnToDto), paging);
+    }
     const db = this.connections.getClient(schema);
     const returns = goodsReceiptId
       ? await this.service.listByGoodsReceiptId(db, goodsReceiptId)

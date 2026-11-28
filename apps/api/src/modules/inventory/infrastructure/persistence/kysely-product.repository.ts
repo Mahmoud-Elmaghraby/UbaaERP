@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Selectable } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { ProductsTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type { ProductRepository } from '../../application/ports/product.repository';
 import type {
   Product,
@@ -11,6 +13,24 @@ import type {
   CreateProductInput,
   UpdateProductInput,
 } from '../../domain/product.entity';
+
+/**
+ * Products as a server-paged list (gap #59): by name, active / inactive tabs, search by code, name, a variant's SKU
+ * or barcode, or an extra (pack) barcode. Items are shared master data — no branch.
+ */
+const LIST: DocumentListSpec = {
+  from: 'products d',
+  dateExpr: 'd.created_at::date',
+  branchColumn: null,
+  searchColumns: [
+    'd.code',
+    'd.name',
+    `(SELECT string_agg(v.sku || ' ' || COALESCE(v.barcode, ''), ' ') FROM product_variants v WHERE v.product_id = d.id)`,
+    `(SELECT string_agg(b.barcode, ' ') FROM product_barcodes b JOIN product_variants v ON v.id = b.product_variant_id WHERE v.product_id = d.id)`,
+  ],
+  statusExpr: "CASE WHEN d.is_active THEN 'active' ELSE 'inactive' END",
+  orderBy: 'd.name, d.id',
+};
 
 function toDomain(row: Selectable<ProductsTable>): Product {
   return {
@@ -69,6 +89,26 @@ function masterDataColumns(input: ProductMasterDataInput) {
 }
 
 export class KyselyProductRepository implements ProductRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters & { categoryId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Product>> {
+    const narrow = filters.categoryId
+      ? [
+          sql<boolean>`d.category_id IN (
+            WITH RECURSIVE tree AS (
+              SELECT id FROM product_categories WHERE id = ${filters.categoryId}::uuid
+              UNION ALL
+              SELECT c.id FROM product_categories c JOIN tree ON c.parent_id = tree.id
+            ) SELECT id FROM tree)`,
+        ]
+      : [];
+    const result = await pageDocuments<Selectable<ProductsTable>>(db, LIST, { ...filters, narrow }, scope, page);
+    return { ...result, rows: result.rows.map(toDomain) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<Product[]> {
     const rows = await db.selectFrom('products').selectAll().orderBy('name').execute();
     return rows.map(toDomain);

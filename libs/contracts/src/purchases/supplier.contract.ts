@@ -19,6 +19,8 @@ export const supplierSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59): the balance in the supplier's currency (minor units, + = we owe). */
+  balanceMinorUnits: z.string().optional(),
 });
 export type SupplierDto = z.infer<typeof supplierSchema>;
 

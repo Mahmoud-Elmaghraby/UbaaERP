@@ -7,6 +7,22 @@ import type {
 } from '../../application/ports/sales-return.repository';
 import type { SalesReturn, SalesReturnStatus } from '../../domain/sales-return.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/** A return with its delivery, customer and the value of its credit note (stored totals, migration 0148). */
+const LIST: DocumentListSpec = {
+  from: `sales_returns d JOIN deliveries dl ON dl.id = d.delivery_id JOIN sales_orders o ON o.id = dl.sales_order_id
+    JOIN customers c ON c.id = o.customer_id LEFT JOIN sales_credit_notes cn ON cn.sales_return_id = d.id`,
+  extraColumns: 'dl.delivery_number AS delivery_number, c.name AS party_name, cn.total_currency AS note_currency, cn.grand_total::text AS note_total',
+  dateExpr: 'COALESCE(d.return_date, d.created_at::date)',
+  branchColumn: 'd.branch_id',
+  docRepColumn: 'o.sales_rep_id',
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'o.customer_id',
+  searchColumns: ['d.return_number', 'dl.delivery_number', 'c.name'],
+  money: { amount: 'cn.grand_total', currency: 'cn.total_currency' },
+};
 
 function toDomain(row: Selectable<SalesReturnsTable>): SalesReturn {
   return {
@@ -24,6 +40,27 @@ function toDomain(row: Selectable<SalesReturnsTable>): SalesReturn {
 }
 
 export class KyselySalesReturnRepository implements SalesReturnRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SalesReturn & { deliveryNumber: string; customerName: string; currency: string | null; totalMinorUnits: string | null }>> {
+    const result = await pageDocuments<
+      Selectable<SalesReturnsTable> & { delivery_number: string; party_name: string; note_currency: string | null; note_total: string | null }
+    >(db, LIST, filters, scope, page);
+    return {
+      ...result,
+      rows: result.rows.map((row) => ({
+        ...toDomain(row),
+        deliveryNumber: row.delivery_number,
+        customerName: row.party_name,
+        currency: row.note_currency,
+        totalMinorUnits: row.note_total,
+      })),
+    };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<SalesReturn[]> {
     const rows = await db.selectFrom('sales_returns').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);

@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { SupplierDto } from '@erp-platform/contracts';
 import { useHasPermission } from '@erp-platform/ui';
 
-import { useCreateSupplier, useSuppliers } from '../api/suppliers/queries';
+import { useCreateSupplier } from '../api/suppliers/queries';
 import { useBaseCurrency } from '../../settings/queries';
 import { PartyPicker } from '../../../components/party/party-picker';
 import { PURCH } from '../../../lib/permissions';
@@ -20,14 +20,13 @@ export function SupplierPicker({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const { data: suppliers } = useSuppliers();
   const canCreate = useHasPermission(PURCH.create);
   const create = useCreateSupplier();
   const currency = useBaseCurrency();
 
   return (
     <PartyPicker
-      items={suppliers}
+      remote={{ path: '/suppliers', queryKey: 'suppliers' }}
       value={value}
       onChange={onChange}
       className={className}

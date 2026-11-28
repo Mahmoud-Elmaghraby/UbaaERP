@@ -2,6 +2,8 @@ import type { Kysely } from 'kysely';
 import type { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { DiscountType, SalesOrder, SalesOrderStatus } from '../../domain/sales-order.entity';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 export interface CreateSalesOrderRow {
   /** Migration 0130: the branch; derived from its warehouse / treasury / parent document when omitted. */
@@ -30,6 +32,13 @@ export interface UpdateSalesOrderRow {
 
 export interface SalesOrderRepository {
   list(db: Kysely<TenantDatabase>): Promise<SalesOrder[]>;
+  /** One page of the list, filtered and scoped in SQL (gap #59). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SalesOrder & { customerName: string; invoicedMinorUnits: string }>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<SalesOrder | null>;
   create(db: Kysely<TenantDatabase>, input: CreateSalesOrderRow): Promise<SalesOrder>;
   update(db: Kysely<TenantDatabase>, id: string, input: UpdateSalesOrderRow): Promise<SalesOrder | null>;

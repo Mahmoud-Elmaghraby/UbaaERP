@@ -25,6 +25,11 @@ export interface ComboboxProps<T> {
   emptyText?: string;
   /** Rows rendered at most (the list is not virtualized). */
   maxResults?: number;
+  /**
+   * Server-side search: called with what the user types (and '' when the popover closes). The caller loads the
+   * matching rows into `items`; `search` then only ranks them.
+   */
+  onQueryChange?: (query: string) => void;
   disabled?: boolean;
   className?: string;
   'aria-label'?: string;
@@ -48,6 +53,7 @@ export function Combobox<T>({
   searchPlaceholder = 'بحث…',
   emptyText = 'لا توجد نتائج',
   maxResults = 50,
+  onQueryChange,
   disabled,
   className,
   'aria-label': ariaLabel,
@@ -76,6 +82,7 @@ export function Combobox<T>({
   }, [items, query, search, getLabel, maxResults]);
 
   React.useEffect(() => setActive(0), [query, open]);
+  React.useEffect(() => onQueryChange?.(query.trim()), [query, onQueryChange]);
 
   React.useEffect(() => {
     const row = listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);

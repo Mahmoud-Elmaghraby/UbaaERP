@@ -1,5 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type { GoodsReceipt, GoodsReceiptStatus } from '../../domain/goods-receipt.entity';
 
 export interface CreateGoodsReceiptRow {
@@ -15,6 +17,13 @@ export interface CreateGoodsReceiptRow {
 
 export interface GoodsReceiptRepository {
   list(db: Kysely<TenantDatabase>): Promise<GoodsReceipt[]>;
+  /** One page of the list, filtered and scoped in SQL (gap #59). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<GoodsReceipt & { purchaseOrderNumber: string; supplierName: string; warehouseName: string }>>;
   /** Receipts a purchase invoice made for itself (direct invoicing). */
   listBySourcePurchaseInvoiceId(db: Kysely<TenantDatabase>, purchaseInvoiceId: string): Promise<GoodsReceipt[]>;
   listByPurchaseOrderId(db: Kysely<TenantDatabase>, purchaseOrderId: string): Promise<GoodsReceipt[]>;

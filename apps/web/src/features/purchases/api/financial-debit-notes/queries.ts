@@ -35,6 +35,8 @@ function useInvalidate() {
     queryClient.invalidateQueries({ queryKey: KEY });
     queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
     queryClient.invalidateQueries({ queryKey: ['supplier-payments'] });
+    // The merged debit notes list (gap #59).
+    queryClient.invalidateQueries({ queryKey: ['purchase-debit-notes', 'register'] });
   };
 }
 

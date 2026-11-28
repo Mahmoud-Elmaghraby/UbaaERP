@@ -38,6 +38,8 @@ export const deliverySchema = z.object({
   /** Read side only (gap #57): the order's number and customer, for a storekeeper who can't open orders. */
   salesOrderNumber: z.string().optional(),
   customerName: z.string().optional(),
+  /** Paged list only (gap #59). */
+  warehouseName: z.string().optional(),
 });
 export type DeliveryDto = z.infer<typeof deliverySchema>;
 

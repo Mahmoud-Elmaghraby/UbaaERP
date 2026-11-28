@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   createProductSchema,
   updateProductSchema,
@@ -27,6 +27,9 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { CATALOG_READ_PERMISSIONS, INVENTORY_PERMISSIONS as P, canViewPurchasePrices, withoutPurchasePrices } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { productPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type ProductDto as ProductListDto, type ProductPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { ProductImagesService } from '../application/services/product-images.service';
 import { ProductsService } from '../application/services/products.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
@@ -48,8 +51,21 @@ export class ProductsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...CATALOG_READ_PERMISSIONS)
-  async list(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<ProductDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(productPageQuerySchema)) query: ProductPageQueryDto,
+  ): Promise<ProductDto[] | DocumentPageDto<ProductListDto>> {
     const db = this.connections.getClient(schema);
+    // With `limit`: one page of the items (gap #59) — active / inactive, category (with its sub-categories), search
+    // by code, name, SKU or barcode — with only the page's thumbnails. Without: the plain list.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, { ...documentFiltersOf(query), partyId: undefined, categoryId: query.categoryId }, await listScopeOf(db, user), paging);
+      const thumbs = await this.images.primaryThumbnailUrls(db, page.rows.map((product) => product.id));
+      const items = page.rows.map((product) => ({ ...productToDto(product), imageUrl: thumbs.get(product.id) ?? null }));
+      return toDocumentPageDto(page, canViewPurchasePrices(user.permissions) ? items : withoutPurchasePrices(items), paging);
+    }
     const imageUrls = await this.images.primaryThumbnailUrls(db);
     const products = (await this.service.list(db)).map((product) => ({
       ...productToDto(product),

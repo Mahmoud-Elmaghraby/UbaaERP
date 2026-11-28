@@ -46,7 +46,7 @@ export interface PartyLedgerSource {
   findParty(db: Kysely<TenantDatabase>, id: string): Promise<PartyInfo | null>;
   listParties(db: Kysely<TenantDatabase>): Promise<PartyInfo[]>;
   /** Every ledger entry (opening balance included) of one party, or of all parties when `partyId` is null. */
-  listEntries(db: Kysely<TenantDatabase>, partyId: string | null): Promise<PartyLedgerSourceEntry[]>;
+  listEntries(db: Kysely<TenantDatabase>, partyId: string | readonly string[] | null): Promise<PartyLedgerSourceEntry[]>;
 }
 
 const money = (minor: bigint, currency: string) => ({ amountMinorUnits: minor.toString(), currency });

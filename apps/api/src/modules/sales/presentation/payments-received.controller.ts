@@ -30,6 +30,9 @@ import { assertFeatureOn } from '../../../shared/auth/assert-feature-on';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage } from '../../../shared/list-scope/paged-documents';
 
 function paymentToDto(payment: PaymentReceived): PaymentReceivedDto {
   return paymentReceivedSchema.parse({
@@ -72,14 +75,26 @@ export class PaymentsReceivedController {
   ) {}
 
   /** Payments with customer name and allocated / unallocated amounts, for lists and an invoice's payments. */
+  /**
+   * With `limit`: one page of the receipts (gap #59) — status tab (or 'unallocated'), customer, dates, branch,
+   * search — with totals of the whole result; branch and reps' own-records limits applied in SQL. Without: the plain
+   * list (a customer's or an invoice's receipts).
+   */
   @Get('register')
   @RequirePermissions(S.view)
-  paymentRegister(
+  async paymentRegister(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
     @Query('customerId') customerId?: string,
     @Query('salesInvoiceId') salesInvoiceId?: string,
     @Query('status') status?: string,
-  ): Promise<PaymentReceivedRegisterRowDto[]> {
+  ): Promise<PaymentReceivedRegisterRowDto[] | DocumentPageDto<PaymentReceivedRegisterRowDto>> {
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const db = this.connections.getClient(schema);
+      return this.register.paymentPage(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+    }
     return this.register.payments(this.connections.getClient(schema), {
       customerId: customerId || undefined,
       salesInvoiceId: salesInvoiceId || undefined,

@@ -26,7 +26,7 @@ import {
 import { FileQuestion } from 'lucide-react';
 
 import { useBaseCurrency, useCustomFieldDefinitions } from '../../../settings/queries';
-import { useCustomers } from '../../api/customers/queries';
+import { useCustomer } from '../../api/customers/queries';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
 import { useVariantLookupMap } from '../../../inventory/api/products/queries';
 import { useCreateQuotation, useQuotation, useUpdateQuotation } from '../../api/quotations/queries';
@@ -85,7 +85,6 @@ function QuotationEditor({ quotation }: { quotation: QuotationWithLinesDto | und
   const navigate = useNavigate();
   const createQuotation = useCreateQuotation();
   const updateQuotation = useUpdateQuotation();
-  const { data: customers } = useCustomers();
   const { data: definitions } = useCustomFieldDefinitions(QUOTATION_ENTITY_TYPE);
   const baseCurrency = useBaseCurrency();
   const [lines, setLines] = useState<DirectLineDraft[]>(() =>
@@ -111,10 +110,10 @@ function QuotationEditor({ quotation }: { quotation: QuotationWithLinesDto | und
     },
   });
 
-  useNewDocumentDefaults(form, { isNew: !quotation, notesSetting: 'sales.defaultQuotationTerms', customers });
+  useNewDocumentDefaults(form, { isNew: !quotation, notesSetting: 'sales.defaultQuotationTerms' });
 
   const customerId = form.watch('customerId');
-  const customer = customers?.find((c) => c.id === customerId);
+  const { data: customer } = useCustomer(customerId || null);
   // Every line takes one currency (the backend's assertSingleCurrency): the saved
   // lines' currency when editing, otherwise the customer's.
   const currency = quotation?.lines[0]?.unitPrice.currency || customer?.defaultCurrency || baseCurrency;

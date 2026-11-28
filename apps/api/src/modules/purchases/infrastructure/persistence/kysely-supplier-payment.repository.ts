@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { SupplierPaymentsTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   SupplierPaymentRepository,
   CreateSupplierPaymentRow,
@@ -14,6 +16,17 @@ import type {
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
+/** The server-paged list (gap #59). */
+const LIST: DocumentListSpec = {
+  from: 'supplier_payments d JOIN suppliers s ON s.id = d.supplier_id',
+  extraColumns: 's.name AS party_name',
+  dateExpr: 'COALESCE(d.payment_date, d.created_at::date)',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.payment_number', 'd.reference_number', 'd.cheque_number', 's.name'],
+  money: { amount: 'd.amount_amount', currency: 'd.amount_currency' },
+};
+
 function toDomain(row: Selectable<SupplierPaymentsTable>): SupplierPayment {
   return {
     id: row.id,
@@ -48,6 +61,16 @@ function toDomain(row: Selectable<SupplierPaymentsTable>): SupplierPayment {
 }
 
 export class KyselySupplierPaymentRepository implements SupplierPaymentRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SupplierPayment & { supplierName: string }>> {
+    const result = await pageDocuments<Selectable<SupplierPaymentsTable> & { party_name: string }>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map((row) => ({ ...toDomain(row), supplierName: row.party_name })) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<SupplierPayment[]> {
     const rows = await db.selectFrom('supplier_payments').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);

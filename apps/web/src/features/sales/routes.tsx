@@ -244,7 +244,7 @@ export const salesRoutes: RouteObject[] = [
       { path: "sales-returns/:id", element: <SalesReturnDetailsPage /> },
       {
         path: "financial-credit-notes",
-        element: <Navigate to="/sales/sales-credit-notes?type=financial" replace />,
+        element: <Navigate to="/sales/sales-credit-notes?status=financial" replace />,
       },
       { path: "financial-credit-notes/new", element: <FinancialCreditNoteEditorPage /> },
       { path: "financial-credit-notes/:id", element: <FinancialCreditNotePage /> },

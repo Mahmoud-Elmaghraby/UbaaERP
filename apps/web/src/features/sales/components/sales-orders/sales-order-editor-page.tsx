@@ -25,7 +25,7 @@ import {
 import { FileQuestion } from 'lucide-react';
 
 import { useBaseCurrency, useCustomFieldDefinitions } from '../../../settings/queries';
-import { useCustomers } from '../../api/customers/queries';
+import { useCustomer } from '../../api/customers/queries';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
 import { useVariantLookupMap } from '../../../inventory/api/products/queries';
 import { useCreateSalesOrder, useSalesOrder, useUpdateSalesOrder } from '../../api/sales-orders/queries';
@@ -120,7 +120,6 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
   const navigate = useNavigate();
   const createOrder = useCreateSalesOrder();
   const updateOrder = useUpdateSalesOrder();
-  const { data: customers } = useCustomers();
   const { data: definitions } = useCustomFieldDefinitions(SALES_ORDER_ENTITY_TYPE);
   const baseCurrency = useBaseCurrency();
   const [lines, setLines] = useState<DirectLineDraft[]>(() => (order ? linesFromOrder(order) : [newDirectLine()]));
@@ -147,10 +146,10 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
     },
   });
 
-  useNewDocumentDefaults(form, { isNew: !order, notesSetting: 'sales.defaultInvoiceNotes', customers });
+  useNewDocumentDefaults(form, { isNew: !order, notesSetting: 'sales.defaultInvoiceNotes' });
 
   const customerId = form.watch('customerId');
-  const customer = customers?.find((c) => c.id === customerId);
+  const { data: customer } = useCustomer(customerId || null);
   const currency =
     order?.currency || order?.lines[0]?.unitPrice.currency || customer?.defaultCurrency || baseCurrency;
   const variants = useVariantLookupMap();

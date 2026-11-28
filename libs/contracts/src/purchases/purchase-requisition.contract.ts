@@ -30,6 +30,8 @@ export const purchaseRequisitionSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59). */
+  requesterName: z.string().nullable().optional(),
 });
 export type PurchaseRequisitionDto = z.infer<typeof purchaseRequisitionSchema>;
 

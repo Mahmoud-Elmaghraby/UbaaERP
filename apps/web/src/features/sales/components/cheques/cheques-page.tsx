@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type {
+  ChequeSummaryDto,
   IssuedChequeDto,
   ReceivedChequeDto,
 } from "@erp-platform/contracts";
@@ -10,8 +11,6 @@ import {
   Button,
   Can,
   cn,
-  DataTable,
-  EmptyState,
   PageHeader,
   Skeleton,
   Tabs,
@@ -22,16 +21,13 @@ import {
 } from "@erp-platform/ui";
 import { Banknote } from "lucide-react";
 
-import {
-  useIssuedCheques,
-  useReceivedCheques,
-} from "../../api/cheques/queries";
+import { useChequeSummary } from "../../api/cheques/queries";
+import { ServerDocumentList } from "../../../../components/list/server-document-list";
+import { minorUnitsToDecimalString } from "../../../../lib/money";
 import { Amount, AMOUNT_CELL } from "../../../../components/amount";
-import { StatusTabs } from "../../../../components/list/status-tabs";
 import { formatDate } from "../../../../lib/format-date";
 import {
   ChequeDueDate,
-  chequeDueState,
   ChequeStatusBadge,
 } from "../../../../components/document/cheque-fields";
 import { PAYMENTS_RECEIVED_PATH } from "../payments-received/payment-received-status";
@@ -52,21 +48,6 @@ const RECEIVED_FILTERS: readonly ReceivedFilter[] = [
   "endorsed",
 ];
 const ISSUED_FILTERS: readonly IssuedFilter[] = ["all", "issued", "cleared"];
-
-/** Sums per currency (cheques may be in several currencies). */
-function sumByCurrency(
-  rows: { amount: { amountMinorUnits: string; currency: string } }[],
-): Map<string, bigint> {
-  const sums = new Map<string, bigint>();
-  for (const row of rows) {
-    sums.set(
-      row.amount.currency,
-      (sums.get(row.amount.currency) ?? 0n) +
-        BigInt(row.amount.amountMinorUnits),
-    );
-  }
-  return sums;
-}
 
 function Sums({ sums }: { sums: Map<string, bigint> }) {
   if (sums.size === 0) return <Amount value="0" zeroAsDash />;
@@ -127,87 +108,23 @@ export function ChequesPage() {
     canPurchases && (params.get("tab") === "issued" || !canSales)
       ? "issued"
       : "received";
-  const rawStatus = params.get("status");
-  const receivedFilter: ReceivedFilter =
-    side === "received" &&
-    RECEIVED_FILTERS.includes(rawStatus as ReceivedFilter)
-      ? (rawStatus as ReceivedFilter)
-      : "all";
-  const issuedFilter: IssuedFilter =
-    side === "issued" && ISSUED_FILTERS.includes(rawStatus as IssuedFilter)
-      ? (rawStatus as IssuedFilter)
-      : "all";
-
-  const { data: received, isLoading: receivedLoading } = useReceivedCheques(
-    {},
-    canSales,
-  );
-  const { data: issued, isLoading: issuedLoading } = useIssuedCheques(
-    {},
-    canPurchases,
-  );
+  const { data: receivedSummary, isLoading: receivedLoading } = useChequeSummary("received", canSales);
+  const { data: issuedSummary, isLoading: issuedLoading } = useChequeSummary("issued", canPurchases);
   const { open: openAction, dialog: actionDialog } = useChequeActions();
 
+  // The cards, from the server's summary over every cheque the user may see (gap #59).
   const kpis = useMemo(() => {
-    const inHand = (received ?? []).filter((row) => row.status === "in_hand");
+    const sums = (rows: ChequeSummaryDto[] | undefined, pick: (row: ChequeSummaryDto) => string) =>
+      new Map((rows ?? []).map((row) => [row.currency, BigInt(pick(row))] as const).filter(([, minor]) => minor > 0n));
     return {
-      inHand: sumByCurrency(inHand),
-      inHandCount: inHand.length,
-      dueSoon: sumByCurrency(
-        inHand.filter((row) => chequeDueState(row.dueDate) === "soon"),
-      ),
-      overdue: sumByCurrency(
-        inHand.filter((row) => chequeDueState(row.dueDate) === "overdue"),
-      ),
-      issuedOutstanding: sumByCurrency(
-        (issued ?? []).filter((row) => row.status === "issued"),
-      ),
-      issuedCount: (issued ?? []).filter((row) => row.status === "issued")
-        .length,
+      inHand: sums(receivedSummary, (row) => row.openMinorUnits),
+      inHandCount: (receivedSummary ?? []).reduce((sum, row) => sum + row.openCount, 0),
+      dueSoon: sums(receivedSummary, (row) => row.dueSoonMinorUnits),
+      overdue: sums(receivedSummary, (row) => row.overdueMinorUnits),
+      issuedOutstanding: sums(issuedSummary, (row) => row.openMinorUnits),
+      issuedCount: (issuedSummary ?? []).reduce((sum, row) => sum + row.openCount, 0),
     };
-  }, [received, issued]);
-
-  const receivedCounts = useMemo(() => {
-    const counts: Record<ReceivedFilter, number> = {
-      all: 0,
-      in_hand: 0,
-      collected: 0,
-      bounced: 0,
-      endorsed: 0,
-    };
-    for (const row of received ?? []) {
-      counts.all += 1;
-      counts[row.status] += 1;
-    }
-    return counts;
-  }, [received]);
-  const issuedCounts = useMemo(() => {
-    const counts: Record<IssuedFilter, number> = {
-      all: 0,
-      issued: 0,
-      cleared: 0,
-    };
-    for (const row of issued ?? []) {
-      counts.all += 1;
-      counts[row.status] += 1;
-    }
-    return counts;
-  }, [issued]);
-
-  const receivedRows = useMemo(
-    () =>
-      (received ?? []).filter(
-        (row) => receivedFilter === "all" || row.status === receivedFilter,
-      ),
-    [received, receivedFilter],
-  );
-  const issuedRows = useMemo(
-    () =>
-      (issued ?? []).filter(
-        (row) => issuedFilter === "all" || row.status === issuedFilter,
-      ),
-    [issued, issuedFilter],
-  );
+  }, [receivedSummary, issuedSummary]);
 
   const receivedColumns = useMemo<ColumnDef<ReceivedChequeDto>[]>(
     () => [
@@ -457,13 +374,6 @@ export function ChequesPage() {
   function setSide(next: string) {
     setParams(next === "issued" ? { tab: "issued" } : {}, { replace: true });
   }
-  function setStatus(next: string) {
-    const query: Record<string, string> = {};
-    if (side === "issued") query.tab = "issued";
-    if (next !== "all") query.status = next;
-    setParams(query, { replace: true });
-  }
-
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -517,72 +427,65 @@ export function ChequesPage() {
         </TabsList>
         {canSales ? (
           <TabsContent value="received" className="mt-4">
-            <DataTable
+            <ServerDocumentList<ReceivedChequeDto, ReceivedFilter>
+              embedded
+              title={t("cheques.tabs.received")}
+              path="/cheques/received"
+              queryKey={["cheques", "received"]}
+              tabs={RECEIVED_FILTERS}
+              tabLabel={(tab) => (tab === "all" ? t("documents.all") : t(`cheques.status.${tab}`))}
+              partyKey="customerId"
+              branchColumn={false}
               columns={receivedColumns}
-              data={receivedRows}
-              isLoading={receivedLoading}
-              searchable
               searchPlaceholder={t("cheques.search")}
-              onRowClick={(cheque) =>
-                navigate(`${PAYMENTS_RECEIVED_PATH}/${cheque.id}`)
-              }
-              emptyState={
-                receivedFilter === "all" ? (
-                  <EmptyState
-                    icon={<Banknote />}
-                    title={t("cheques.emptyReceived")}
-                    description={t("cheques.emptyReceivedHint")}
-                  />
-                ) : undefined
-              }
-              toolbar={
-                <StatusTabs
-                  tabs={RECEIVED_FILTERS}
-                  value={receivedFilter}
-                  onChange={setStatus}
-                  label={(tab) =>
-                    tab === "all"
-                      ? t("documents.all")
-                      : t(`cheques.status.${tab}`)
-                  }
-                  counts={receivedCounts}
-                />
-              }
+              onRowClick={(cheque) => navigate(`${PAYMENTS_RECEIVED_PATH}/${cheque.id}`)}
+              empty={{ icon: <Banknote />, title: t("cheques.emptyReceived"), description: t("cheques.emptyReceivedHint") }}
+              totals={{ count: (count) => t("cheques.kpi.count", { count }) }}
+              exportSpec={{
+                fileName: "received-cheques",
+                header: [t("cheques.number"), t("cheques.bank"), t("cheques.customer"), t("cheques.receipt"), t("cheques.dueDate"), t("cheques.amount"), t("common.status")],
+                row: (row) => [
+                  row.chequeNumber ?? "",
+                  row.bank ?? "",
+                  row.customerName,
+                  row.paymentNumber,
+                  row.dueDate ?? "",
+                  Number(minorUnitsToDecimalString(row.amount.amountMinorUnits)),
+                  t(`cheques.status.${row.status}`),
+                ],
+              }}
             />
           </TabsContent>
         ) : null}
         {canPurchases ? (
           <TabsContent value="issued" className="mt-4">
-            <DataTable
+            <ServerDocumentList<IssuedChequeDto, IssuedFilter>
+              embedded
+              title={t("cheques.tabs.issued")}
+              path="/supplier-payments/cheques"
+              queryKey={["cheques", "issued"]}
+              tabs={ISSUED_FILTERS}
+              tabLabel={(tab) => (tab === "all" ? t("documents.all") : t(`cheques.status.${tab}`))}
+              partyKey="supplierId"
+              branchColumn={false}
               columns={issuedColumns}
-              data={issuedRows}
-              isLoading={issuedLoading}
-              searchable
               searchPlaceholder={t("cheques.search")}
-              onRowClick={(cheque) =>
-                navigate(`${SUPPLIER_PAYMENTS_PATH}/${cheque.id}`)
-              }
-              emptyState={
-                issuedFilter === "all" ? (
-                  <EmptyState
-                    icon={<Banknote />}
-                    title={t("cheques.emptyIssued")}
-                  />
-                ) : undefined
-              }
-              toolbar={
-                <StatusTabs
-                  tabs={ISSUED_FILTERS}
-                  value={issuedFilter}
-                  onChange={setStatus}
-                  label={(tab) =>
-                    tab === "all"
-                      ? t("documents.all")
-                      : t(`cheques.status.${tab}`)
-                  }
-                  counts={issuedCounts}
-                />
-              }
+              onRowClick={(cheque) => navigate(`${SUPPLIER_PAYMENTS_PATH}/${cheque.id}`)}
+              empty={{ icon: <Banknote />, title: t("cheques.emptyIssued"), description: t("cheques.subtitle") }}
+              totals={{ count: (count) => t("cheques.kpi.count", { count }) }}
+              exportSpec={{
+                fileName: "issued-cheques",
+                header: [t("cheques.number"), t("cheques.bank"), t("cheques.supplier"), t("cheques.supplierPayment"), t("cheques.dueDate"), t("cheques.amount"), t("common.status")],
+                row: (row) => [
+                  row.chequeNumber ?? "",
+                  row.bank ?? row.treasuryName ?? "",
+                  row.supplierName,
+                  row.paymentNumber,
+                  row.dueDate ?? "",
+                  Number(minorUnitsToDecimalString(row.amount.amountMinorUnits)),
+                  t(`cheques.status.${row.status}`),
+                ],
+              }}
             />
           </TabsContent>
         ) : null}

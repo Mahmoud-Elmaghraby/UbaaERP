@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../database/tenant/kysely-client';
 import type { PartyLedgerSourceEntry } from './party-statements';
 
@@ -13,7 +13,7 @@ import type { PartyLedgerSourceEntry } from './party-statements';
 export async function journalPartyEntries(
   db: Kysely<TenantDatabase>,
   kind: 'customer' | 'supplier',
-  partyId: string | null,
+  partyId: string | readonly string[] | null,
 ): Promise<PartyLedgerSourceEntry[]> {
   const column: 'l.customer_id' | 'l.supplier_id' = kind === 'customer' ? 'l.customer_id' : 'l.supplier_id';
   let query = db
@@ -34,7 +34,8 @@ export async function journalPartyEntries(
     ])
     .where('e.status', '=', 'posted')
     .where(column, 'is not', null);
-  if (partyId) query = query.where(column, '=', partyId);
+  if (typeof partyId === 'string') query = query.where(column, '=', partyId);
+  else if (partyId) query = partyId.length > 0 ? query.where(column, 'in', [...partyId]) : query.where(sql<boolean>`FALSE`);
   const rows = await query.execute();
   return rows.map((row) => {
     const debitMinusCredit = BigInt(row.debit_amount) - BigInt(row.credit_amount);

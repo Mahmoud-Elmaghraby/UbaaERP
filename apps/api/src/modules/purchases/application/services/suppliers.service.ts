@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { SUPPLIER_REPOSITORY, type SupplierRepository } from '../ports/supplier.repository';
 import type { Supplier, CreateSupplierInput, UpdateSupplierInput } from '../../domain/supplier.entity';
 import { BusinessRuleError, isPostgresUniqueViolation } from '../errors';
@@ -13,6 +15,16 @@ export class SuppliersService {
     @Inject(SUPPLIER_REPOSITORY) private readonly repository: SupplierRepository,
     private readonly numbering: NumberingSequencesService,
   ) {}
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Supplier>> {
+    return this.repository.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<Supplier[]> {
     return this.repository.list(db);

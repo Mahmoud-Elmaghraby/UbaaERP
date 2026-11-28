@@ -27,7 +27,15 @@ import {
   chequeDateSchema,
   type ChequeDateDto,
   type IssuedChequeDto,
+  documentPageQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type ChequeSummaryDto,
+  type DocumentPageDto,
+  type DocumentPageQueryDto,
 } from '@erp-platform/contracts';
+import { IssuedChequesService } from '../application/services/issued-cheques.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import type {
   SupplierOutstandingInvoice,
   SupplierPayment,
@@ -87,14 +95,24 @@ export class SupplierPaymentsController {
     private readonly service: SupplierPaymentsService,
     private readonly connections: TenantConnectionManager,
     private readonly events: PurchasesEventPublisher,
+    private readonly issuedChequesService: IssuedChequesService,
   ) {}
 
   @Get()
   @RequirePermissions(PU.view)
   async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
     @Query('supplierId') supplierId?: string,
-  ): Promise<SupplierPaymentDto[]> {
+  ): Promise<SupplierPaymentDto[] | DocumentPageDto<SupplierPaymentDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(paymentToDto), paging);
+    }
     const db = this.connections.getClient(schema);
     const payments = supplierId ? await this.service.listBySupplierId(db, supplierId) : await this.service.list(db);
     return payments.map(paymentToDto);
@@ -112,12 +130,28 @@ export class SupplierPaymentsController {
     return invoices.map(outstandingToDto);
   }
 
-  /** أوراق الدفع: our cheques, outstanding or cleared. */
+  /** The cheques page cards: outstanding, due this week, overdue — branch limits applied (gap #59). */
+  @Get('cheques/summary')
+  @RequireFeature(FEATURE_KEYS.CHEQUES)
+  @RequirePermissions(PU.view)
+  async issuedChequesSummary(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<ChequeSummaryDto[]> {
+    const db = this.connections.getClient(schema);
+    return this.issuedChequesService.summary(db, await listScopeOf(db, user));
+  }
+
+  /** أوراق الدفع: our cheques, outstanding or cleared. With `limit`: one page, filtered and scoped in SQL (gap #59). */
   @Get('cheques')
   @RequireFeature(FEATURE_KEYS.CHEQUES)
   @RequirePermissions(PU.view)
-  async issuedCheques(@CurrentTenantSchema() schema: string, @Query('status') status?: string): Promise<IssuedChequeDto[]> {
+  async issuedCheques(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
+    @Query('status') status?: string,
+  ): Promise<IssuedChequeDto[] | DocumentPageDto<IssuedChequeDto>> {
     const db = this.connections.getClient(schema);
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) return this.issuedChequesService.page(db, documentFiltersOf(pageQuery), await listScopeOf(db, user), paging);
     let query = db
       .selectFrom('supplier_payments as p')
       .innerJoin('suppliers as s', 's.id', 'p.supplier_id')

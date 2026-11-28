@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   rfqSchema,
   rfqWithDetailsSchema,
@@ -21,6 +21,9 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { RfqsService } from '../application/services/rfqs.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
@@ -39,7 +42,18 @@ export class RfqsController {
 
   @Get()
   @RequirePermissions(PU.view)
-  async list(@CurrentTenantSchema() schema: string): Promise<RfqDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
+  ): Promise<RfqDto[] | DocumentPageDto<RfqDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(((r) => rfqSchema.parse(r))), paging);
+    }
     const db = this.connections.getClient(schema);
     const rfqs = await this.service.list(db);
     return rfqs.map((r) => rfqSchema.parse(r));

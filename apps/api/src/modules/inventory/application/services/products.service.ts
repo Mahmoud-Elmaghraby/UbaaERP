@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { PRODUCT_REPOSITORY, type ProductRepository } from '../ports/product.repository';
 import { PRODUCT_VARIANT_REPOSITORY, type ProductVariantRepository } from '../ports/product-variant.repository';
 import type { Product, CreateProductInput, UpdateProductInput } from '../../domain/product.entity';
@@ -34,6 +36,16 @@ export class ProductsService {
 
   list(db: Kysely<TenantDatabase>): Promise<Product[]> {
     return this.products.list(db);
+  }
+
+  /** One page of the products (gap #59), filtered in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters & { categoryId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Product>> {
+    return this.products.listPage(db, filters, scope, page);
   }
 
   /**

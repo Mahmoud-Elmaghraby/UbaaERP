@@ -40,7 +40,6 @@ import {
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
 import { useVariantLookupMap } from '../../../inventory/api/products/queries';
-import { useCustomers } from '../../api/customers/queries';
 import { useSalesOrders } from '../../api/sales-orders/queries';
 import { useCreateDelivery } from '../../api/deliveries/queries';
 import { useSalesOrderRemaining, type RemainingSoLine } from '../../hooks/deliveries/use-sales-order-remaining';
@@ -112,23 +111,21 @@ function DeliveryEditor() {
   const createDelivery = useCreateDelivery();
   const { data: definitions } = useCustomFieldDefinitions(DELIVERY_ENTITY_TYPE);
   const { data: salesOrders } = useSalesOrders();
-  const { data: customers } = useCustomers();
   const { data: warehouses } = useWarehouses();
   const [drafts, setDrafts] = useState<LineDrafts>({});
   const [linesError, setLinesError] = useState<string | null>(null);
 
   // Only a confirmed (or partly delivered) order can be delivered — DeliveriesService.create() checks the same.
   const orderDocuments = useMemo<PickableDocument[]>(() => {
-    const customerById = new Map((customers ?? []).map((c) => [c.id, c.name]));
     return (salesOrders ?? [])
       .filter((so) => so.status === 'confirmed' || so.status === 'partially_delivered')
       .map((so) => ({
         id: so.id,
         number: so.soNumber,
         date: String(so.createdAt instanceof Date ? so.createdAt.toISOString() : so.createdAt),
-        party: customerById.get(so.customerId) ?? null,
+        party: so.customerName ?? null,
       }));
-  }, [salesOrders, customers]);
+  }, [salesOrders]);
 
   const formSchema = useMemo(() => {
     const staticSchema = createDeliverySchema.omit({ lines: true, customFields: true });

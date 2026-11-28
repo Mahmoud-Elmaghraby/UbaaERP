@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { GOODS_RECEIPT_REPOSITORY, type GoodsReceiptRepository } from '../ports/goods-receipt.repository';
 import {
@@ -84,6 +86,16 @@ export class GoodsReceiptsService {
 
   /** Plain read helper (no dependencies) — not injected, so callers' wiring is unchanged. */
   private readonly currencyRates = new CurrencyRateReader();
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<GoodsReceipt & { purchaseOrderNumber: string; supplierName: string; warehouseName: string }>> {
+    return this.receipts.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<GoodsReceipt[]> {
     return this.receipts.list(db);

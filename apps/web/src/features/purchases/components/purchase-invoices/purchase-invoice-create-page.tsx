@@ -38,7 +38,7 @@ import { CheckCircle2, FileWarning, Info } from 'lucide-react';
 
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
-import { useSuppliers } from '../../api/suppliers/queries';
+import { useHasSuppliers, useSupplier } from '../../api/suppliers/queries';
 import { usePurchaseOrders } from '../../api/purchase-orders/queries';
 import { useCreatePurchaseInvoice } from '../../api/purchase-invoices/queries';
 import {
@@ -161,7 +161,8 @@ export function PurchaseInvoiceCreatePage() {
   const variantMap = useVariantLookupMap();
 
   const { data: purchaseOrders, isLoading: ordersLoading } = usePurchaseOrders();
-  const { data: suppliers, isLoading: suppliersLoading } = useSuppliers();
+  // Direct mode only needs to know there is a supplier to pick (the picker searches the server, gap #59).
+  const { data: hasSuppliers, isLoading: suppliersLoading } = useHasSuppliers();
   const { data: warehouses } = useWarehouses();
   const { data: definitions, isLoading: definitionsLoading } = useCustomFieldDefinitions(
     PURCHASE_INVOICE_ENTITY_TYPE,
@@ -185,7 +186,6 @@ export function PurchaseInvoiceCreatePage() {
     () => (purchaseOrders ?? []).filter((po) => po.status !== 'draft' && po.status !== 'cancelled'),
     [purchaseOrders],
   );
-  const supplierById = useMemo(() => new Map((suppliers ?? []).map((c) => [c.id, c])), [suppliers]);
 
   const formSchema = useMemo(() => {
     const staticSchema = createPurchaseInvoiceSchema.omit({
@@ -233,7 +233,7 @@ export function PurchaseInvoiceCreatePage() {
   );
 
   const selectedOrder = invoiceableOrders.find((po) => po.id === selectedPurchaseOrderId);
-  const supplier = supplierById.get((directMode ? selectedSupplierId : selectedOrder?.supplierId) ?? '');
+  const { data: supplier } = useSupplier((directMode ? selectedSupplierId : selectedOrder?.supplierId) || null);
   const currency = directMode
     ? (supplier?.defaultCurrency ?? '')
     : (invoiceableLines[0]?.unitPrice.currency ?? '');
@@ -360,7 +360,7 @@ export function PurchaseInvoiceCreatePage() {
   const busy = createInvoice.isPending || actions.isPending;
 
   // Nothing can be invoiced yet (no confirmed orders / no suppliers).
-  const blocked = directMode ? (suppliers ?? []).length === 0 : invoiceableOrders.length === 0;
+  const blocked = directMode ? hasSuppliers === false : invoiceableOrders.length === 0;
 
   const header = (
     <DocumentHeaderBar
@@ -418,7 +418,7 @@ export function PurchaseInvoiceCreatePage() {
       </div>
     );
   }
-  if (directMode && (suppliers ?? []).length === 0) {
+  if (directMode && hasSuppliers === false) {
     return (
       <div className="flex flex-col">
         {header}
@@ -486,9 +486,7 @@ export function PurchaseInvoiceCreatePage() {
                                 {invoiceableOrders.map((po) => (
                                   <SelectItem key={po.id} value={po.id}>
                                     {po.poNumber}
-                                    {supplierById.get(po.supplierId)
-                                      ? ` — ${supplierById.get(po.supplierId)!.name}`
-                                      : ''}
+                                    {po.supplierName ? ` — ${po.supplierName}` : ''}
                                   </SelectItem>
                                 ))}
                               </SelectContent>

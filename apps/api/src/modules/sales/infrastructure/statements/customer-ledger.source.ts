@@ -65,14 +65,17 @@ export class CustomerLedgerSource implements PartyLedgerSource {
     return rows.map(toParty);
   }
 
-  async listEntries(db: Kysely<TenantDatabase>, customerId: string | null): Promise<PartyLedgerSourceEntry[]> {
+  async listEntries(db: Kysely<TenantDatabase>, customerId: string | readonly string[] | null): Promise<PartyLedgerSourceEntry[]> {
+    // One party, several (a page of a list, gap #59) or every party (null).
+    const ids = customerId === null ? null : typeof customerId === 'string' ? [customerId] : [...customerId];
+    if (ids && ids.length === 0) return [];
     const entries: PartyLedgerSourceEntry[] = [];
 
     // Opening balances.
     let customers = db
       .selectFrom('customers')
       .select(['id', 'opening_balance_amount', 'opening_balance_currency', 'opening_balance_date', 'default_currency', 'payment_terms_days']);
-    if (customerId) customers = customers.where('id', '=', customerId);
+    if (ids) customers = customers.where('id', 'in', ids);
     const customerRows = await customers.execute();
     const terms = new Map(customerRows.map((c) => [c.id, c.payment_terms_days]));
     for (const c of customerRows) {
@@ -88,7 +91,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       .where('si.status', '=', 'posted')
       // Stored totals (migration 0148): no line reading, no id list (gap #82). No lines = no total = not a debt.
       .where('si.grand_total', 'is not', null);
-    if (customerId) invoices = invoices.where('so.customer_id', '=', customerId);
+    if (ids) invoices = invoices.where('so.customer_id', 'in', ids);
     for (const invoice of await invoices.execute()) {
       const total = Money.fromMinorUnits(BigInt(invoice.grand_total!), invoice.total_currency!);
       const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
@@ -114,7 +117,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       .leftJoin('sales_returns as sr', 'sr.id', 'cn.sales_return_id')
       .select(['cn.id', 'cn.credit_note_number', 'cn.customer_id', 'cn.created_at', 'sr.return_date', 'cn.grand_total', 'cn.total_currency'])
       .where('cn.grand_total', 'is not', null);
-    if (customerId) creditNotes = creditNotes.where('cn.customer_id', '=', customerId);
+    if (ids) creditNotes = creditNotes.where('cn.customer_id', 'in', ids);
     for (const note of await creditNotes.execute()) {
       const total = Money.fromMinorUnits(BigInt(note.grand_total!), note.total_currency!);
       entries.push({
@@ -136,7 +139,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       .selectFrom('payments_received')
       .select(['id', 'payment_number', 'customer_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'cheque_number', 'cheque_status_date', 'settlement_discount_amount', 'void_date', 'void_reason'])
       .where('status', 'in', ['posted', 'bounced', 'voided']);
-    if (customerId) payments = payments.where('customer_id', '=', customerId);
+    if (ids) payments = payments.where('customer_id', 'in', ids);
     for (const payment of await payments.execute()) {
       entries.push({
         partyId: payment.customer_id,
@@ -207,7 +210,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       .selectFrom('customer_refunds')
       .select(['id', 'refund_number', 'customer_id', 'refund_date', 'reference', 'amount', 'currency', 'created_at'])
       .where('status', '=', 'posted');
-    if (customerId) refunds = refunds.where('customer_id', '=', customerId);
+    if (ids) refunds = refunds.where('customer_id', 'in', ids);
     for (const refund of await refunds.execute()) {
       entries.push({
         partyId: refund.customer_id,
@@ -228,7 +231,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
       .selectFrom('financial_credit_notes')
       .select(['id', 'note_number', 'customer_id', 'note_date', 'reference', 'total_amount', 'currency', 'status', 'void_date', 'void_reason', 'created_at'])
       .where('status', 'in', ['posted', 'voided']);
-    if (customerId) notes = notes.where('customer_id', '=', customerId);
+    if (ids) notes = notes.where('customer_id', 'in', ids);
     for (const note of await notes.execute()) {
       const noteDate = toIsoDay(note.note_date);
       entries.push({

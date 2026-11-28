@@ -1,14 +1,12 @@
 import { useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { DeliveryDto } from '@erp-platform/contracts';
-import { Badge, Button, Can, DataTable, PageHeader } from '@erp-platform/ui';
-import { Plus } from 'lucide-react';
+import { Badge, Button, Can } from '@erp-platform/ui';
+import { Plus, Truck } from 'lucide-react';
 
-import { useWarehouses } from '../../../inventory/api/warehouses/queries';
-import { useDeliveries } from '../../api/deliveries/queries';
-import { StatusTabs } from '../../../../components/list/status-tabs';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
 import { formatDate } from '../../../../lib/format-date';
 import { DELIVERIES_PATH, DELIVERY_STATUS_VARIANT, deliveryStatusLabelKey } from './delivery-status';
 import { SALES } from '../../../../lib/permissions';
@@ -16,44 +14,16 @@ import { SALES } from '../../../../lib/permissions';
 const STATUS_TABS = ['all', 'draft', 'confirmed', 'cancelled'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
 
-interface DeliveryRow extends DeliveryDto {
-  soNumber: string;
-  customerName: string;
-  warehouseName: string;
-}
-
-/** التسليمات — status tabs, search, a row opens the delivery's page. */
+/**
+ * التسليمات — server-paged (gap #59): status tabs with counts, date / branch (the warehouse's) filters, search by
+ * delivery / order number or customer, export. The API sends the order number, customer and warehouse with each
+ * row, so a storekeeper who can't open orders or customers sees them.
+ */
 export function DeliveriesPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const status = (params.get('status') as StatusTab | null) ?? 'all';
-  const { data: deliveries, isLoading } = useDeliveries();
-  const { data: warehouses } = useWarehouses();
 
-  const rows = useMemo<DeliveryRow[]>(() => {
-    const warehouseById = new Map((warehouses ?? []).map((w) => [w.id, w.name]));
-    // The API sends the order number and customer with each delivery, so a storekeeper who can't open orders sees them.
-    return (deliveries ?? []).map((delivery) => ({
-      ...delivery,
-      soNumber: delivery.salesOrderNumber ?? '—',
-      customerName: delivery.customerName ?? '—',
-      warehouseName: warehouseById.get(delivery.warehouseId) ?? '—',
-    }));
-  }, [deliveries, warehouses]);
-
-  const counts = useMemo(() => {
-    const result: Partial<Record<StatusTab, number>> = { all: rows.length };
-    for (const row of rows) result[row.status] = (result[row.status] ?? 0) + 1;
-    return result;
-  }, [rows]);
-
-  const visibleRows = useMemo(
-    () => (status === 'all' ? rows : rows.filter((row) => row.status === status)),
-    [rows, status],
-  );
-
-  const columns = useMemo<ColumnDef<DeliveryRow>[]>(
+  const columns = useMemo<ColumnDef<DeliveryDto>[]>(
     () => [
       {
         accessorKey: 'deliveryNumber',
@@ -63,24 +33,22 @@ export function DeliveriesPage() {
       {
         id: 'deliveryDate',
         header: t('sales.deliveries.deliveryDate'),
-        accessorFn: (row) => row.deliveryDate ?? '',
         cell: ({ row }) => <span className="tabular-nums">{formatDate(row.original.deliveryDate)}</span>,
       },
       {
-        accessorKey: 'soNumber',
+        id: 'soNumber',
         header: t('sales.deliveries.salesOrder'),
-        cell: ({ row }) => <span className="tabular-nums">{row.original.soNumber}</span>,
+        cell: ({ row }) => <span className="tabular-nums">{row.original.salesOrderNumber ?? '—'}</span>,
       },
-      { accessorKey: 'customerName', header: t('sales.deliveries.customer') },
+      { id: 'customer', header: t('sales.deliveries.customer'), cell: ({ row }) => row.original.customerName ?? '—' },
       {
-        accessorKey: 'warehouseName',
+        id: 'warehouse',
         header: t('sales.deliveries.warehouse'),
-        cell: ({ row }) => <span className="text-muted-foreground">{row.original.warehouseName}</span>,
+        cell: ({ row }) => <span className="text-muted-foreground">{row.original.warehouseName ?? '—'}</span>,
       },
       {
         id: 'status',
         header: t('common.status'),
-        accessorFn: (row) => t(deliveryStatusLabelKey(row.status)),
         cell: ({ row }) => (
           <Badge variant={DELIVERY_STATUS_VARIANT[row.original.status]} dot>
             {t(deliveryStatusLabelKey(row.original.status))}
@@ -91,39 +59,51 @@ export function DeliveriesPage() {
     [t],
   );
 
+  const newButton = (
+    <Can permission={SALES.create}>
+      <Button asChild>
+        <Link to={`${DELIVERIES_PATH}/new`}>
+          <Plus className="me-1 h-4 w-4" />
+          {t('sales.deliveries.newDelivery')}
+        </Link>
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-5">
-      <PageHeader
-        title={t('sales.tabs.deliveries')}
-        description={t('sales.deliveries.subtitle')}
-        actions={
-          <Can permission={SALES.create}>
-            <Button asChild>
-              <Link to={`${DELIVERIES_PATH}/new`}>
-                <Plus className="me-1 h-4 w-4" />
-                {t('sales.deliveries.newDelivery')}
-              </Link>
-            </Button>
-          </Can>
-        }
-      />
-      <DataTable
-        columns={columns}
-        data={visibleRows}
-        isLoading={isLoading}
-        searchable
-        searchPlaceholder={t('sales.deliveries.search')}
-        onRowClick={(delivery) => navigate(`${DELIVERIES_PATH}/${delivery.id}`)}
-        toolbar={
-          <StatusTabs
-            tabs={STATUS_TABS}
-            value={status}
-            onChange={(tab) => setParams(tab === 'all' ? {} : { status: tab }, { replace: true })}
-            label={(tab) => (tab === 'all' ? t('documents.all') : t(deliveryStatusLabelKey(tab)))}
-            counts={counts}
-          />
-        }
-      />
-    </div>
+    <ServerDocumentList<DeliveryDto, StatusTab>
+      title={t('sales.tabs.deliveries')}
+      description={t('sales.deliveries.subtitle')}
+      newButton={newButton}
+      path="/deliveries"
+      queryKey={['deliveries']}
+      tabs={STATUS_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('documents.all') : t(deliveryStatusLabelKey(tab)))}
+      partyKey="customerId"
+      branchColumn={false}
+      columns={columns}
+      searchPlaceholder={t('sales.deliveries.search')}
+      onRowClick={(delivery) => navigate(`${DELIVERIES_PATH}/${delivery.id}`)}
+      empty={{ icon: <Truck />, title: t('sales.tabs.deliveries'), description: t('sales.deliveries.subtitle') }}
+      exportSpec={{
+        fileName: 'deliveries',
+        header: [
+          t('sales.deliveries.deliveryNumber'),
+          t('sales.deliveries.deliveryDate'),
+          t('sales.deliveries.salesOrder'),
+          t('sales.deliveries.customer'),
+          t('sales.deliveries.warehouse'),
+          t('common.status'),
+        ],
+        row: (row) => [
+          row.deliveryNumber,
+          row.deliveryDate ?? '',
+          row.salesOrderNumber ?? '',
+          row.customerName ?? '',
+          row.warehouseName ?? '',
+          t(deliveryStatusLabelKey(row.status)),
+        ],
+      }}
+    />
   );
 }

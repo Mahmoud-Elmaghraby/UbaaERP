@@ -76,6 +76,9 @@ export type SalesOrderWithLinesDto = z.infer<typeof salesOrderWithLinesSchema>;
  * discount levels; null only for an order with no lines). */
 export const salesOrderListItemSchema = salesOrderSchema.extend({
   totalAmount: moneySchema.nullable(),
+  /** Set on the paged list (gap #59): the customer, and what non-cancelled invoices already bill (minor units). */
+  customerName: z.string().optional(),
+  invoicedMinorUnits: z.string().optional(),
 });
 export type SalesOrderListItemDto = z.infer<typeof salesOrderListItemSchema>;
 

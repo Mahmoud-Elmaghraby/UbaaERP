@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import type { DocumentShareLinkDto } from '@erp-platform/contracts';
@@ -38,6 +39,9 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { PurchaseOrdersService } from '../application/services/purchase-orders.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
@@ -71,10 +75,26 @@ export class PurchaseOrdersController {
 
   @Get()
   @RequirePermissions(PU.view)
-  async list(@CurrentTenantSchema() schema: string): Promise<PurchaseOrderDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
+  ): Promise<PurchaseOrderDto[] | DocumentPageDto<PurchaseOrderDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(orderToDto), paging);
+    }
     const db = this.connections.getClient(schema);
     const orders = await this.service.list(db);
-    return orders.map(orderToDto);
+    // The plain list (order pickers) carries each order's supplier, so a form needn't load every supplier (gap #59).
+    const ids = [...new Set(orders.map((order) => order.supplierId))];
+    const names = ids.length
+      ? new Map((await db.selectFrom('suppliers').select(['id', 'name']).where('id', 'in', ids).execute()).map((s) => [s.id, s.name]))
+      : new Map<string, string>();
+    return orders.map((order) => orderToDto({ ...order, supplierName: names.get(order.supplierId) } as PurchaseOrder));
   }
 
   @Get(':id/limits-check')

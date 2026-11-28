@@ -21,6 +21,21 @@ export function useCustomer(id: string | null | undefined) {
   });
 }
 
+/** The walk-in customer (null when none, or not the rep's) — a form's default without loading every customer (gap #59). */
+export function useWalkInCustomer(enabled = true) {
+  return useQuery({ queryKey: ['customers', 'walk-in'], queryFn: () => apiGet<CustomerDto | null>('/customers/walk-in'), enabled });
+}
+
+/** Whether there is at least one active customer (the one-row page's total), for "add a customer first" states. */
+export function useHasCustomers(enabled = true) {
+  return useQuery({
+    queryKey: ['customers', 'any'],
+    queryFn: () => apiGet<{ total: number }>('/customers?limit=1&offset=0&status=active'),
+    select: (page) => page.total > 0,
+    enabled,
+  });
+}
+
 export function useCreateCustomer() {
   const queryClient = useQueryClient();
   return useMutation({

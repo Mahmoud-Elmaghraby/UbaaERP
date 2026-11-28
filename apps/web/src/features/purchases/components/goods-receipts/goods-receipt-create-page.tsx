@@ -30,7 +30,7 @@ import { ListChecks } from 'lucide-react';
 
 import { useCustomFieldDefinitions, useTenantSettings } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
-import { useSuppliers } from '../../api/suppliers/queries';
+import { useSupplier } from '../../api/suppliers/queries';
 import { usePurchaseOrders } from '../../api/purchase-orders/queries';
 import { useCreateGoodsReceipt } from '../../api/goods-receipts/queries';
 import { usePurchaseOrderRemaining, type RemainingPoLine } from '../../hooks/goods-receipts/use-purchase-order-remaining';
@@ -104,7 +104,6 @@ export function GoodsReceiptCreatePage() {
   const [params] = useSearchParams();
   const createReceipt = useCreateGoodsReceipt();
   const { data: purchaseOrders, isLoading: ordersLoading } = usePurchaseOrders();
-  const { data: suppliers } = useSuppliers();
   const { data: warehouses } = useWarehouses();
   const { data: definitions, isLoading: definitionsLoading } = useCustomFieldDefinitions(GOODS_RECEIPT_ENTITY_TYPE);
   const { data: tenantSettings } = useTenantSettings();
@@ -118,14 +117,13 @@ export function GoodsReceiptCreatePage() {
     [purchaseOrders],
   );
   const orderDocuments = useMemo<PickableDocument[]>(() => {
-    const supplierName = new Map((suppliers ?? []).map((s) => [s.id, s.name]));
     return receivableOrders.map((po) => ({
       id: po.id,
       number: po.poNumber,
       date: po.expectedDeliveryDate ?? String(po.createdAt),
-      party: supplierName.get(po.supplierId) ?? null,
+      party: po.supplierName ?? null,
     }));
-  }, [receivableOrders, suppliers]);
+  }, [receivableOrders]);
 
   const formSchema = useMemo(() => {
     const staticSchema = createGoodsReceiptSchema.omit({ lines: true, customFields: true });
@@ -154,7 +152,7 @@ export function GoodsReceiptCreatePage() {
   const orderCurrency = remainingLines[0]?.unitPrice.currency;
   const foreignCurrency = orderCurrency && orderCurrency !== tenantCurrency ? orderCurrency : null;
   const order = receivableOrders.find((po) => po.id === purchaseOrderId);
-  const supplier = suppliers?.find((s) => s.id === order?.supplierId);
+  const { data: supplier } = useSupplier(order?.supplierId ?? null);
 
   // The worksheet rows come from the chosen order — start fresh whenever it changes.
   useEffect(() => {

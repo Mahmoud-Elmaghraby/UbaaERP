@@ -29,6 +29,11 @@ export const purchaseReturnSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59): the receipt, the supplier and the value of the return's debit note (if issued). */
+  receiptNumber: z.string().optional(),
+  supplierName: z.string().optional(),
+  currency: z.string().nullable().optional(),
+  totalMinorUnits: z.string().nullable().optional(),
 });
 export type PurchaseReturnDto = z.infer<typeof purchaseReturnSchema>;
 

@@ -43,3 +43,24 @@ export const purchaseDebitNotesQuerySchema = z.object({
   purchaseReturnId: z.string().uuid().optional(),
 });
 export type PurchaseDebitNotesQueryDto = z.infer<typeof purchaseDebitNotesQuerySchema>;
+
+/**
+ * GET /purchase-debit-notes/register (gap #59): one row per supplier debit note of either kind — issued by a
+ * purchase return (no status of its own) or financial (draft / posted / cancelled / voided) — for the merged list.
+ */
+export const purchaseDebitNoteRegisterRowSchema = z.object({
+  kind: z.enum(['return', 'financial']),
+  id: z.string().uuid(),
+  number: z.string(),
+  date: z.string(),
+  branchId: z.string().uuid().nullable(),
+  supplierId: z.string().uuid(),
+  supplierName: z.string(),
+  /** The return's number, or the financial note's reason key. */
+  source: z.string(),
+  currency: z.string(),
+  totalMinorUnits: z.string(),
+  status: z.enum(['draft', 'posted', 'cancelled', 'voided']).nullable(),
+  createdAt: z.coerce.date(),
+});
+export type PurchaseDebitNoteRegisterRowDto = z.infer<typeof purchaseDebitNoteRegisterRowSchema>;

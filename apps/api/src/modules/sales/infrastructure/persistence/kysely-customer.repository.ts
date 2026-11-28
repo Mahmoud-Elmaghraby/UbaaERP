@@ -3,6 +3,25 @@ import type { Kysely, Selectable } from 'kysely';
 import type { CustomersTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { CustomerRepository } from '../../application/ports/customer.repository';
 import type { Customer, CreateCustomerInput, UpdateCustomerInput, CustomerType } from '../../domain/customer.entity';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/**
+ * Customers as a server-paged list (gap #59): by name, tabs active / inactive, search by name, code, phone or tax
+ * number; a rep limited to their own records sees their customers. Customers are shared master data — no branch.
+ */
+const LIST: DocumentListSpec = {
+  from: 'customers d LEFT JOIN sales_reps rep ON rep.id = d.sales_rep_id',
+  extraColumns: 'rep.name AS sales_rep_name',
+  dateExpr: 'd.created_at::date',
+  branchColumn: null,
+  docRepColumn: null,
+  customerRepColumn: 'd.sales_rep_id',
+  partyColumn: 'd.id',
+  searchColumns: ['d.name', 'd.code', 'd.phone', 'd.contact_person', 'd.tax_number'],
+  statusExpr: "CASE WHEN d.is_active THEN 'active' ELSE 'inactive' END",
+  orderBy: 'd.name, d.id',
+};
 
 function toDomain(row: Selectable<CustomersTable>): Customer {
   return {
@@ -32,6 +51,16 @@ function toDomain(row: Selectable<CustomersTable>): Customer {
 }
 
 export class KyselyCustomerRepository implements CustomerRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Customer & { salesRepName: string | null }>> {
+    const result = await pageDocuments<Selectable<CustomersTable> & { sales_rep_name: string | null }>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map((row) => ({ ...toDomain(row), salesRepName: row.sales_rep_name })) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<Customer[]> {
     const rows = await db.selectFrom('customers').selectAll().orderBy('name').execute();
     return rows.map(toDomain);

@@ -15,6 +15,13 @@ import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { SalesCreditNotesService } from '../application/services/sales-credit-notes.service';
 import { moneyToDto } from './money.mapper';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto, type SalesCreditNoteRegisterRowDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage } from '../../../shared/list-scope/paged-documents';
+import { CurrentUser } from '../../../shared/auth/current-user.decorator';
+import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
+import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { SalesRegisterService } from '../application/services/sales-register.service';
 
 function creditNoteToDto(creditNote: SalesCreditNote): SalesCreditNoteDto {
   return salesCreditNoteSchema.parse(creditNote);
@@ -46,7 +53,25 @@ export class SalesCreditNotesController {
   constructor(
     private readonly service: SalesCreditNotesService,
     private readonly connections: TenantConnectionManager,
+    private readonly salesRegister: SalesRegisterService,
   ) {}
+
+  /**
+   * Credit notes of both kinds — return and financial — one page of the merged list (gap #59): kind tab (`status`
+   * = 'return' / 'financial'), customer, dates, branch, search, with totals of the whole result; branch and reps'
+   * own-records limits applied in SQL.
+   */
+  @Get('register')
+  @RequirePermissions(S.view)
+  async register(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
+  ): Promise<DocumentPageDto<SalesCreditNoteRegisterRowDto>> {
+    const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE) ?? { limit: LIST_PAGE_DEFAULT_SIZE, offset: 0 };
+    return this.salesRegister.creditNotePage(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+  }
 
   @Get()
   @RequirePermissions(S.view)

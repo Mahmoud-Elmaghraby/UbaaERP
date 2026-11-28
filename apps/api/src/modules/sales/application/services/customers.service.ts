@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { CUSTOMER_REPOSITORY, type CustomerRepository } from '../ports/customer.repository';
 import type { Customer, CreateCustomerInput, UpdateCustomerInput } from '../../domain/customer.entity';
 import { BusinessRuleError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
@@ -13,6 +15,21 @@ export class CustomersService {
     @Inject(CUSTOMER_REPOSITORY) private readonly repository: CustomerRepository,
     private readonly numbering: NumberingSequencesService,
   ) {}
+
+  /** The walk-in customer, if the tenant has one. */
+  walkIn(db: Kysely<TenantDatabase>): Promise<Customer | null> {
+    return this.repository.findSystemDefault(db);
+  }
+
+  /** One page of the customers (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Customer & { salesRepName: string | null }>> {
+    return this.repository.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<Customer[]> {
     return this.repository.list(db);

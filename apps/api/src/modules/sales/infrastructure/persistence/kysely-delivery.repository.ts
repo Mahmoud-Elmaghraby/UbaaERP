@@ -6,6 +6,20 @@ import type {
   CreateDeliveryRow,
 } from '../../application/ports/delivery.repository';
 import type { Delivery, DeliveryStatus } from '../../domain/delivery.entity';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/** A delivery belongs to its warehouse's branch; it is a rep's when its order or the order's customer is theirs. */
+const LIST: DocumentListSpec = {
+  from: 'deliveries d JOIN sales_orders o ON o.id = d.sales_order_id JOIN customers c ON c.id = o.customer_id JOIN warehouses w ON w.id = d.warehouse_id',
+  extraColumns: 'o.so_number AS so_number, c.name AS party_name, w.name AS warehouse_name',
+  dateExpr: 'COALESCE(d.delivery_date, d.created_at::date)',
+  branchColumn: 'w.branch_id',
+  docRepColumn: 'o.sales_rep_id',
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'o.customer_id',
+  searchColumns: ['d.delivery_number', 'o.so_number', 'c.name'],
+};
 
 function toDomain(row: Selectable<DeliveriesTable>): Delivery {
   return {
@@ -24,6 +38,19 @@ function toDomain(row: Selectable<DeliveriesTable>): Delivery {
 }
 
 export class KyselyDeliveryRepository implements DeliveryRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Delivery & { salesOrderNumber: string; customerName: string; warehouseName: string }>> {
+    const result = await pageDocuments<Selectable<DeliveriesTable> & { so_number: string; party_name: string; warehouse_name: string }>(db, LIST, filters, scope, page);
+    return {
+      ...result,
+      rows: result.rows.map((row) => ({ ...toDomain(row), salesOrderNumber: row.so_number, customerName: row.party_name, warehouseName: row.warehouse_name })),
+    };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<Delivery[]> {
     const rows = await db.selectFrom('deliveries').selectAll().orderBy('created_at', 'desc').execute();
     return rows.map(toDomain);

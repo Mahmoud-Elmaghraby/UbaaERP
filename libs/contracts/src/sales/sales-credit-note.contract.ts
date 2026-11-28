@@ -43,3 +43,24 @@ export const salesCreditNoteWithLinesSchema = salesCreditNoteSchema.extend({
   ...documentTotalsSchema.shape,
 });
 export type SalesCreditNoteWithLinesDto = z.infer<typeof salesCreditNoteWithLinesSchema>;
+
+/**
+ * GET /sales-credit-notes/register (gap #59): one row per credit note of either kind — issued by a sales return
+ * (no status of its own) or financial (draft / posted / cancelled / voided) — for the merged credit notes list.
+ */
+export const salesCreditNoteRegisterRowSchema = z.object({
+  kind: z.enum(['return', 'financial']),
+  id: z.string().uuid(),
+  number: z.string(),
+  date: z.string(),
+  branchId: z.string().uuid().nullable(),
+  customerId: z.string().uuid(),
+  customerName: z.string(),
+  /** The return's number, or the financial note's reason key. */
+  source: z.string(),
+  currency: z.string(),
+  totalMinorUnits: z.string(),
+  status: z.enum(['draft', 'posted', 'cancelled', 'voided']).nullable(),
+  createdAt: z.coerce.date(),
+});
+export type SalesCreditNoteRegisterRowDto = z.infer<typeof salesCreditNoteRegisterRowSchema>;

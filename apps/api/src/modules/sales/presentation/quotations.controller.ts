@@ -1,8 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   quotationSchema,
   quotationListItemSchema,
   type QuotationListItemDto,
+  documentPageQuerySchema,
+  type DocumentPageQueryDto,
+  type DocumentPageDto,
+  LIST_PAGE_DEFAULT_SIZE,
   quotationWithLinesSchema,
   createQuotationSchema,
   updateQuotationSchema,
@@ -11,6 +15,7 @@ import {
   type CreateQuotationDto,
   type UpdateQuotationDto,
 } from '@erp-platform/contracts';
+import type { Money } from '@erp-platform/shared-kernel';
 import type { Quotation, QuotationWithLines } from '../domain/quotation.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
@@ -28,6 +33,8 @@ import { QuotationsService } from '../application/services/quotations.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 function quotationToDto(quotation: Quotation): QuotationDto {
   return quotationSchema.parse(quotation);
@@ -53,17 +60,24 @@ export class QuotationsController {
     private readonly events: SalesEventPublisher,
   ) {}
 
+  /**
+   * With `limit`: one page of the filtered list (gap #59) — status / customer / dates / branch / search, newest
+   * first, with status counts; branch and reps' own-records limits applied in SQL. Without: the plain list.
+   */
   @Get()
   @RequirePermissions(S.view)
-  async list(@CurrentTenantSchema() schema: string): Promise<QuotationListItemDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
+  ): Promise<QuotationListItemDto[] | DocumentPageDto<QuotationListItemDto>> {
     const db = this.connections.getClient(schema);
-    const quotations = await this.service.listWithTotals(db);
-    return quotations.map((quotation) =>
-      quotationListItemSchema.parse({
-        ...quotation,
-        totalAmount: quotation.totalAmount ? moneyToDto(quotation.totalAmount) : null,
-      }),
-    );
+    const toItem = (quotation: Quotation & { totalAmount: Money | null; customerName?: string }) =>
+      quotationListItemSchema.parse({ ...quotation, totalAmount: quotation.totalAmount ? moneyToDto(quotation.totalAmount) : null });
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (!paging) return (await this.service.listWithTotals(db)).map(toItem);
+    const page = await this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+    return toDocumentPageDto(page, page.rows.map(toItem), paging);
   }
 
   @Get(':id')

@@ -1,12 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { PurchaseRequisitionsTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   PurchaseRequisitionRepository,
   CreatePurchaseRequisitionRow,
   UpdatePurchaseRequisitionRow,
 } from '../../application/ports/purchase-requisition.repository';
 import type { PurchaseRequisition, PurchaseRequisitionStatus } from '../../domain/purchase-requisition.entity';
+
+/** The server-paged list (gap #59). */
+const LIST: DocumentListSpec = {
+  from: 'purchase_requisitions d LEFT JOIN users u ON u.id = d.requested_by',
+  extraColumns: 'u.full_name AS requester_name',
+  dateExpr: 'd.created_at::date',
+  branchColumn: 'd.branch_id',
+  searchColumns: ['d.requisition_number', 'u.full_name', 'd.notes'],
+};
 
 function toDomain(row: Selectable<PurchaseRequisitionsTable>): PurchaseRequisition {
   return {
@@ -24,6 +35,16 @@ function toDomain(row: Selectable<PurchaseRequisitionsTable>): PurchaseRequisiti
 }
 
 export class KyselyPurchaseRequisitionRepository implements PurchaseRequisitionRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseRequisition & { requesterName: string | null }>> {
+    const result = await pageDocuments<Selectable<PurchaseRequisitionsTable> & { requester_name: string | null }>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map((row) => ({ ...toDomain(row), requesterName: row.requester_name })) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<PurchaseRequisition[]> {
     const rows = await db
       .selectFrom('purchase_requisitions')

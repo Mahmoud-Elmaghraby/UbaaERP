@@ -5,7 +5,14 @@ import {
   type ChequeDateDto,
   type CollectChequeDto,
   type ReceivedChequeDto,
+  documentPageQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type ChequeSummaryDto,
+  type DocumentPageDto,
+  type DocumentPageQueryDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -32,13 +39,29 @@ export class ReceivedChequesController {
     private readonly connections: TenantConnectionManager,
   ) {}
 
+  /** The cards: in hand, due this week, overdue — branch and reps' own-records limits applied (gap #59). */
+  @Get('summary')
+  @RequirePermissions(S.view)
+  async summary(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<ChequeSummaryDto[]> {
+    const db = this.connections.getClient(schema);
+    return this.service.summary(db, await listScopeOf(db, user));
+  }
+
+  /** With `limit`: one page of the filtered cheques (gap #59), scoped in SQL. Without: the plain list (a customer's cheques). */
   @Get()
   @RequirePermissions(S.view)
-  list(
+  async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
     @Query('status') status?: string,
     @Query('customerId') customerId?: string,
-  ): Promise<ReceivedChequeDto[]> {
+  ): Promise<ReceivedChequeDto[] | DocumentPageDto<ReceivedChequeDto>> {
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const db = this.connections.getClient(schema);
+      return this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+    }
     return this.service.list(this.connections.getClient(schema), { status: status || undefined, customerId: customerId || undefined });
   }
 

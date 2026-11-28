@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { RFQ_REPOSITORY, type RfqRepository } from '../ports/rfq.repository';
 import { RFQ_LINE_REPOSITORY, type RfqLineRepository } from '../ports/rfq-line.repository';
 import { RFQ_SUPPLIER_REPOSITORY, type RfqSupplierRepository } from '../ports/rfq-supplier.repository';
@@ -24,6 +26,16 @@ export class RfqsService {
     @Inject(PURCHASE_REQUISITION_REPOSITORY) private readonly requisitions: PurchaseRequisitionRepository,
     private readonly numberingSequences: NumberingSequencesService,
   ) {}
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Rfq & { requisitionNumber: string | null }>> {
+    return this.rfqs.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<Rfq[]> {
     return this.rfqs.list(db);

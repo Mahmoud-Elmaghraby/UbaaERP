@@ -43,6 +43,7 @@ import {
   serverPaging,
   useServerListParams,
 } from '../../../../components/list/server-list';
+import { PartyFilter } from '../../../../components/list/server-document-list';
 import { useBranches } from '../../../settings/queries';
 import { formatDate } from '../../../../lib/format-date';
 import { downloadXlsx } from '../../../../lib/xlsx';
@@ -54,7 +55,7 @@ type StatusTab = 'all' | 'unpaid' | PurchaseInvoiceStatusDto;
 const STATUS_TABS: readonly StatusTab[] = ['all', 'draft', 'posted', 'unpaid', 'cancelled'];
 const ALL_BRANCHES = '__all__';
 /** URL params that filter the list (a change goes back to page 1). */
-const FILTER_KEYS = ['status', 'from', 'to', 'branch'] as const;
+const FILTER_KEYS = ['status', 'from', 'to', 'branch', 'party'] as const;
 
 function isUnpaid(row: PurchaseInvoiceRegisterRowDto): boolean {
   return row.status === 'posted' && BigInt(row.outstandingMinorUnits) > 0n;
@@ -80,6 +81,7 @@ export function PurchaseInvoicesTab() {
       fromDate: params.get('from') ?? undefined,
       toDate: params.get('to') ?? undefined,
       branchId: branchFilter !== ALL_BRANCHES ? branchFilter : undefined,
+      supplierId: params.get('party') ?? undefined,
       q: list.committedSearch || undefined,
     }),
     [params, status, branchFilter, list.committedSearch],
@@ -309,6 +311,7 @@ export function PurchaseInvoicesTab() {
                 </SelectContent>
               </Select>
             ) : null}
+            <PartyFilter kind="supplierId" value={params.get('party')} onChange={(id) => update({ party: id })} />
             <DateRangeFilter from={params.get('from')} to={params.get('to')} onChange={(from, to) => update({ from, to })} />
             <StatusTabs
               tabs={STATUS_TABS}

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
-import type { ReceivedChequeDto } from '@erp-platform/contracts';
+import type { ChequeSummaryDto, DocumentPageDto, ReceivedChequeDto } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
@@ -10,6 +10,73 @@ import { resolvePaymentTreasury } from '../../../../shared/treasury/treasury-rea
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { BusinessRuleError } from '../errors';
 import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+import { chequeSummary, pageDocuments, toDocumentPageDto, type DocumentListSpec, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+
+/**
+ * Received cheques as a server-paged list (gap #59): receipts paid by cheque, not voided; the tabs count by cheque
+ * status, the date filter is the due date, and the list keeps the cheque portfolio's order — soonest due first.
+ * A cheque is its receipt's branch, and a rep's when its customer is.
+ */
+const CHEQUE_LIST: DocumentListSpec = {
+  from: `payments_received d JOIN customers c ON c.id = d.customer_id
+    LEFT JOIN treasuries t ON t.id = d.treasury_id
+    LEFT JOIN supplier_payments sp ON sp.id = d.cheque_endorsed_to_payment_id
+    LEFT JOIN suppliers s ON s.id = sp.supplier_id`,
+  extraColumns: 'c.name AS customer_name, t.name AS treasury_name, sp.id AS endorsed_payment_id, s.name AS endorsed_supplier_name',
+  dateExpr: 'd.cheque_due_date',
+  branchColumn: 'd.branch_id',
+  docRepColumn: null,
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'd.customer_id',
+  searchColumns: ['d.cheque_number', 'd.cheque_bank', 'd.payment_number', 'c.name'],
+  baseWhere: "d.payment_method = 'check' AND d.cheque_status IS NOT NULL AND d.status <> 'voided'",
+  statusExpr: 'd.cheque_status',
+  orderBy: 'd.cheque_due_date ASC NULLS LAST, d.created_at DESC, d.id DESC',
+  money: { amount: 'd.amount_amount', currency: 'd.amount_currency' },
+};
+
+type ChequeRow = {
+  id: string;
+  payment_number: string;
+  payment_date: string | Date | null;
+  amount_amount: string;
+  amount_currency: string;
+  cheque_number: string | null;
+  cheque_bank: string | null;
+  cheque_due_date: string | Date | null;
+  cheque_status: string | null;
+  cheque_status_date: string | Date | null;
+  customer_id: string;
+  customer_name: string;
+  treasury_name: string | null;
+  endorsed_payment_id: string | null;
+  endorsed_supplier_name: string | null;
+};
+
+function isoDay(value: string | Date | null): string | null {
+  if (!value) return null;
+  return value instanceof Date ? localIsoDate(value) : String(value).slice(0, 10);
+}
+
+function toChequeDto(r: ChequeRow): ReceivedChequeDto {
+  return {
+    id: r.id,
+    paymentNumber: r.payment_number,
+    paymentDate: isoDay(r.payment_date),
+    customerId: r.customer_id,
+    customerName: r.customer_name,
+    chequeNumber: r.cheque_number,
+    bank: r.cheque_bank,
+    dueDate: isoDay(r.cheque_due_date),
+    status: r.cheque_status as ReceivedChequeDto['status'],
+    statusDate: isoDay(r.cheque_status_date),
+    amount: { amountMinorUnits: r.amount_amount, currency: r.amount_currency },
+    treasuryName: r.treasury_name,
+    endorsedToPaymentId: r.endorsed_payment_id,
+    endorsedToSupplierName: r.endorsed_supplier_name,
+  };
+}
 
 /**
  * أوراق القبض — the cheques customers paid with (receipts with payment
@@ -70,6 +137,22 @@ export class ReceivedChequesService {
       endorsedToPaymentId: r.endorsed_payment_id,
       endorsedToSupplierName: r.endorsed_supplier_name,
     }));
+  }
+
+  /** One page of the received cheques (gap #59), filtered and scoped in SQL. */
+  async page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPageDto<ReceivedChequeDto>> {
+    const result = await pageDocuments<ChequeRow>(db, CHEQUE_LIST, filters, scope, page);
+    return toDocumentPageDto(result, result.rows.map(toChequeDto), page);
+  }
+
+  /** In hand per currency, due this week and overdue — for the cheques page cards. */
+  summary(db: Kysely<TenantDatabase>, scope: ListScope): Promise<ChequeSummaryDto[]> {
+    return chequeSummary(db, CHEQUE_LIST, "d.cheque_status = 'in_hand'", scope, localIsoDate());
   }
 
   /** Deposited and paid by the bank: the money is in `treasuryId` from `date`. */

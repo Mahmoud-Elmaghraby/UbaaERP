@@ -39,7 +39,7 @@ import { CheckCircle2, FileWarning, Info } from 'lucide-react';
 
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
-import { useCustomerCreditCheck, useCustomers } from '../../api/customers/queries';
+import { useCustomer, useCustomerCreditCheck, useHasCustomers } from '../../api/customers/queries';
 import { CreditLimitCallout, confirmCreditLimit, isCreditBlocked } from '../../lib/credit-limit';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
 import { PriceListSelect } from '../price-lists/price-list-select';
@@ -161,7 +161,8 @@ export function SalesInvoiceCreatePage() {
   const needsWarehouse = !deliveriesEnabled;
 
   const { data: salesOrders, isLoading: ordersLoading } = useSalesOrders();
-  const { data: customers, isLoading: customersLoading } = useCustomers();
+  // Direct mode only needs to know there is a customer to pick (the picker searches the server, gap #59).
+  const { data: hasCustomers, isLoading: customersLoading } = useHasCustomers();
   const { data: warehouses } = useWarehouses();
   const { data: definitions, isLoading: definitionsLoading } =
     useCustomFieldDefinitions(SALES_INVOICE_ENTITY_TYPE);
@@ -179,18 +180,17 @@ export function SalesInvoiceCreatePage() {
     () => (salesOrders ?? []).filter((so) => so.status !== 'draft' && so.status !== 'cancelled'),
     [salesOrders],
   );
-  const customerById = useMemo(() => new Map((customers ?? []).map((c) => [c.id, c])), [customers]);
   const orderDocuments = useMemo<PickableDocument[]>(
     () =>
       invoiceableOrders.map((so) => ({
         id: so.id,
         number: so.soNumber,
         date: new Date(so.createdAt).toISOString(),
-        party: customerById.get(so.customerId)?.name ?? null,
+        party: so.customerName ?? null,
         amountMinorUnits: so.totalAmount?.amountMinorUnits ?? null,
         currency: so.totalAmount?.currency ?? so.currency,
       })),
-    [invoiceableOrders, customerById],
+    [invoiceableOrders],
   );
 
   const formSchema = useMemo(() => {
@@ -218,7 +218,7 @@ export function SalesInvoiceCreatePage() {
       customFields: {},
     },
   });
-  useNewDocumentDefaults(form, { isNew: true, notesSetting: 'sales.defaultInvoiceNotes', customers, prefillCustomer: directMode });
+  useNewDocumentDefaults(form, { isNew: true, notesSetting: 'sales.defaultInvoiceNotes', prefillCustomer: directMode });
   const { data: salesChannels } = useSalesChannels();
   const activeChannels = (salesChannels ?? []).filter((c) => c.isActive);
 
@@ -244,7 +244,7 @@ export function SalesInvoiceCreatePage() {
   );
 
   const selectedOrder = invoiceableOrders.find((so) => so.id === selectedSalesOrderId);
-  const customer = customerById.get((directMode ? selectedCustomerId : selectedOrder?.customerId) ?? '');
+  const { data: customer } = useCustomer((directMode ? selectedCustomerId : selectedOrder?.customerId) || null);
   const currency = directMode
     ? (customer?.defaultCurrency ?? '')
     : (selectedOrder?.currency ?? invoiceableLines[0]?.unitPrice.currency ?? '');
@@ -385,7 +385,7 @@ export function SalesInvoiceCreatePage() {
   const busy = createInvoice.isPending || actions.isPending;
 
   // Nothing can be invoiced yet (no confirmed orders / no customers).
-  const blocked = directMode ? (customers ?? []).length === 0 : invoiceableOrders.length === 0;
+  const blocked = directMode ? hasCustomers === false : invoiceableOrders.length === 0;
 
   const header = (
     <DocumentHeaderBar
@@ -445,7 +445,7 @@ export function SalesInvoiceCreatePage() {
       </div>
     );
   }
-  if (directMode && (customers ?? []).length === 0) {
+  if (directMode && hasCustomers === false) {
     return (
       <div className="flex flex-col">
         {header}

@@ -31,6 +31,10 @@ import { CustomerCreditService } from '../application/services/customer-credit.s
 import { CustomerImportService } from '../application/services/customer-import.service';
 import type { Customer, CreateCustomerInput } from '../domain/customer.entity';
 import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
+import { ownedIds, salesScopeOf } from '../../../shared/sales-scope/sales-scope';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 function toDto(customer: Customer): CustomerDto {
   const { creditLimitMinor, ...rest } = customer;
@@ -117,10 +121,44 @@ export class CustomersController {
     return this.register.customerSummary(this.connections.getClient(schema), id);
   }
 
+  /**
+   * The walk-in customer (Stage 2 POS), for a new document's default — so a form needn't load every customer to find
+   * it (gap #59). Null when there is none, or when a rep limited to own records doesn't own it.
+   */
+  @Get('walk-in')
+  @RequireAnyPermission(S.view, S.posUse)
+  async walkIn(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<CustomerDto | null> {
+    const db = this.connections.getClient(schema);
+    const customer = await this.service.walkIn(db);
+    if (!customer) return null;
+    const scope = salesScopeOf(user);
+    if (scope && !(await ownedIds(db, 'customers', [customer.id], scope.repId)).has(customer.id)) return null;
+    return toDto(customer);
+  }
+
+  /**
+   * With `limit`: one page of the customers (gap #59) — active / inactive tab, search by name, code, phone or tax
+   * number — each with its balance (only this page's customers are read); reps' own-records limit applied in SQL.
+   * Also the server-side customer picker. Without: the plain list.
+   */
   @Get()
   @RequireAnyPermission(S.view, S.posUse)
-  async list(@CurrentTenantSchema() schema: string): Promise<CustomerDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
+  ): Promise<CustomerDto[] | DocumentPageDto<CustomerDto>> {
     const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, { ...documentFiltersOf(query), partyId: undefined }, await listScopeOf(db, user), paging);
+      const balances = await this.register.customerBalances(db, page.rows);
+      return toDocumentPageDto(
+        page,
+        page.rows.map((customer) => ({ ...toDto(customer), salesRepName: customer.salesRepName, balanceMinorUnits: (balances.get(customer.id) ?? 0n).toString() })),
+        paging,
+      );
+    }
     const customers = await this.service.list(db);
     return customers.map(toDto);
   }

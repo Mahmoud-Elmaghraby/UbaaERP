@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
-import type { PurchaseInvoiceRegisterPageDto, PurchaseInvoiceRegisterRowDto } from '@erp-platform/contracts';
+import type { DocumentPageDto, PurchaseDebitNoteRegisterRowDto, PurchaseInvoiceRegisterPageDto, PurchaseInvoiceRegisterRowDto } from '@erp-platform/contracts';
+import { pageDocuments, toDocumentPageDto, type DocumentListSpec, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { addDays } from '../../../../shared/statements/account-statement';
 import { branchCondition, type ListScope } from '../../../../shared/list-scope/list-scope';
@@ -68,6 +69,29 @@ function calendarDate(value: string | Date | null): string | null {
  *              first — none when the notes are in another currency than the invoice;
  *   open     = total − paid − debited, never below zero, posted invoices only.
  */
+/**
+ * Both kinds of supplier debit note in one list (like the sales side): notes issued by a purchase return (stored
+ * totals, migration 0148; no status) and financial notes (migration 0143). The tabs count by kind.
+ */
+const DEBIT_NOTE_LIST: DocumentListSpec = {
+  from: `(SELECT 'return'::text AS kind, n.id, n.debit_note_number AS number, n.debit_note_date AS doc_date, n.created_at,
+                 n.branch_id, n.supplier_id, r.return_number AS source, n.currency, COALESCE(n.grand_total, 0) AS total,
+                 NULL::text AS status
+          FROM purchase_debit_notes n JOIN purchase_returns r ON r.id = n.purchase_return_id
+          UNION ALL
+          SELECT 'financial'::text, f.id, f.note_number, f.note_date, f.created_at, f.branch_id, f.supplier_id, f.reason,
+                 f.currency, f.total_amount::bigint, f.status
+          FROM financial_debit_notes f) d
+    JOIN suppliers s ON s.id = d.supplier_id`,
+  extraColumns: 's.name AS supplier_name',
+  dateExpr: 'd.doc_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 'd.source', 's.name'],
+  statusExpr: 'd.kind',
+  money: { amount: 'd.total', currency: 'd.currency' },
+};
+
 @Injectable()
 export class PurchaseInvoiceRegisterService {
   private registerSql(filters: PurchaseInvoiceRegisterFilters) {
@@ -179,6 +203,47 @@ export class PurchaseInvoiceRegisterService {
         .filter((row) => row.currency !== null)
         .map((row) => ({ currency: row.currency!, count: Number(row.count), totalMinorUnits: row.total, outstandingMinorUnits: row.outstanding })),
     };
+  }
+
+  /** One page of the debit notes of both kinds (gap #59); `status` is the kind tab ('return' / 'financial'). */
+  async debitNotePage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPageDto<PurchaseDebitNoteRegisterRowDto>> {
+    const result = await pageDocuments<{
+      kind: 'return' | 'financial';
+      id: string;
+      number: string;
+      doc_date: string | Date;
+      branch_id: string | null;
+      supplier_id: string;
+      supplier_name: string;
+      source: string;
+      currency: string;
+      total: string;
+      status: string | null;
+      created_at: Date;
+    }>(db, DEBIT_NOTE_LIST, filters, scope, page);
+    return toDocumentPageDto(
+      result,
+      result.rows.map((row) => ({
+        kind: row.kind,
+        id: row.id,
+        number: row.number,
+        date: row.doc_date instanceof Date ? localIsoDate(row.doc_date) : String(row.doc_date).slice(0, 10),
+        branchId: row.branch_id,
+        supplierId: row.supplier_id,
+        supplierName: row.supplier_name,
+        source: row.source,
+        currency: row.currency,
+        totalMinorUnits: String(row.total),
+        status: row.status as PurchaseDebitNoteRegisterRowDto['status'],
+        createdAt: row.created_at,
+      })),
+      page,
+    );
   }
 }
 

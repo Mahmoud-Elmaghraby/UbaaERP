@@ -29,7 +29,7 @@ import {
 
 import { ApiError } from '../../lib/api-client';
 import { formatAmount } from '../../lib/money';
-import { useCustomers } from '../sales/api/customers/queries';
+import { CustomerPicker } from '../sales/lib/customer-picker';
 import { useTreasuryLookup } from '../treasury/api/queries';
 import { useSalesChannels, useSaveSalesChannel, useUnpaidOrders } from './api';
 import { SALES } from '../../lib/permissions';
@@ -109,7 +109,6 @@ export function ChannelsPage() {
 function ChannelDialog({ value, onClose }: { value: SalesChannelDto | 'new' | null; onClose: () => void }) {
   const { t } = useTranslation();
   const save = useSaveSalesChannel();
-  const { data: customers } = useCustomers();
   const { data: treasuries } = useTreasuryLookup();
   const existing = value && value !== 'new' ? value : null;
   const [form, setForm] = useState({ code: '', name: '', kind: 'marketplace' as SalesChannelKindDto, customerId: '', treasuryId: '', isActive: true });
@@ -180,19 +179,7 @@ function ChannelDialog({ value, onClose }: { value: SalesChannelDto | 'new' | nu
             <>
               <div className="grid gap-1.5">
                 <Label>{t('channels.customer')}</Label>
-                <Select value={form.customerId || NONE} onValueChange={(id) => setForm({ ...form, customerId: id === NONE ? '' : id })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{t('channels.choose')}</SelectItem>
-                    {(customers ?? []).map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <CustomerPicker value={form.customerId || null} onChange={(id) => setForm({ ...form, customerId: id })} />
                 <p className="text-xs text-muted-foreground">{t('channels.customerHint')}</p>
               </div>
               <div className="grid gap-1.5">

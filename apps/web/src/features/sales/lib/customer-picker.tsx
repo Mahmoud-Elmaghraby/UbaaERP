@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { CustomerDto } from '@erp-platform/contracts';
 import { useHasPermission } from '@erp-platform/ui';
 
-import { useCreateCustomer, useCustomers } from '../api/customers/queries';
+import { useCreateCustomer } from '../api/customers/queries';
 import { useBaseCurrency } from '../../settings/queries';
 import { PartyPicker } from '../../../components/party/party-picker';
 import { SALES } from '../../../lib/permissions';
@@ -24,14 +24,13 @@ export function CustomerPicker({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const { data: customers } = useCustomers();
   const canCreate = useHasPermission(SALES.create);
   const create = useCreateCustomer();
   const currency = useBaseCurrency();
 
   return (
     <PartyPicker
-      items={customers}
+      remote={{ path: '/customers', queryKey: 'customers' }}
       value={value}
       onChange={onChange}
       className={className}

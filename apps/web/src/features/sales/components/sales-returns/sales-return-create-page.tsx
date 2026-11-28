@@ -32,9 +32,7 @@ import {
 } from '@erp-platform/ui';
 
 import { useCustomFieldDefinitions } from '../../../settings/queries';
-import { useCustomers } from '../../api/customers/queries';
 import { useDeliveries } from '../../api/deliveries/queries';
-import { useSalesOrders } from '../../api/sales-orders/queries';
 import { useCreateSalesReturn } from '../../api/sales-returns/queries';
 import { useDeliveryReturnable, type ReturnableDeliveryLine } from '../../hooks/sales-returns/use-delivery-returnable';
 import { useVariantIndex } from '../../../../components/product/use-variant-index';
@@ -91,27 +89,20 @@ function SalesReturnEditor() {
   const createReturn = useCreateSalesReturn();
   const { data: definitions } = useCustomFieldDefinitions(SALES_RETURN_ENTITY_TYPE);
   const { data: deliveries } = useDeliveries();
-  const { data: salesOrders } = useSalesOrders();
-  const { data: customers } = useCustomers();
   const [drafts, setDrafts] = useState<LineDrafts>({});
   const [linesError, setLinesError] = useState<string | null>(null);
 
   // Only a confirmed delivery (goods actually left) can be returned against — SalesReturnsService.create() checks the same.
   const deliveryDocuments = useMemo<PickableDocument[]>(() => {
-    const customerBySo = new Map((salesOrders ?? []).map((so) => [so.id, so.customerId]));
-    const customerById = new Map((customers ?? []).map((c) => [c.id, c.name]));
     return (deliveries ?? [])
       .filter((delivery) => delivery.status === 'confirmed')
-      .map((delivery) => {
-        const customerId = customerBySo.get(delivery.salesOrderId);
-        return {
-          id: delivery.id,
-          number: delivery.deliveryNumber,
-          date: delivery.deliveryDate ?? String(delivery.createdAt),
-          party: (customerId && customerById.get(customerId)) || null,
-        };
-      });
-  }, [deliveries, salesOrders, customers]);
+      .map((delivery) => ({
+        id: delivery.id,
+        number: delivery.deliveryNumber,
+        date: delivery.deliveryDate ?? String(delivery.createdAt),
+        party: delivery.customerName ?? null,
+      }));
+  }, [deliveries]);
 
   const formSchema = useMemo(() => {
     const staticSchema = createSalesReturnSchema.omit({ lines: true, customFields: true });

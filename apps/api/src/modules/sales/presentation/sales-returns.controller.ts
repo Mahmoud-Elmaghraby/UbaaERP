@@ -24,6 +24,9 @@ import { SalesReturnsService } from '../application/services/sales-returns.servi
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 function returnToDto(salesReturn: SalesReturn): SalesReturnDto {
   return salesReturnSchema.parse(salesReturn);
@@ -56,9 +59,17 @@ export class SalesReturnsController {
   @RequirePermissions(S.view)
   async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
     @Query('deliveryId') deliveryId?: string,
-  ): Promise<SalesReturnDto[]> {
+  ): Promise<SalesReturnDto[] | DocumentPageDto<SalesReturnDto>> {
     const db = this.connections.getClient(schema);
+    // With `limit`: one page of the filtered list (gap #59), scoped in SQL. Without: the plain list.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows.map(returnToDto), paging);
+    }
     const returns = deliveryId
       ? await this.service.listByDeliveryId(db, deliveryId)
       : await this.service.list(db);

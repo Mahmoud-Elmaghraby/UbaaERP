@@ -1,12 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
-import type { CustomerAccountSummaryDto, PaymentReceivedRegisterRowDto, SalesInvoiceRegisterPageDto, SalesInvoiceRegisterRowDto } from '@erp-platform/contracts';
+import type {
+  CustomerAccountSummaryDto,
+  DocumentPageDto,
+  PaymentReceivedRegisterRowDto,
+  SalesCreditNoteRegisterRowDto,
+  SalesInvoiceRegisterPageDto,
+  SalesInvoiceRegisterRowDto,
+} from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays } from '../../../../shared/statements/account-statement';
 import { earliestUnpaidDueDate } from '../../domain/sales-invoice-installments';
 import { CustomerLedgerSource, groupBy } from '../../infrastructure/statements/customer-ledger.source';
 import { branchCondition, ownRecordsCondition, type ListScope } from '../../../../shared/list-scope/list-scope';
+import { pageDocuments, toDocumentPageDto, type DocumentListSpec, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 
 export interface InvoiceRegisterFilters {
   customerId?: string;
@@ -58,6 +66,90 @@ const ORDER_BY: Record<NonNullable<InvoiceRegisterFilters['sort']>, string> = {
   total_desc: 'total::bigint DESC, created_at DESC, id DESC',
   outstanding_desc: 'outstanding::bigint DESC, created_at DESC, id DESC',
 };
+
+/** Receipts with their customer and allocated amount; "unallocated" = posted with money not yet applied. */
+const PAYMENT_LIST: DocumentListSpec = {
+  from: `payments_received d JOIN customers c ON c.id = d.customer_id
+    LEFT JOIN LATERAL (SELECT COALESCE(SUM(pa.allocated_amount_amount), 0) AS allocated
+                       FROM payment_allocations pa WHERE pa.payment_received_id = d.id) al ON TRUE`,
+  extraColumns: 'c.name AS customer_name, al.allocated::text AS allocated',
+  dateExpr: 'COALESCE(d.payment_date, d.created_at::date)',
+  branchColumn: 'd.branch_id',
+  docRepColumn: null,
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'd.customer_id',
+  searchColumns: ['d.payment_number', 'd.reference_number', 'd.cheque_number', 'c.name'],
+  money: {
+    amount: 'd.amount_amount',
+    currency: 'd.amount_currency',
+    outstanding: "CASE WHEN d.status = 'posted' THEN d.amount_amount - al.allocated ELSE 0 END",
+  },
+  extraCounts: { unallocated: "d.status = 'posted' AND d.amount_amount > al.allocated" },
+};
+
+/**
+ * Both kinds of customer credit note in one list (like Odoo / Wafeq / Qoyod): notes issued by a sales return
+ * (stored totals, migration 0148; issued with the return, so no status) and financial notes (migration 0142).
+ * The tabs count by kind; a note is a rep's when its customer is.
+ */
+const CREDIT_NOTE_LIST: DocumentListSpec = {
+  from: `(SELECT 'return'::text AS kind, n.id, n.credit_note_number AS number, n.created_at::date AS doc_date, n.created_at,
+                 n.branch_id, n.customer_id, r.return_number AS source, n.currency, COALESCE(n.grand_total, 0) AS total,
+                 NULL::text AS status
+          FROM sales_credit_notes n JOIN sales_returns r ON r.id = n.sales_return_id
+          UNION ALL
+          SELECT 'financial'::text, f.id, f.note_number, f.note_date, f.created_at, f.branch_id, f.customer_id, f.reason,
+                 f.currency, f.total_amount::bigint, f.status
+          FROM financial_credit_notes f) d
+    JOIN customers c ON c.id = d.customer_id`,
+  extraColumns: 'c.name AS customer_name',
+  dateExpr: 'd.doc_date',
+  branchColumn: 'd.branch_id',
+  docRepColumn: null,
+  customerRepColumn: 'c.sales_rep_id',
+  partyColumn: 'd.customer_id',
+  searchColumns: ['d.number', 'd.source', 'c.name'],
+  statusExpr: 'd.kind',
+  money: { amount: 'd.total', currency: 'd.currency' },
+};
+
+type PaymentRow = {
+  id: string;
+  branch_id: string | null;
+  payment_number: string;
+  status: string;
+  payment_date: string | null;
+  payment_method: string;
+  reference_number: string | null;
+  customer_id: string;
+  customer_name: string;
+  amount_amount: string;
+  amount_currency: string;
+  allocated: string | null;
+  created_at: Date;
+};
+
+function toPaymentRow(row: PaymentRow, allocatedToInvoice: bigint | null): PaymentReceivedRegisterRowDto {
+  const amount = BigInt(row.amount_amount);
+  const allocated = BigInt(String(row.allocated ?? '0').split('.')[0]!);
+  return {
+    id: row.id,
+    branchId: row.branch_id,
+    paymentNumber: row.payment_number,
+    status: row.status as PaymentReceivedRegisterRowDto['status'],
+    paymentDate: row.payment_date,
+    paymentMethod: row.payment_method as PaymentReceivedRegisterRowDto['paymentMethod'],
+    referenceNumber: row.reference_number,
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    currency: row.amount_currency,
+    amountMinorUnits: amount.toString(),
+    allocatedMinorUnits: allocated.toString(),
+    unallocatedMinorUnits: (amount - allocated).toString(),
+    allocatedToInvoiceMinorUnits: allocatedToInvoice === null ? null : allocatedToInvoice.toString(),
+    createdAt: row.created_at,
+  };
+}
 
 /** A LIKE pattern matching `text` anywhere, with LIKE's own wildcards taken literally. */
 function containsPattern(text: string): string {
@@ -290,27 +382,80 @@ export class SalesRegisterService {
         .execute();
       for (const r of applied) toInvoice.set(r.payment_received_id, BigInt(String(r.a).split('.')[0]!));
     }
-    return rows.map((row) => {
-      const amount = BigInt(row.amount_amount);
-      const allocated = BigInt(String(row.allocated ?? '0').split('.')[0]!);
-      return {
+    return rows.map((row) =>
+      toPaymentRow({ ...row, allocated: row.allocated == null ? null : String(row.allocated) }, invoiceId ? (toInvoice.get(row.id) ?? 0n) : null),
+    );
+  }
+
+  /** One page of the receipts (gap #59): `status` 'unallocated' = posted with money not yet applied to invoices. */
+  async paymentPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPageDto<PaymentReceivedRegisterRowDto>> {
+    const unallocated = filters.status === 'unallocated';
+    const result = await pageDocuments<PaymentRow>(
+      db,
+      PAYMENT_LIST,
+      unallocated ? { ...filters, status: undefined, extra: [sql<boolean>`d.status = 'posted' AND d.amount_amount > al.allocated`] } : filters,
+      scope,
+      page,
+    );
+    return toDocumentPageDto(result, result.rows.map((row) => toPaymentRow(row, null)), page);
+  }
+
+  /** One page of the credit notes of both kinds (gap #59); `status` is the kind tab ('return' / 'financial'). */
+  async creditNotePage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPageDto<SalesCreditNoteRegisterRowDto>> {
+    const result = await pageDocuments<{
+      kind: 'return' | 'financial';
+      id: string;
+      number: string;
+      doc_date: string;
+      branch_id: string | null;
+      customer_id: string;
+      customer_name: string;
+      source: string;
+      currency: string;
+      total: string;
+      status: string | null;
+      created_at: Date;
+    }>(db, CREDIT_NOTE_LIST, filters, scope, page);
+    return toDocumentPageDto(
+      result,
+      result.rows.map((row) => ({
+        kind: row.kind,
         id: row.id,
+        number: row.number,
+        date: row.doc_date,
         branchId: row.branch_id,
-        paymentNumber: row.payment_number,
-        status: row.status as PaymentReceivedRegisterRowDto['status'],
-        paymentDate: row.payment_date,
-        paymentMethod: row.payment_method as PaymentReceivedRegisterRowDto['paymentMethod'],
-        referenceNumber: row.reference_number,
         customerId: row.customer_id,
         customerName: row.customer_name,
-        currency: row.amount_currency,
-        amountMinorUnits: amount.toString(),
-        allocatedMinorUnits: allocated.toString(),
-        unallocatedMinorUnits: (amount - allocated).toString(),
-        allocatedToInvoiceMinorUnits: invoiceId ? (toInvoice.get(row.id) ?? 0n).toString() : null,
+        source: row.source,
+        currency: row.currency,
+        totalMinorUnits: String(row.total),
+        status: row.status as SalesCreditNoteRegisterRowDto['status'],
         createdAt: row.created_at,
-      };
-    });
+      })),
+      page,
+    );
+  }
+
+  /** Each customer's balance in its own currency (gap #59: only the given customers' entries are read). */
+  async customerBalances(db: Kysely<TenantDatabase>, customers: { id: string; defaultCurrency: string }[]): Promise<Map<string, bigint>> {
+    const currencyOf = new Map(customers.map((c) => [c.id, c.defaultCurrency]));
+    const balances = new Map<string, bigint>(customers.map((c) => [c.id, 0n]));
+    if (customers.length === 0) return balances;
+    for (const entry of await this.ledger.listEntries(db, [...currencyOf.keys()])) {
+      if (entry.currency !== currencyOf.get(entry.partyId)) continue;
+      balances.set(entry.partyId, (balances.get(entry.partyId) ?? 0n) + entry.amountMinor);
+    }
+    return balances;
   }
 
   async customerSummary(db: Kysely<TenantDatabase>, customerId: string): Promise<CustomerAccountSummaryDto> {

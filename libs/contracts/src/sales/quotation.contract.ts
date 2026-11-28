@@ -42,6 +42,8 @@ export type QuotationWithLinesDto = z.infer<typeof quotationWithLinesSchema>;
  * quotation with no lines, which the service never allows). */
 export const quotationListItemSchema = quotationSchema.extend({
   totalAmount: moneySchema.nullable(),
+  /** Set on the paged list (gap #59), so the page needs no customers lookup. */
+  customerName: z.string().optional(),
 });
 export type QuotationListItemDto = z.infer<typeof quotationListItemSchema>;
 

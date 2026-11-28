@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   salesOrderSchema,
   salesOrderListItemSchema,
@@ -12,6 +12,10 @@ import {
   type UpdateSalesOrderDto,
 } from '@erp-platform/contracts';
 import type { SalesLimitsCheckDto } from '@erp-platform/contracts';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import type { Money } from '@erp-platform/shared-kernel';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import type { SalesOrder, SalesOrderWithLines } from '../domain/sales-order.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
@@ -63,17 +67,37 @@ export class SalesOrdersController {
     private readonly events: SalesEventPublisher,
   ) {}
 
+  /**
+   * With `limit`: one page of the filtered list (gap #59), each row with its customer and invoiced amount; branch
+   * and reps' own-records limits applied in SQL. Without: the plain list (pickers).
+   */
   @Get()
   @RequirePermissions(S.view)
-  async list(@CurrentTenantSchema() schema: string): Promise<SalesOrderListItemDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) query: DocumentPageQueryDto,
+  ): Promise<SalesOrderListItemDto[] | DocumentPageDto<SalesOrderListItemDto>> {
     const db = this.connections.getClient(schema);
-    const orders = await this.service.listWithTotals(db);
-    return orders.map((order) =>
+    const toItem = (order: SalesOrder & { totalAmount: Money | null; customerName?: string; invoicedMinorUnits?: string }) =>
       salesOrderListItemSchema.parse({
         ...orderToDto(order),
         totalAmount: order.totalAmount ? moneyToDto(order.totalAmount) : null,
-      }),
-    );
+        customerName: order.customerName,
+        invoicedMinorUnits: order.invoicedMinorUnits,
+      });
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (!paging) {
+      // The plain list (order pickers) carries each order's customer, so a form needn't load every customer (gap #59).
+      const orders = await this.service.listWithTotals(db);
+      const ids = [...new Set(orders.map((order) => order.customerId))];
+      const names = ids.length
+        ? new Map((await db.selectFrom('customers').select(['id', 'name']).where('id', 'in', ids).execute()).map((c) => [c.id, c.name]))
+        : new Map<string, string>();
+      return orders.map((order) => toItem({ ...order, customerName: names.get(order.customerId) }));
+    }
+    const page = await this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+    return toDocumentPageDto(page, page.rows.map(toItem), paging);
   }
 
   @Get(':id/limits-check')

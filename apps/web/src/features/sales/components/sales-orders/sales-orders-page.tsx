@@ -1,75 +1,35 @@
 import { useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { SalesOrderListItemDto, SalesOrderStatusDto } from '@erp-platform/contracts';
-import { Badge, Button, Can, DataTable, PageHeader } from '@erp-platform/ui';
-import { Plus } from 'lucide-react';
+import { Badge, Button, Can } from '@erp-platform/ui';
+import { ClipboardList, Plus } from 'lucide-react';
 
-import { useCustomers } from '../../api/customers/queries';
-import { useSalesOrders } from '../../api/sales-orders/queries';
-import { useSalesInvoiceRegister } from '../../api/sales-invoices/queries';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
-import { StatusTabs } from '../../../../components/list/status-tabs';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
 import { formatDate } from '../../../../lib/format-date';
+import { minorUnitsToDecimalString } from '../../../../lib/money';
 import { SALES_ORDER_STATUS_VARIANT, SALES_ORDERS_PATH, salesOrderStatusLabelKey } from './sales-order-status';
 import { SALES } from '../../../../lib/permissions';
-import { useBranchColumn } from '../../../../components/list/branch-column';
 
 const STATUS_TABS = ['all', 'draft', 'confirmed', 'partially_delivered', 'fully_delivered', 'cancelled'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
 
-type Row = SalesOrderListItemDto & { customerName: string; invoicedPercent: number | null };
-
 /** Share of the order's total already invoiced (non-cancelled invoices), 0–100. */
-function invoicedPercent(totalMinor: string | undefined, invoicedMinor: bigint | undefined): number | null {
-  if (!totalMinor || invoicedMinor === undefined) return null;
-  const total = BigInt(totalMinor);
+function invoicedPercent(row: SalesOrderListItemDto): number | null {
+  if (!row.totalAmount || row.invoicedMinorUnits === undefined) return null;
+  const total = BigInt(row.totalAmount.amountMinorUnits);
   if (total <= 0n) return null;
-  const pct = Number((invoicedMinor * 100n) / total);
-  return Math.min(100, Math.max(0, pct));
+  return Math.min(100, Math.max(0, Number((BigInt(row.invoicedMinorUnits) * 100n) / total)));
 }
 
-/** أوامر البيع — status tabs, search, invoiced progress; a row opens the order's page. */
+/** أوامر البيع — server-paged (gap #59): status tabs with counts, date / branch filters, search, invoiced progress, export. */
 export function SalesOrdersPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const rawStatus = params.get('status');
-  const status: StatusTab = STATUS_TABS.includes(rawStatus as StatusTab) ? (rawStatus as StatusTab) : 'all';
-  const { data: orders, isLoading } = useSalesOrders();
-  const { data: customers } = useCustomers();
-  const { data: invoices } = useSalesInvoiceRegister({});
 
-  const rows = useMemo<Row[]>(() => {
-    const nameById = new Map((customers ?? []).map((c) => [c.id, c.name]));
-    const invoicedByOrder = new Map<string, bigint>();
-    for (const invoice of invoices ?? []) {
-      if (invoice.status === 'cancelled') continue;
-      invoicedByOrder.set(
-        invoice.salesOrderId,
-        (invoicedByOrder.get(invoice.salesOrderId) ?? 0n) + BigInt(invoice.totalMinorUnits),
-      );
-    }
-    return (orders ?? []).map((order) => ({
-      ...order,
-      customerName: nameById.get(order.customerId) ?? '—',
-      invoicedPercent: invoices
-        ? invoicedPercent(order.totalAmount?.amountMinorUnits, invoicedByOrder.get(order.id) ?? 0n)
-        : null,
-    }));
-  }, [orders, customers, invoices]);
-
-  const counts = useMemo(() => {
-    const result: Partial<Record<StatusTab, number>> = { all: rows.length };
-    for (const row of rows) result[row.status] = (result[row.status] ?? 0) + 1;
-    return result;
-  }, [rows]);
-
-  const visible = useMemo(() => (status === 'all' ? rows : rows.filter((r) => r.status === status)), [rows, status]);
-
-  const branch = useBranchColumn<Row>();
-  const columns = useMemo<ColumnDef<Row>[]>(
+  const columns = useMemo<ColumnDef<SalesOrderListItemDto>[]>(
     () => [
       {
         accessorKey: 'soNumber',
@@ -79,14 +39,12 @@ export function SalesOrdersPage() {
       {
         id: 'date',
         header: t('sales.salesOrders.date'),
-        accessorFn: (row) => formatDate(row.createdAt),
-        cell: ({ getValue }) => <span className="tabular-nums">{String(getValue())}</span>,
+        cell: ({ row }) => <span className="tabular-nums">{formatDate(row.original.createdAt)}</span>,
       },
-      { accessorKey: 'customerName', header: t('sales.salesOrders.customer') },
+      { id: 'customer', header: t('sales.salesOrders.customer'), cell: ({ row }) => row.original.customerName ?? '—' },
       {
         id: 'total',
         header: () => <div className="text-end">{t('sales.salesOrders.totalAmount')}</div>,
-        accessorFn: (row) => row.totalAmount?.amountMinorUnits ?? '',
         cell: ({ row }) => (
           <div className={AMOUNT_CELL}>
             <Amount value={row.original.totalAmount?.amountMinorUnits} currency={row.original.totalAmount?.currency} />
@@ -96,10 +54,8 @@ export function SalesOrdersPage() {
       {
         id: 'invoiced',
         header: t('sales.salesOrders.invoiced'),
-        enableGlobalFilter: false,
-        accessorFn: (row) => row.invoicedPercent ?? -1,
         cell: ({ row }) => {
-          const pct = row.original.invoicedPercent;
+          const pct = invoicedPercent(row.original);
           if (pct === null || row.original.status === 'draft' || row.original.status === 'cancelled') {
             return <span className="text-muted-foreground">—</span>;
           }
@@ -116,7 +72,6 @@ export function SalesOrdersPage() {
       {
         id: 'status',
         header: t('common.status'),
-        accessorFn: (row) => t(salesOrderStatusLabelKey(row.status)),
         cell: ({ row }) => (
           <Badge variant={SALES_ORDER_STATUS_VARIANT[row.original.status]} dot>
             {t(salesOrderStatusLabelKey(row.original.status))}
@@ -127,42 +82,50 @@ export function SalesOrdersPage() {
     [t],
   );
 
+  const newButton = (
+    <Can permission={SALES.create}>
+      <Button asChild>
+        <Link to={`${SALES_ORDERS_PATH}/new`}>
+          <Plus className="me-1 h-4 w-4" />
+          {t('sales.salesOrders.newOrder')}
+        </Link>
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-5">
-      <PageHeader
-        title={t('sales.tabs.salesOrders')}
-        description={t('sales.salesOrders.subtitle')}
-        actions={
-          <Can permission={SALES.create}>
-            <Button asChild>
-              <Link to={`${SALES_ORDERS_PATH}/new`}>
-                <Plus className="me-1 h-4 w-4" />
-                {t('sales.salesOrders.newOrder')}
-              </Link>
-            </Button>
-          </Can>
-        }
-      />
-      <DataTable
-        columns={[...columns.slice(0, 2), ...branch.columns, ...columns.slice(2)]}
-        data={branch.filter(visible)}
-        isLoading={isLoading}
-        searchable
-        searchPlaceholder={t('sales.salesOrders.search')}
-        onRowClick={(row) => navigate(`${SALES_ORDERS_PATH}/${row.id}`)}
-        toolbar={
-          <>
-            {branch.control}
-            {<StatusTabs
-            tabs={STATUS_TABS}
-            value={status}
-            onChange={(tab) => setParams(tab === 'all' ? {} : { status: tab }, { replace: true })}
-            label={(tab) => (tab === 'all' ? t('documents.all') : t(salesOrderStatusLabelKey(tab as SalesOrderStatusDto)))}
-            counts={counts}
-          />}
-          </>
-        }
-      />
-    </div>
+    <ServerDocumentList<SalesOrderListItemDto, StatusTab>
+      title={t('sales.tabs.salesOrders')}
+      description={t('sales.salesOrders.subtitle')}
+      newButton={newButton}
+      path="/sales-orders"
+      queryKey={['sales-orders']}
+      tabs={STATUS_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('documents.all') : t(salesOrderStatusLabelKey(tab as SalesOrderStatusDto)))}
+      partyKey="customerId"
+      columns={columns}
+      searchPlaceholder={t('sales.salesOrders.search')}
+      onRowClick={(row) => navigate(`${SALES_ORDERS_PATH}/${row.id}`)}
+      empty={{ icon: <ClipboardList />, title: t('sales.tabs.salesOrders'), description: t('sales.salesOrders.subtitle') }}
+      exportSpec={{
+        fileName: 'sales-orders',
+        header: [
+          t('sales.salesOrders.soNumber'),
+          t('sales.salesOrders.date'),
+          t('sales.salesOrders.customer'),
+          t('sales.salesOrders.totalAmount'),
+          t('sales.salesOrders.invoiced'),
+          t('common.status'),
+        ],
+        row: (row) => [
+          row.soNumber,
+          formatDate(row.createdAt),
+          row.customerName ?? '',
+          row.totalAmount ? Number(minorUnitsToDecimalString(row.totalAmount.amountMinorUnits)) : null,
+          row.invoicedMinorUnits !== undefined ? Number(minorUnitsToDecimalString(row.invoicedMinorUnits)) : null,
+          t(salesOrderStatusLabelKey(row.status)),
+        ],
+      }}
+    />
   );
 }

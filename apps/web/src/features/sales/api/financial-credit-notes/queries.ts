@@ -34,6 +34,8 @@ function useInvalidate() {
     queryClient.invalidateQueries({ queryKey: KEY });
     queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
     queryClient.invalidateQueries({ queryKey: ['payments-received'] });
+    // The merged credit notes list (gap #59).
+    queryClient.invalidateQueries({ queryKey: ['sales-credit-notes', 'register'] });
   };
 }
 

@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { PURCHASE_ORDER_REPOSITORY, type PurchaseOrderRepository } from '../ports/purchase-order.repository';
 import {
@@ -69,6 +71,16 @@ export class PurchaseOrdersService {
       const message = err instanceof Error ? err.message : String(err);
       throw new BusinessRuleError(message, { code: errorCode, params: { currency: lineCurrency, tenantCurrency } });
     }
+  }
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseOrder & { supplierName: string }>> {
+    return this.orders.listPage(db, filters, scope, page);
   }
 
   list(db: Kysely<TenantDatabase>): Promise<PurchaseOrder[]> {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChequeDateDto, CollectChequeDto, IssuedChequeDto, ReceivedChequeDto } from '@erp-platform/contracts';
+import type { ChequeDateDto, ChequeSummaryDto, CollectChequeDto, IssuedChequeDto, ReceivedChequeDto } from '@erp-platform/contracts';
 
 import { apiGet, apiPost } from '../../../../lib/api-client';
 
@@ -30,6 +30,15 @@ export function useIssuedCheques(filters: { status?: IssuedChequeStatus } = {}, 
     queryKey: [...ISSUED_KEY, filters],
     queryFn: () =>
       apiGet<IssuedChequeDto[]>(`/supplier-payments/cheques${filters.status ? `?status=${filters.status}` : ''}`),
+    enabled,
+  });
+}
+
+/** The cheques page cards, per currency (gap #59): in hand / outstanding, due this week, overdue — computed on the server. */
+export function useChequeSummary(side: 'received' | 'issued', enabled = true) {
+  return useQuery({
+    queryKey: [...(side === 'received' ? RECEIVED_KEY : ISSUED_KEY), 'summary'],
+    queryFn: () => apiGet<ChequeSummaryDto[]>(side === 'received' ? '/cheques/received/summary' : '/supplier-payments/cheques/summary'),
     enabled,
   });
 }

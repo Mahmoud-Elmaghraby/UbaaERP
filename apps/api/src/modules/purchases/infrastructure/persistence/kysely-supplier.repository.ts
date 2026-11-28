@@ -1,8 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { SuppliersTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type { SupplierRepository } from '../../application/ports/supplier.repository';
 import type { Supplier, CreateSupplierInput, UpdateSupplierInput } from '../../domain/supplier.entity';
+
+/** The server-paged list (gap #59). */
+const LIST: DocumentListSpec = {
+  from: 'suppliers d',
+  dateExpr: 'd.created_at::date',
+  // Suppliers are shared master data: no branch.
+  branchColumn: null,
+  searchColumns: ['d.name', 'd.code', 'd.phone', 'd.contact_person', 'd.tax_number'],
+  statusExpr: "CASE WHEN d.is_active THEN 'active' ELSE 'inactive' END",
+  orderBy: 'd.name, d.id',
+};
 
 function toDomain(row: Selectable<SuppliersTable>): Supplier {
   return {
@@ -27,6 +40,16 @@ function toDomain(row: Selectable<SuppliersTable>): Supplier {
 }
 
 export class KyselySupplierRepository implements SupplierRepository {
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<Supplier>> {
+    const result = await pageDocuments<Selectable<SuppliersTable>>(db, LIST, filters, scope, page);
+    return { ...result, rows: result.rows.map(toDomain) };
+  }
+
   async list(db: Kysely<TenantDatabase>): Promise<Supplier[]> {
     const rows = await db.selectFrom('suppliers').selectAll().orderBy('name').execute();
     return rows.map(toDomain);

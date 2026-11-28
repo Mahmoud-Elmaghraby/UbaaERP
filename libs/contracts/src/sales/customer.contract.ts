@@ -30,6 +30,9 @@ export const customerSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59): the balance in the customer's currency (minor units, + = owes us) and the rep's name. */
+  balanceMinorUnits: z.string().optional(),
+  salesRepName: z.string().nullable().optional(),
 });
 export type CustomerDto = z.infer<typeof customerSchema>;
 

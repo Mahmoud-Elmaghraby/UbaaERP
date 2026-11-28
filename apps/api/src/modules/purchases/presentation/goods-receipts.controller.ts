@@ -21,6 +21,9 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { GoodsReceiptsService } from '../application/services/goods-receipts.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
@@ -54,8 +57,17 @@ export class GoodsReceiptsController {
   @RequirePermissions(PU.view)
   async list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
     @Query('purchaseOrderId') purchaseOrderId?: string,
-  ): Promise<GoodsReceiptDto[]> {
+  ): Promise<GoodsReceiptDto[] | DocumentPageDto<GoodsReceiptDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(receiptToDto), paging);
+    }
     const db = this.connections.getClient(schema);
     const receipts = purchaseOrderId
       ? await this.service.listByPurchaseOrderId(db, purchaseOrderId)

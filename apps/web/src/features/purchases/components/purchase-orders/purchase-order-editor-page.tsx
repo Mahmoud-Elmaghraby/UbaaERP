@@ -41,7 +41,7 @@ import {
 import { FileQuestion } from 'lucide-react';
 
 import { useBaseCurrency, useCustomFieldDefinitions } from '../../../settings/queries';
-import { useSuppliers } from '../../api/suppliers/queries';
+import { useSupplier } from '../../api/suppliers/queries';
 import { useSupplierQuotation } from '../../api/supplier-quotations/queries';
 import { useCreatePurchaseOrder, usePurchaseOrder, useUpdatePurchaseOrder } from '../../api/purchase-orders/queries';
 import { useEligibleQuotations } from '../../hooks/purchase-orders/use-eligible-quotations';
@@ -116,7 +116,6 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
   const [params] = useSearchParams();
   const createOrder = useCreatePurchaseOrder();
   const updateOrder = useUpdatePurchaseOrder();
-  const { data: suppliers } = useSuppliers();
   const { data: definitions } = useCustomFieldDefinitions(PURCHASE_ORDER_ENTITY_TYPE);
   const baseCurrency = useBaseCurrency();
   const quotationsEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_SUPPLIER_QUOTATIONS);
@@ -161,7 +160,7 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
     mode === 'fromQuotation' && quotationId ? quotationId : null,
   );
   const fromQuotation = mode === 'fromQuotation';
-  const supplier = suppliers?.find((s) => s.id === (fromQuotation ? quotation?.supplierId : supplierId));
+  const { data: supplier } = useSupplier((fromQuotation ? quotation?.supplierId : supplierId) || null);
   const currency = order?.lines[0]?.unitPrice.currency || supplier?.defaultCurrency || baseCurrency;
 
   // Supplier price list (manual orders): follows the supplier's default, can be switched by hand.

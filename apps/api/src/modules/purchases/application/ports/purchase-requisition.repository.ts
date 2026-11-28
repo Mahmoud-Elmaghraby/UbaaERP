@@ -1,5 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   PurchaseRequisition,
   PurchaseRequisitionStatus,
@@ -23,6 +25,13 @@ export interface UpdatePurchaseRequisitionRow {
 
 export interface PurchaseRequisitionRepository {
   list(db: Kysely<TenantDatabase>): Promise<PurchaseRequisition[]>;
+  /** One page of the list, filtered and scoped in SQL (gap #59). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseRequisition & { requesterName: string | null }>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<PurchaseRequisition | null>;
   create(db: Kysely<TenantDatabase>, input: CreatePurchaseRequisitionRow): Promise<PurchaseRequisition>;
   update(

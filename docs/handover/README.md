@@ -1,6 +1,6 @@
 # Ubaa ERP: project handover
 
-**As of 2026-11-28, repo HEAD `c002f50`, last tenant migration `0149_list_indexes`.**
+**As of 2026-11-28, repo HEAD `619a390` + gap #59 phase 3 (commit pending), last tenant migration `0150_more_list_indexes`.**
 
 Read this folder first in any new Claude account or session, or when a new developer joins. It replaces the Claude Project "ERPplatform" on the old account. That project's docs do not move to a new account, so everything that matters from them is written down here. The repo alone is enough to continue the work.
 
@@ -13,7 +13,7 @@ Read this folder first in any new Claude account or session, or when a new devel
 | 4 | [02-architecture-and-conventions.md](02-architecture-and-conventions.md) | How the code is built, and the shared pieces to reuse |
 | 5 | [03-modules-and-features.md](03-modules-and-features.md) | What each module does today |
 | 6 | [04-accounting-postings.md](04-accounting-postings.md) | Every automatic journal entry, and how corrections and reversals work |
-| 7 | [05-migrations.md](05-migrations.md) | All 148 tenant migrations, one line each |
+| 7 | [05-migrations.md](05-migrations.md) | All 150 tenant migrations, one line each |
 | 8 | [06-gap-tracker.md](06-gap-tracker.md) | The 111-finding pre-go-live audit, with the status of each finding |
 | 9 | [07-decisions-log.md](07-decisions-log.md) | The user's decisions, with dates |
 | 10 | [08-dev-ops-delivery.md](08-dev-ops-delivery.md) | Dev setup, demo server, desktop installer, cloud test harness, how changes reach the PC |
@@ -22,22 +22,22 @@ Read this folder first in any new Claude account or session, or when a new devel
 
 ## Current state (2026-11-28)
 - **Repo:** `M:\Projects\erp-platform` on the owner's Windows PC, GitHub `Mahmoud-Elmaghraby/UbaaERP`, branch `master`.
-  - The working tree is clean at `c002f50`.
+  - Gap #59 phase 3 is in the working tree, waiting for the owner's commit (on top of `619a390`).
   - Local master is about 6 commits ahead of `origin/master`. Only the owner pushes.
 - **Product:** **Ubaa**, an Egyptian Arabic-first ERP.
   - Web: multi-tenant SaaS, schema per tenant.
   - Windows desktop: Electron with its own PostgreSQL, fully offline.
-- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0149 have not been released to them yet; an upgrade rehearsal with data is needed first.
+- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0150 have not been released to them yet; an upgrade rehearsal with data is needed first.
 - **Main prospect:** the candy and chocolate distributor **"العمدة"** (Alomda).
   - Quote TC-2026-001: 150,000 EGP. The user is reviewing the contract with a lawyer.
   - Demo: https://ubaa.tcronix.com, company `alomda`, login `owner@alomda.demo` / `Demo@2026`.
   - Target: stage A go-live. The plan said 2026-11-30, and the date is slipping.
 - **Current work:** wave A of the gap tracker, the fixes needed before go-live.
-  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18), the stock branch bypass (#31) sales role separation / reps' own records (#57, #61) and the field-level, append-only audit trail (#58).
+  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18), the stock branch bypass (#31), sales role separation / reps' own records (#57, #61), the field-level, append-only audit trail (#58) and large-data lists and paging (#59, #60, #82, #83).
 
 ## The very next step
-Gaps **#59 / #60 / #82 / #83: large-data lists and paging** (server-side filters and paging; this also moves the branch and reps' own-records list trimming into SQL). (#58, the field-level append-only audit trail, was closed on 2026-11-28, migration 0147.)
-  - Agreed plan (2026-11-28), in three phases. Phases 1 and 2 are done. Phase 1: stored document totals (0148), and customer / supplier balances, aging and statements read them, so no line loading and no id lists; there is an integrity check. Phase 2 (done, 0149): a shared server-paged list (`components/list/server-list.tsx` + `DataTable server`, `shared/list-scope`) (newest first, 50 a page, filters by date / status / branch / customer / rep, number search, totals for the whole result, Excel export of the filtered result) applied to the sales and purchase invoices, plus home-page counters, with branch and own-records scoping in SQL. Phase 3: every other large list, and server-side customer / supplier pickers.
+Gaps **#71–74: purchases** (discounts, flexible returns, draft editing, invoice list). Benchmark first, then discuss the design with the user.
+  - Closed on 2026-11-28: **#59 / #60 / #82 / #83, large-data lists and paging** (0148–0150). Stored document totals; every large list is server-paged with tabs and counts, date / branch / party filters, search, whole-result totals and Excel export, scoped by branch and reps' own records in SQL; customer / supplier pickers search the server. How it is built: [02-architecture-and-conventions.md](02-architecture-and-conventions.md), "Server-paged lists". Left over: the RFQ supplier checklist still loads every supplier; cheque actions by id are not branch-checked yet (#103).
 
 How each step is done:
 1. Benchmark against Odoo / Daftra / Qoyod / Wafeq.

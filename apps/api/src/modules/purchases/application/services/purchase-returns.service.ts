@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { PURCHASE_RETURN_REPOSITORY, type PurchaseReturnRepository } from '../ports/purchase-return.repository';
 import {
   PURCHASE_RETURN_LINE_REPOSITORY,
@@ -68,6 +70,16 @@ export class PurchaseReturnsService {
 
   /** Plain read helper (no dependencies) — not injected, so the wiring is unchanged. */
   private readonly currencyRates = new CurrencyRateReader();
+
+  /** One page of the list (gap #59), filtered and scoped in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<PurchaseReturn & { receiptNumber: string; supplierName: string; currency: string | null; totalMinorUnits: string | null }>> {
+    return this.returns.listPage(db, filters, scope, page);
+  }
 
   list(db: Kysely<TenantDatabase>): Promise<PurchaseReturn[]> {
     return this.returns.list(db);

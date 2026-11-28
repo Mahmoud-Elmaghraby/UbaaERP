@@ -46,6 +46,10 @@ export const goodsReceiptSchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Paged list only (gap #59): the order, its supplier and the warehouse. */
+  purchaseOrderNumber: z.string().optional(),
+  supplierName: z.string().optional(),
+  warehouseName: z.string().optional(),
 });
 export type GoodsReceiptDto = z.infer<typeof goodsReceiptSchema>;
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   purchaseRequisitionSchema,
   purchaseRequisitionWithLinesSchema,
@@ -18,6 +18,9 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { PurchaseRequisitionsService } from '../application/services/purchase-requisitions.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
@@ -47,7 +50,18 @@ export class PurchaseRequisitionsController {
 
   @Get()
   @RequirePermissions(PU.view)
-  async list(@CurrentTenantSchema() schema: string): Promise<PurchaseRequisitionDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(documentPageQuerySchema)) pageQuery: DocumentPageQueryDto,
+  ): Promise<PurchaseRequisitionDto[] | DocumentPageDto<PurchaseRequisitionDto>> {
+    // With `limit`: one page of the filtered list (gap #59), branch limits applied in SQL. Without: the plain list.
+    const paging = requestedPage(pageQuery, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const pageDb = this.connections.getClient(schema);
+      const page = await this.service.page(pageDb, documentFiltersOf(pageQuery), await listScopeOf(pageDb, user), paging);
+      return toDocumentPageDto(page, page.rows.map(((r) => purchaseRequisitionSchema.parse(r))), paging);
+    }
     const db = this.connections.getClient(schema);
     const requisitions = await this.service.list(db);
     return requisitions.map((r) => purchaseRequisitionSchema.parse(r));

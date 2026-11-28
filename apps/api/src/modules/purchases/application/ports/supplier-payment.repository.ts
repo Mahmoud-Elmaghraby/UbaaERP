@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   SupplierPayment,
   SupplierPaymentStatus,
@@ -25,6 +27,13 @@ export interface CreateSupplierPaymentRow {
 
 export interface SupplierPaymentRepository {
   list(db: Kysely<TenantDatabase>): Promise<SupplierPayment[]>;
+  /** One page of the list, filtered and scoped in SQL (gap #59). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<SupplierPayment & { supplierName: string }>>;
   listBySupplierId(db: Kysely<TenantDatabase>, supplierId: string): Promise<SupplierPayment[]>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<SupplierPayment | null>;
   create(db: Kysely<TenantDatabase>, input: CreateSupplierPaymentRow): Promise<SupplierPayment>;
