@@ -6,7 +6,6 @@ import type {
   StockLevelDto,
   StockLotDto,
   StockMovementDto,
-  TransferStockDto,
 } from '@erp-platform/contracts';
 
 import { apiGet, apiPatch, apiPost } from '../../../../lib/api-client';
@@ -74,22 +73,6 @@ export function useRecordStockMovement() {
   return useMutation({
     mutationFn: (input: RecordStockMovementDto) =>
       apiPost<StockMovementDto>('/stock/movements', input),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['stock-levels'] });
-      queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
-      queryClient.invalidateQueries({ queryKey: ['stock-lots'] });
-    },
-  });
-}
-
-export function useTransferStock() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: TransferStockDto) =>
-      apiPost<{ transferOut: StockMovementDto; transferIn: StockMovementDto }>(
-        '/stock/transfers',
-        input,
-      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stock-levels'] });
       queryClient.invalidateQueries({ queryKey: ['stock-movements'] });

@@ -2,7 +2,7 @@
 
 ## Next, in order (stage A: Alomda web go-live)
 1. **Rest of gap-tracker wave A:**
-   1. #31 branch bypass on manual movements
+   1. ~~#31 branch bypass on manual movements~~ (done 2026-11-28)
    2. #57 / #61 sales role separation and reps' "own records only"
    3. #58 audit trail gaps
    4. #59 / #60 / #82 / #83 large-data lists and paging

@@ -445,6 +445,11 @@ export class StockMovementsService {
     return { quantity: convertedQuantity, unitCost: convertedUnitCost };
   }
 
+  /**
+   * An instant, same-transaction move between two locations (no in-transit step, no journal entry).
+   * Internal only: its old HTTP route `POST /stock/transfers` was removed (gap #31) — users move stock
+   * between warehouses with a transfer document (dispatch → receive).
+   */
   async transferStock(db: Kysely<TenantDatabase>, input: TransferStockInput): Promise<TransferStockResult> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BusinessRuleError('Stock transfer quantity must be a positive number.', {

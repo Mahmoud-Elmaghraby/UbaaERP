@@ -4,7 +4,6 @@ import {
   setReorderPointSchema,
   stockMovementSchema,
   recordStockMovementSchema,
-  transferStockSchema,
   stockLotSchema,
   expiringLotSchema,
   type ExpiringLotDto,
@@ -12,7 +11,6 @@ import {
   type SetReorderPointDto,
   type StockMovementDto,
   type RecordStockMovementDto,
-  type TransferStockDto,
   type StockLotDto,
 } from '@erp-platform/contracts';
 import type { StockLevel } from '../domain/stock-level.entity';
@@ -249,26 +247,5 @@ export class StockController {
       metadata: { movementType: movement.movementType, quantity: movement.quantity },
     });
     return stockMovementToDto(movement, canViewCosts(user.permissions));
-  }
-
-  @Post('transfers')
-  @RequirePermissions(P.transfersManage, P.transfersApprove)
-  async transferStock(
-    @CurrentTenantSchema() schema: string,
-    @CurrentUser() user: JwtAccessPayload,
-    @Body(new ZodValidationPipe(transferStockSchema)) body: TransferStockDto,
-  ): Promise<{ transferOut: StockMovementDto; transferIn: StockMovementDto }> {
-    const db = this.connections.getClient(schema);
-    const result = await this.service.transferStock(db, { ...body, createdBy: user.sub });
-    this.events.publish('stock_transfer', 'recorded', {
-      schema,
-      entityId: result.transferOut.id,
-      actorUserId: user.sub,
-      metadata: { relatedMovementId: result.transferIn.id, quantity: body.quantity },
-    });
-    return {
-      transferOut: stockMovementToDto(result.transferOut, canViewCosts(user.permissions)),
-      transferIn: stockMovementToDto(result.transferIn, canViewCosts(user.permissions)),
-    };
   }
 }

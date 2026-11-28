@@ -57,7 +57,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 28 | Inventory | crit | A | Stocktake posts against live quantity, not the snapshot | **done** |
 | 29 | Inventory | high | A | DEFAULT location can be renamed or deleted | **done** |
 | 30 | Inventory | high | A | Transfer FEFO picks expired lots | **done** |
-| 31 | Inventory | high | A | Branch bypass on manual movements / legacy transfer | **open: NEXT** |
+| 31 | Inventory | high | A | Branch bypass on manual movements / legacy transfer | **done** (2026-11-28: `BranchAccessInterceptor` checks `locationId` / `fromLocationId`, `stock/levels/:id`, `warehouses/locations/:id`; legacy `POST /stock/transfers` removed) |
 | 32 | Inventory | high | A | Race between the delivery pre-check and the async stock listener | **done** |
 | 33 | Inventory | high | A | Product import can't create pack units | **done** |
 | 34 | Inventory | med | B | Counts and opening balances in base units only | open |
@@ -140,7 +140,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 111 | Treasury | low | C | Treasury can be deactivated or moved while holding a balance | open |
 
 ## Remaining wave A, in the agreed order
-1. #31
+1. ~~#31~~ (done 2026-11-28)
 2. #57 / #61
 3. #58
 4. #59 / #60 / #82 / #83

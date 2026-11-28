@@ -82,16 +82,30 @@ const COMPANY_WIDE = new Set([
 /** Reports that take a `branchId` and must be given one of the user's branches. */
 const BRANCH_REPORTS = new Set(['accounting-reports/income-statement', 'accounting-reports/general-ledger', 'sales-reports/analysis', 'purchase-reports/analysis']);
 
-/** Request fields naming a place the user must own. Destinations (toWarehouseId…) may be anywhere. */
-const PLACE_KEYS: Record<string, 'warehouses' | 'treasuries' | 'branches' | 'pos_sessions'> = {
+type PlaceTable = 'warehouses' | 'treasuries' | 'branches' | 'pos_sessions' | 'warehouse_locations' | 'stock_levels';
+
+/**
+ * Request fields naming a place the user must own. Destinations (toWarehouseId, toLocationId…) may be anywhere.
+ * A location (shelf / bin) belongs to its warehouse's branch — a request naming only a location (a manual stock
+ * movement) is checked like one naming the warehouse (gap #31).
+ */
+const PLACE_KEYS: Record<string, PlaceTable> = {
   warehouseId: 'warehouses',
   fromWarehouseId: 'warehouses',
+  locationId: 'warehouse_locations',
+  fromLocationId: 'warehouse_locations',
   treasuryId: 'treasuries',
   branchId: 'branches',
   posSessionId: 'pos_sessions',
 };
 
 /** Side lists whose rows point at a document by another field: route → (field, table). */
+/** Routes acting on a place by id in the third path segment: /<a>/<b>/<id>[/…] (gap #31). */
+const PLACE_ROUTES: Record<string, 'stock_levels' | 'warehouse_locations'> = {
+  'stock/levels': 'stock_levels',
+  'warehouses/locations': 'warehouse_locations',
+};
+
 const SIDE_LISTS: Record<string, { field: string; table: 'sales_invoices' | 'purchase_invoices' }> = {
   'sales-installments': { field: 'salesInvoiceId', table: 'sales_invoices' },
   'supplier-payments/outstanding-invoices': { field: 'purchaseInvoiceId', table: 'purchase_invoices' },
@@ -149,6 +163,12 @@ export class BranchAccessInterceptor implements NestInterceptor {
 
     await this.checkPlaces(db, allowed, request.body);
     await this.checkPlaces(db, allowed, request.query);
+    const placeTable = PLACE_ROUTES[route];
+    const placeId = segments[2];
+    if (placeTable && placeId && UUID.test(placeId)) {
+      const branch = await this.branchOf(db, placeTable, placeId);
+      if (branch && !allowed.includes(branch)) throw denied();
+    }
 
     // A document by id: /<doc>/<id>[/<action>], /print/<type>/<id>, /pos/sessions/<id>/…, /pos-drawer/<id>/….
     let docKey: string | undefined = segments[0];
@@ -190,11 +210,17 @@ export class BranchAccessInterceptor implements NestInterceptor {
     }
   }
 
-  private async branchOf(
-    db: Kysely<TenantDatabase>,
-    table: 'warehouses' | 'treasuries' | 'pos_sessions',
-    id: string,
-  ): Promise<string | null> {
+  /** The branch a place belongs to; null when not found (the handler answers 404). */
+  private async branchOf(db: Kysely<TenantDatabase>, table: Exclude<PlaceTable, 'branches'>, id: string): Promise<string | null> {
+    if (table === 'warehouse_locations' || table === 'stock_levels') {
+      const located = await db
+        .selectFrom(`${table} as p` as 'warehouse_locations as p')
+        .innerJoin('warehouses as w', 'w.id', 'p.warehouse_id')
+        .select('w.branch_id')
+        .where('p.id', '=', id)
+        .executeTakeFirst();
+      return located?.branch_id ?? null;
+    }
     const row = await db.selectFrom(table).select('branch_id').where('id', '=', id).executeTakeFirst();
     return (row?.branch_id as string | null | undefined) ?? null;
   }

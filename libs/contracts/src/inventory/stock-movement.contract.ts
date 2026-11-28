@@ -67,13 +67,3 @@ export const recordStockMovementSchema = z.object({
 });
 export type RecordStockMovementDto = z.infer<typeof recordStockMovementSchema>;
 
-export const transferStockSchema = z.object({
-  productVariantId: z.string().uuid(),
-  quantity: z.number().positive(),
-  fromLocationId: z.string().uuid(),
-  toLocationId: z.string().uuid(),
-  /** Required when the product is lot/serial tracked: which lot to move. */
-  lotId: z.string().uuid().optional(),
-  notes: z.string().nullable().optional(),
-});
-export type TransferStockDto = z.infer<typeof transferStockSchema>;

@@ -33,10 +33,10 @@ Read this folder first in any new Claude account or session, or when a new devel
   - Demo: https://ubaa.tcronix.com, company `alomda`, login `owner@alomda.demo` / `Demo@2026`.
   - Target: stage A go-live. The plan said 2026-11-30, and the date is slipping.
 - **Current work:** wave A of the gap tracker, the fixes needed before go-live.
-  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87) and HR reversals (#17, #18).
+  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18) and the stock branch bypass (#31).
 
 ## The very next step
-Gap **#31: branch-access bypass on manual stock movements.** Manual movements and the legacy transfer endpoint take only a `locationId`, so the branch interceptor never checks them.
+Gap **#57 / #61: sales role separation and reps' "own records only".** (#31, the branch bypass on manual stock movements, was closed on 2026-11-28.)
 
 How each step is done:
 1. Benchmark against Odoo / Daftra / Qoyod / Wafeq.
