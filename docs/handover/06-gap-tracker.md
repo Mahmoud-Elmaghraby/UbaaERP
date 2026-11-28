@@ -99,7 +99,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 70 | Purchases | high | A | No standalone debit note | **done** 0143 |
 | 71 | Purchases | high | A | No line or header discount on POs / invoices | **done** 0151: line + document discount (% or fixed) on purchase orders and purchase invoices (an order's discounts carry to its invoice, a fixed one in proportion); the goods receipt costs at the net (IAS 2); supplier early-payment discount on payments → «خصم مكتسب» |
 | 72 | Purchases | high | A | Returns only against one GRN, no lot choice, no return action on the invoice | open |
-| 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | open |
+| 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | **done** 0152: `PATCH /purchase-invoices/:id` edits a draft whole (header, lines, line / document discounts, taxes, lots) on the create page (`/purchase-invoices/:id/edit`); a direct invoice's hidden order and draft receipt follow it in place with their numbers kept; field-level audit entry per edit. The official number is allocated at posting (drafts show «مسودة N»), so deleting a draft leaves no gap |
 | 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | open |
 | 75 | Purchases | med | B | Purchase lists unpaginated | open |
 | 76 | Purchases | med | B | Lot expiry optional and unvalidated on receipt | open |
@@ -144,7 +144,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 2. ~~#57 / #61~~ (done 2026-11-28)
 3. ~~#58~~ (done 2026-11-28)
 4. ~~#59 / #60 / #82 / #83~~ (done 2026-11-28, 0148–0150)
-5. #71–74 (~~#71~~ done 2026-11-28, 0151; #74's list was done with #59/#83 — confirm and close; then #73, #72)
+5. #71–74 (~~#71~~ done 2026-11-28, 0151; ~~#73~~ done 2026-11-28, 0152; #74's list was done with #59/#83 — confirm and close; then #72)
 6. #85
 7. #88
 8. #97, #101–104

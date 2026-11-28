@@ -18,6 +18,9 @@ export interface CreatePurchaseOrderRow extends Discountable {
 }
 
 export interface UpdatePurchaseOrderRow {
+  /** Only a direct purchase invoice's own order changes supplier / branch, with its draft invoice (gap #73). */
+  supplierId?: string;
+  branchId?: string | null;
   /** The document discount — replaced as a whole when given (gap #71). */
   discount?: Discountable;
   currency?: string;

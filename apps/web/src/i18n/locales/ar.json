@@ -2160,6 +2160,10 @@
     "purchaseInvoices": {
       "subtitle": "تسجيل فاتورة المورد مقابل أمر شراء مؤكد، وترحيلها لتصبح مستندًا ماليًا نهائيًا",
       "newInvoice": "فاتورة شراء جديدة",
+      "editInvoice": "تعديل فاتورة الشراء {{number}}",
+      "updateSuccess": "تم حفظ تعديل فاتورة الشراء",
+      "updateError": "تعذّر حفظ تعديل فاتورة الشراء",
+      "draftReference": "مسودة {{number}}",
       "invoiceNumber": "رقم الفاتورة",
       "purchaseOrder": "أمر الشراء",
       "noInvoiceableOrders": "لا توجد أوامر شراء مؤكدة متاحة لتسجيل فاتورة عليها",

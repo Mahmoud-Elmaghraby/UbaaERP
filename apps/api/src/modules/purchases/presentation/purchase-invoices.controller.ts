@@ -1,15 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   purchaseInvoiceSchema,
   purchaseInvoiceWithLinesSchema,
   createPurchaseInvoiceSchema,
+  updatePurchaseInvoiceSchema,
   voidPaymentSchema,
   type VoidPaymentDto,
   type PurchaseInvoiceDto,
   type PurchaseInvoiceWithLinesDto,
   type CreatePurchaseInvoiceDto,
+  type UpdatePurchaseInvoiceDto,
 } from '@erp-platform/contracts';
-import type { PurchaseInvoice, PurchaseInvoiceWithLines } from '../domain/purchase-invoice.entity';
+import type { CreatePurchaseInvoiceInput, PurchaseInvoice, PurchaseInvoiceWithLines } from '../domain/purchase-invoice.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -26,10 +28,24 @@ import { moneyFromDto, moneyToDto, discountFromDto, discountToDto } from './mone
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
-import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 import { listScopeOf } from '../../../shared/list-scope/list-scope';
 import { PurchaseInvoiceRegisterService, type PurchaseInvoiceRegisterFilters } from '../application/services/purchase-invoice-register.service';
 import { LIST_PAGE_DEFAULT_SIZE, purchaseInvoiceRegisterQuerySchema, type PurchaseInvoiceRegisterPageDto, type PurchaseInvoiceRegisterQueryDto, type PurchaseInvoiceRegisterRowDto } from '@erp-platform/contracts';
+
+function invoiceInputFromDto(body: CreatePurchaseInvoiceDto): CreatePurchaseInvoiceInput {
+  return {
+    ...discountFromDto(body),
+    lines: body.lines?.map((line) => ({
+      ...discountFromDto(line),
+      unitPrice: line.unitPrice ? moneyFromDto(line.unitPrice) : undefined,
+    })),
+    directLines: body.directLines?.map((line) => ({
+      ...discountFromDto(line),
+      unitPrice: moneyFromDto(line.unitPrice),
+    })),
+  };
+}
 
 function invoiceToDto(invoice: PurchaseInvoice): PurchaseInvoiceDto {
   return purchaseInvoiceSchema.parse(discountToDto(invoice));
@@ -135,23 +151,30 @@ export class PurchaseInvoicesController {
     @Body(new ZodValidationPipe(createPurchaseInvoiceSchema)) body: CreatePurchaseInvoiceDto,
   ): Promise<PurchaseInvoiceWithLinesDto> {
     const db = this.connections.getClient(schema);
-    const invoice = await this.service.create(
-      db,
-      {
-        ...discountFromDto(body),
-        lines: body.lines?.map((line) => ({
-          ...discountFromDto(line),
-          unitPrice: line.unitPrice ? moneyFromDto(line.unitPrice) : undefined,
-        })),
-        directLines: body.directLines?.map((line) => ({
-          ...discountFromDto(line),
-          unitPrice: moneyFromDto(line.unitPrice),
-        })),
-      },
-      schema,
-    );
+    const invoice = await this.service.create(db, invoiceInputFromDto(body), schema);
     this.events.publish('purchase_invoice', 'created', { schema, entityId: invoice.id, actorUserId: user.sub });
     return invoiceWithLinesToDto(invoice);
+  }
+
+  /**
+   * Edits a draft, sent whole as on create (gap #73). No lifecycle event to carry it, so the route is audited
+   * field by field itself: header from → to, and each line added / removed / changed.
+   */
+  @Patch(':id')
+  @CheckDocumentDates('invoiceDate')
+  @RequirePermissions(PU.create)
+  @AuditAction('purchases', 'purchase_invoice', {
+    table: 'purchase_invoices',
+    action: 'updated',
+    children: [{ table: 'purchase_invoice_lines', parentKey: 'purchase_invoice_id', key: ['product_variant_id', 'unit_of_measure_id'], name: 'line' }],
+  })
+  async update(
+    @CurrentTenantSchema() schema: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updatePurchaseInvoiceSchema)) body: UpdatePurchaseInvoiceDto,
+  ): Promise<PurchaseInvoiceWithLinesDto> {
+    const db = this.connections.getClient(schema);
+    return invoiceWithLinesToDto(await this.service.update(db, id, invoiceInputFromDto(body), schema));
   }
 
   /**

@@ -67,6 +67,19 @@ export interface PurchaseInvoiceWithLines extends PurchaseInvoice, DocumentTotal
   lines: PurchaseInvoiceLine[];
   /** Derived (gap #71): both discount levels, in the prices' terms (Σ unit price × quantity − Σ the lines' shares). */
   discountAmount: Money;
+  /** Read by the edit page (gap #73); only getById() fills it. */
+  source?: PurchaseInvoiceSource;
+}
+
+/** Where a draft's lines come from, so the edit page can open it as it was created (gap #73). */
+export interface PurchaseInvoiceSource {
+  /** A direct invoice (its own hidden order) — edited with supplierId + directLines. */
+  direct: boolean;
+  supplierId: string;
+  /** The warehouse of the draft receipt the invoice makes when Goods Receipts is off. */
+  warehouseId: string | null;
+  /** Lots / serials typed per order line on that receipt. */
+  lotsByPurchaseOrderLineId: Record<string, ReceiptLot[]>;
 }
 
 /** productVariantId is always derived server-side from purchaseOrderLineId. unitPrice defaults to that PO line's price when omitted. */
@@ -126,6 +139,17 @@ export interface CreatePurchaseInvoiceInput extends Discountable {
   pricesIncludeTax?: boolean;
   notes?: string | null;
   customFields?: Record<string, unknown>;
+}
+
+/**
+ * A draft's temporary reference starts with this (migration 0152, gap #73): the official number is allocated when
+ * the invoice is posted, so deleting a draft never leaves a gap. Drafts made before 0152 already hold an official
+ * number and keep it.
+ */
+export const PURCHASE_INVOICE_DRAFT_PREFIX = 'DRAFT-';
+
+export function hasDraftReference(invoiceNumber: string): boolean {
+  return invoiceNumber.startsWith(PURCHASE_INVOICE_DRAFT_PREFIX);
 }
 
 /** All lines on one purchase invoice must share a currency — same rule and rationale as purchase_orders. */

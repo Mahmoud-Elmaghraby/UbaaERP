@@ -90,6 +90,8 @@ export class KyselyPurchaseOrderRepository implements PurchaseOrderRepository {
     const row = await db
       .updateTable('purchase_orders')
       .set({
+        ...(input.supplierId !== undefined ? { supplier_id: input.supplierId } : {}),
+        ...(input.branchId !== undefined ? { branch_id: input.branchId } : {}),
         ...(input.expectedDeliveryDate !== undefined ? { expected_delivery_date: input.expectedDeliveryDate } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),

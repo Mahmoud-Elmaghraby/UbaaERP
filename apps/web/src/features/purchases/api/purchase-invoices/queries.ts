@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  VoidPaymentDto, CreatePurchaseInvoiceDto, PurchaseInvoiceDto, PurchaseInvoiceRegisterPageDto, PurchaseInvoiceWithLinesDto } from '@erp-platform/contracts';
+  VoidPaymentDto, CreatePurchaseInvoiceDto, UpdatePurchaseInvoiceDto, PurchaseInvoiceDto, PurchaseInvoiceRegisterPageDto, PurchaseInvoiceWithLinesDto } from '@erp-platform/contracts';
 
-import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../../../../lib/api-client';
 
 const LIST_KEY = ['purchase-invoices'];
 
@@ -44,8 +44,19 @@ export function useCreatePurchaseInvoice() {
   });
 }
 
-/** No useUpdatePurchaseInvoice — same as Goods Receipts and Purchase Returns, the backend
- * has no update() at all (a wrong draft is cancelled/deleted and recreated instead). */
+/** Edits a draft, sent whole as on create (gap #73): PATCH /purchase-invoices/:id. */
+export function useUpdatePurchaseInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdatePurchaseInvoiceDto }) =>
+      apiPatch<PurchaseInvoiceWithLinesDto>(`/purchase-invoices/${id}`, input),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoices', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoices', 'by-po', data.purchaseOrderId] });
+    },
+  });
+}
 
 /** Posting (not "confirming" — matches the backend's own /:id/post route and accounting
  * terminology: a posted invoice is a ledger-worthy fact) is the one action in this whole

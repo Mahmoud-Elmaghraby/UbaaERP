@@ -33,6 +33,18 @@ export interface PurchaseInvoiceRepository {
     expectedStatus?: PurchaseInvoiceStatus | PurchaseInvoiceStatus[],
   ): Promise<PurchaseInvoice | null>;
   delete(db: Kysely<TenantDatabase>, id: string): Promise<boolean>;
+  /** A draft's temporary reference, `DRAFT-000123` (migration 0152): the official number comes at posting (gap #73). */
+  nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string>;
+  /** Rewrites a draft's header (gap #73): only while it is still a draft — null otherwise. */
+  updateDraft(db: Kysely<TenantDatabase>, id: string, input: UpdatePurchaseInvoiceDraftRow): Promise<PurchaseInvoice | null>;
+  /** Gives a draft being posted its official number (gap #73). */
+  setInvoiceNumber(db: Kysely<TenantDatabase>, id: string, invoiceNumber: string): Promise<void>;
 }
+
+/** Every header field an edit of a draft can change; the number, order and status are not among them. */
+export type UpdatePurchaseInvoiceDraftRow = Omit<CreatePurchaseInvoiceRow, 'invoiceNumber' | 'purchaseOrderId'> & {
+  /** The (direct invoice's own) order: its branch is the invoice's. */
+  purchaseOrderId: string;
+};
 
 export const PURCHASE_INVOICE_REPOSITORY = Symbol('PURCHASE_INVOICE_REPOSITORY');

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import type { PurchaseInvoicesTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type {
   PurchaseInvoiceRepository,
   CreatePurchaseInvoiceRow,
+  UpdatePurchaseInvoiceDraftRow,
 } from '../../application/ports/purchase-invoice.repository';
-import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
+import { PURCHASE_INVOICE_DRAFT_PREFIX, type PurchaseInvoice, type PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
@@ -110,5 +111,36 @@ export class KyselyPurchaseInvoiceRepository implements PurchaseInvoiceRepositor
   async delete(db: Kysely<TenantDatabase>, id: string): Promise<boolean> {
     const result = await db.deleteFrom('purchase_invoices').where('id', '=', id).executeTakeFirst();
     return result.numDeletedRows > 0n;
+  }
+
+  async nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string> {
+    const { rows } = await sql<{ n: string }>`SELECT nextval('purchase_invoice_draft_seq')::text AS n`.execute(db);
+    return `${PURCHASE_INVOICE_DRAFT_PREFIX}${rows[0]!.n.padStart(6, '0')}`;
+  }
+
+  async updateDraft(db: Kysely<TenantDatabase>, id: string, input: UpdatePurchaseInvoiceDraftRow): Promise<PurchaseInvoice | null> {
+    const row = await db
+      .updateTable('purchase_invoices')
+      .set({
+        branch_id: await resolveBranchId(db, { branchId: input.branchId, purchaseOrderId: input.purchaseOrderId }),
+        supplier_invoice_number: input.supplierInvoiceNumber,
+        invoice_date: input.invoiceDate,
+        due_date: input.dueDate,
+        notes: input.notes,
+        custom_fields: JSON.stringify(input.customFields ?? {}),
+        prices_include_tax: input.pricesIncludeTax ?? false,
+        currency: input.currency,
+        ...discountToRow(input),
+        updated_at: new Date(),
+      })
+      .where('id', '=', id)
+      .where('status', '=', 'draft')
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toDomain(row) : null;
+  }
+
+  async setInvoiceNumber(db: Kysely<TenantDatabase>, id: string, invoiceNumber: string): Promise<void> {
+    await db.updateTable('purchase_invoices').set({ invoice_number: invoiceNumber }).where('id', '=', id).execute();
   }
 }

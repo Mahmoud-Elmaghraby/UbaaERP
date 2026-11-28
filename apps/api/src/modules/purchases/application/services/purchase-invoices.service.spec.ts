@@ -13,11 +13,11 @@ jest.mock('../../../../shared/plans/feature-availability.service', () => ({ Feat
 const usd = (minor: number) => Money.fromMinorUnits(BigInt(minor), 'USD');
 
 /** PurchaseInvoicesService.post() with everything but the rate lookup stubbed: one USD line, PO confirmed. */
-function setup(rate: string | null) {
+function setup(rate: string | null, invoiceNumber = 'PI-1') {
   const draft: PurchaseInvoice = {
     id: 'inv1',
     branchId: null,
-    invoiceNumber: 'PI-1',
+    invoiceNumber,
     supplierInvoiceNumber: null,
     purchaseOrderId: 'po1',
     status: 'draft',
@@ -46,8 +46,10 @@ function setup(rate: string | null) {
   };
   const invoices = {
     findById: jest.fn().mockResolvedValue(draft),
-    updateStatus: jest.fn().mockResolvedValue({ ...draft, status: 'posted' }),
+    updateStatus: jest.fn().mockImplementation(async () => ({ ...draft, status: 'posted' })),
+    setInvoiceNumber: jest.fn(),
   };
+  const numbering = { allocateNext: jest.fn().mockResolvedValue({ formatted: 'PI-0042' }) };
   const lines = {
     listByPurchaseInvoiceId: jest.fn().mockResolvedValue([line]),
     sumInvoicedBaseQuantityByPurchaseOrderLineIds: jest.fn().mockResolvedValue({}),
@@ -67,7 +69,7 @@ function setup(rate: string | null) {
     orders as never,
     orderLines as never,
     {} as never,
-    {} as never,
+    numbering as never,
     {} as never,
     outbox as never,
     {} as never,
@@ -83,7 +85,7 @@ function setup(rate: string | null) {
     },
   });
   const trx = { isTransaction: true } as unknown as Kysely<TenantDatabase>;
-  return { service, trx, outbox };
+  return { service, trx, outbox, invoices, numbering };
 }
 
 describe('PurchaseInvoicesService.post — exchange rate on the invoice date', () => {
@@ -103,5 +105,65 @@ describe('PurchaseInvoicesService.post — exchange rate on the invoice date', (
     expect(metadata.exchangeRate).toBe('49.1177');
     expect(metadata.lines[0].ledgerNetAmount).toEqual({ amountMinorUnits: '491177', currency: 'EGP' });
     expect(metadata.priceDifferences).toEqual([]);
+  });
+});
+
+describe('PurchaseInvoicesService.post — the official number comes at posting (gap #73)', () => {
+  it('a draft reference gets the next official number, written to the invoice and the outbox', async () => {
+    const { service, trx, outbox, invoices, numbering } = setup('49.1177', 'DRAFT-000007');
+    const posted = await service.post(trx, 'inv1', 't', null);
+    expect(numbering.allocateNext).toHaveBeenCalledWith(trx, 'purchase_invoice', null);
+    expect(invoices.setInvoiceNumber).toHaveBeenCalledWith(trx, 'inv1', 'PI-0042');
+    expect(posted.invoiceNumber).toBe('PI-0042');
+    expect(outbox.write.mock.calls[0][2].metadata.invoiceNumber).toBe('PI-0042');
+  });
+
+  it('a draft made before 0152 keeps the official number it already holds', async () => {
+    const { service, trx, outbox, invoices, numbering } = setup('49.1177', 'PI-0003');
+    await service.post(trx, 'inv1', 't', null);
+    expect(numbering.allocateNext).not.toHaveBeenCalled();
+    expect(invoices.setInvoiceNumber).not.toHaveBeenCalled();
+    expect(outbox.write.mock.calls[0][2].metadata.invoiceNumber).toBe('PI-0003');
+  });
+});
+
+describe('PurchaseInvoicesService.update — drafts only, same source (gap #73)', () => {
+  const directInput = {
+    supplierId: '00000000-0000-4000-8000-000000000001',
+    directLines: [{ productVariantId: 'v1', quantityInvoiced: 1, unitPrice: usd(100) }],
+  };
+
+  function editSetup(status: 'draft' | 'posted' | 'cancelled', ownOrder: boolean) {
+    const invoice = { id: 'inv1', status, purchaseOrderId: 'po1', invoiceNumber: 'DRAFT-000001' };
+    const invoices = { findById: jest.fn().mockResolvedValue(invoice) };
+    const orders = { findBySourcePurchaseInvoiceId: jest.fn().mockResolvedValue(ownOrder ? { id: 'po1' } : null) };
+    const service = new PurchaseInvoicesService(
+      invoices as never,
+      {} as never,
+      orders as never,
+      ...(Array.from({ length: 10 }, () => ({}) as never) as [never, never, never, never, never, never, never, never, never, never]),
+    );
+    const trx = { isTransaction: true } as unknown as Kysely<TenantDatabase>;
+    return { service, trx };
+  }
+
+  it.each(['posted', 'cancelled'] as const)('refuses a %s invoice', async (status) => {
+    const { service, trx } = editSetup(status, true);
+    await expect(service.update(trx, 'inv1', directInput, 't')).rejects.toMatchObject({ code: 'PURCHASE_INVOICE.NOT_EDITABLE' });
+  });
+
+  it("refuses to move an order's invoice to another order, or to turn it direct", async () => {
+    const { service, trx } = editSetup('draft', false);
+    await expect(
+      service.update(trx, 'inv1', { purchaseOrderId: 'po2', lines: [{ purchaseOrderLineId: 'l', quantityInvoiced: 1 }] }, 't'),
+    ).rejects.toMatchObject({ code: 'PURCHASE_INVOICE.SOURCE_CHANGED' });
+    await expect(service.update(trx, 'inv1', directInput, 't')).rejects.toMatchObject({ code: 'PURCHASE_INVOICE.SOURCE_CHANGED' });
+  });
+
+  it('refuses order lines on a direct invoice', async () => {
+    const { service, trx } = editSetup('draft', true);
+    await expect(
+      service.update(trx, 'inv1', { purchaseOrderId: 'po1', lines: [{ purchaseOrderLineId: 'l', quantityInvoiced: 1 }] }, 't'),
+    ).rejects.toMatchObject({ code: 'PURCHASE_INVOICE.SOURCE_CHANGED' });
   });
 });

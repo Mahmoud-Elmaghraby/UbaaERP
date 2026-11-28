@@ -2,6 +2,14 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-28: Editing draft purchase invoices, numbers at posting (#73)
+- **Decided by Claude while the owner was away (he asked not to wait on him) — to confirm with him.** Each point took the recommended option.
+- **Numbering: the official number at posting**, like Odoo (a bill is "Draft" until posted, then BILL/…). A draft carries a temporary reference `DRAFT-000123` (shown «مسودة 123»). Posted invoices are never deleted (voided, #69), so the series has no gaps. Drafts made before 0152 keep the number they already have. Benchmarked: Qoyod / Wafeq / Daftra edit drafts freely and lock approved bills; Qoyod / Wafeq let you type the bill number by hand, we keep it automatic.
+- **What a draft edit covers:** everything create takes — supplier (direct invoice), dates, supplier number, warehouse, prices-include-tax, lines, line and document discounts, taxes, lots, notes, custom fields. An invoice of a real purchase order stays on that order (delete and re-invoice to move it).
+- **Direct invoices (Alomda):** the hidden order and the draft receipt are rewritten in place, keeping their PO / GRN numbers; nothing new is numbered on an edit.
+- **Audit:** each edit is one `updated` entry with the header fields and lines that changed (from → to).
+- **Left for later:** a posted invoice is still corrected by voiding it (#69), not by "reset to draft" (Odoo / Wafeq allow that). Sales invoices still take their number at creation — the same change could be made there.
+
 ## 2026-11-28: Purchase discounts (#71)
 - **Where:** on the purchase order **and** the purchase invoice, line and document level, percentage or fixed (like Odoo / Daftra; Wafeq only does line %). The invoice takes the order's discounts by default and can differ, as the supplier's invoice may.
 - **Accounting:** a trade discount lowers the goods' cost (IAS 2), so no separate account: stock, GRNI and price differences use the net. Benchmarked: Qoyod / Wafeq book an invoice-total discount to «خصم مكتسب» instead; we keep that account for the early-payment discount.

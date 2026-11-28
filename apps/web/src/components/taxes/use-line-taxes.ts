@@ -16,10 +16,15 @@ export interface LineTaxesController {
  * and every line sends its rules explicitly, so the saved invoice is exactly
  * what the preview showed.
  */
-export function useLineTaxes(scope: TaxScope, partyWithholdingRuleId: string | null | undefined): LineTaxesController {
+export function useLineTaxes(
+  scope: TaxScope,
+  partyWithholdingRuleId: string | null | undefined,
+  /** A saved document being edited: each line's rules as saved, by line key. */
+  initial?: Record<string, string[]>,
+): LineTaxesController {
   const variants = useVariantLookupMap();
   const { data: rules } = useTaxRuleLookup();
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
+  const [chosen, setChosen] = useState<Record<string, string[]>>(() => initial ?? {});
 
   const valueFor = useCallback(
     (lineKey: string, productVariantId: string) =>

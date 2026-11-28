@@ -8,6 +8,7 @@ import {
   createPurchaseInvoiceSchema,
   type CreatePurchaseInvoiceDto,
   type CreatePurchaseInvoiceLineDto,
+  type PurchaseInvoiceWithLinesDto,
 } from '@erp-platform/contracts';
 import {
   Badge,
@@ -40,7 +41,7 @@ import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
 import { useHasSuppliers, useSupplier } from '../../api/suppliers/queries';
 import { usePurchaseOrders } from '../../api/purchase-orders/queries';
-import { useCreatePurchaseInvoice } from '../../api/purchase-invoices/queries';
+import { useCreatePurchaseInvoice, useUpdatePurchaseInvoice } from '../../api/purchase-invoices/queries';
 import {
   usePurchaseOrderInvoiceable,
   type InvoiceablePoLine,
@@ -48,6 +49,7 @@ import {
 } from '../../hooks/purchase-invoices/use-purchase-order-invoiceable';
 import {
   createEmptyDiscountDraft,
+  discountDraftFromDto,
   DiscountFields,
   previewHeaderDiscount,
   resolveDiscountInput,
@@ -55,7 +57,7 @@ import {
 } from '../../../../components/document/discount-fields';
 import { ApiError } from '../../../../lib/api-client';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
-import { decimalToMinorUnits, formatAmount } from '../../../../lib/money';
+import { decimalToMinorUnits, formatAmount, minorUnitsToDecimalString } from '../../../../lib/money';
 import { useLineTaxes } from '../../../../components/taxes/use-line-taxes';
 import { useDocumentTaxPreview } from '../../../../components/taxes/use-document-taxes';
 import { taxTotalsRows } from '../../../../components/taxes/tax-totals';
@@ -67,6 +69,7 @@ import {
 } from '../../../../components/document/document-layout';
 import {
   DirectLinesEditor,
+  lineDiscountText,
   parseLineDiscount,
   newDirectLine,
   parseDirectLines,
@@ -82,7 +85,7 @@ import {
 import { PURCHASE_INVOICES_PATH } from './purchase-invoices-tab';
 import { usePurchaseInvoiceActions } from './use-purchase-invoice-actions';
 import type { ReceiptLotDto } from '@erp-platform/contracts';
-import { receiptLotsToDto, withImplicitSingleLotQuantity } from '../../../../components/document/lot-entry';
+import { emptyReceiptLotsDraft, receiptLotsToDto, withImplicitSingleLotQuantity, type ReceiptLotsDraft } from '../../../../components/document/lot-entry';
 import { useVariantLookupMap } from '../../../inventory/api/products/queries';
 import { WhenTaxesInUse } from '../../../../components/taxes/when-taxes-in-use';
 import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
@@ -158,6 +161,38 @@ function addDays(isoDate: string, days: number): string {
 
 type HeaderFormValues = Omit<CreatePurchaseInvoiceDto, 'lines' | 'directLines'>;
 
+/** Saved lots back as the editor's draft: lot rows, and the same numbers as serials (only the item's kind is read). */
+function lotsDraftOf(lots: ReceiptLotDto[] | undefined): ReceiptLotsDraft {
+  if (!lots?.length) return emptyReceiptLotsDraft();
+  return {
+    rows: lots.map((lot) => ({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate ?? '', quantity: String(lot.quantity) })),
+    serialsText: lots.map((lot) => lot.lotNumber).join('\n'),
+    serialsExpiry: lots[0]?.expiryDate ?? '',
+  };
+}
+
+/** A saved draft's lines back as the direct-lines editor's rows (gap #73). */
+function directLinesOf(invoice: PurchaseInvoiceWithLinesDto): DirectLineDraft[] {
+  return invoice.lines.map((line) => ({
+    ...newDirectLine(),
+    key: `saved-${line.id}`,
+    productVariantId: line.productVariantId,
+    unitOfMeasureId: line.unitOfMeasureId,
+    quantity: String(line.quantityInvoiced),
+    unitPrice: minorUnitsToDecimalString(line.unitPrice.amountMinorUnits),
+    notes: line.notes ?? '',
+    lots: lotsDraftOf(invoice.source?.lotsByPurchaseOrderLineId[line.purchaseOrderLineId]),
+    discount: lineDiscountText(line),
+  }));
+}
+
+/** Each saved line's tax rules, by the key its editor row uses. */
+function savedLineTaxes(invoice: PurchaseInvoiceWithLinesDto, direct: boolean): Record<string, string[]> {
+  return Object.fromEntries(
+    invoice.lines.map((line) => [direct ? `saved-${line.id}` : line.purchaseOrderLineId, line.taxes.map((tax) => tax.taxRuleId)]),
+  );
+}
+
 /**
  * New purchase invoice — a full page (claude/ui-redesign-plan.md, Phase 3).
  *
@@ -167,16 +202,20 @@ type HeaderFormValues = Omit<CreatePurchaseInvoiceDto, 'lines' | 'directLines'>;
  *    backend creates the hidden order itself. The backend rejects the direct path when
  *    Purchase Orders is on, so only one mode is ever offered.
  * When Goods Receipts is disabled the backend also needs a warehouse to move stock from.
+ *
+ * `editing` (gap #73, PurchaseInvoiceEditPage): the same page reopens a saved draft, in the mode it was made in
+ * (direct, or against its order), and saves it with PATCH.
  */
-export function PurchaseInvoiceCreatePage() {
+export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoiceWithLinesDto } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const createInvoice = useCreatePurchaseInvoice();
+  const updateInvoice = useUpdatePurchaseInvoice();
   const actions = usePurchaseInvoiceActions();
   const purchaseOrdersEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS);
   const goodsReceiptsEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_GOODS_RECEIPTS);
-  const directMode = !purchaseOrdersEnabled;
-  const needsWarehouse = !goodsReceiptsEnabled;
+  const directMode = editing?.source ? editing.source.direct : !purchaseOrdersEnabled;
+  const needsWarehouse = editing?.source ? Boolean(editing.source.warehouseId) || !goodsReceiptsEnabled : !goodsReceiptsEnabled;
   const variantMap = useVariantLookupMap();
 
   const { data: purchaseOrders, isLoading: ordersLoading } = usePurchaseOrders();
@@ -191,8 +230,17 @@ export function PurchaseInvoiceCreatePage() {
   const location = useLocation();
   // Direct invoice from the low-stock list (Purchase Orders off): its items arrive as router state.
   // Direct invoice: the document discount typed here (gap #71).
-  const [discountDraft, setDiscountDraft] = useState<DiscountDraft>(createEmptyDiscountDraft);
+  const [discountDraft, setDiscountDraft] = useState<DiscountDraft>(() =>
+    editing && directMode
+      ? discountDraftFromDto({
+          discountType: editing.discountType ?? null,
+          discountPercentage: editing.discountPercentage ?? null,
+          discountFixedAmount: editing.discountFixedAmount ?? null,
+        })
+      : createEmptyDiscountDraft(),
+  );
   const [directLines, setDirectLines] = useState<DirectLineDraft[]>(() => {
+    if (editing && directMode) return directLinesOf(editing);
     const prefill = readPrefillLines(location.state);
     return prefill.length > 0 ? draftsFromPrefill(prefill) : [newDirectLine()];
   });
@@ -225,18 +273,30 @@ export function PurchaseInvoiceCreatePage() {
 
   const form = useForm<HeaderFormValues>({
     resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
-    defaultValues: {
-      // Opened from a purchase order's page: /purchases/purchase-invoices/new?purchaseOrderId=…
-      purchaseOrderId: new URLSearchParams(window.location.search).get('purchaseOrderId') ?? '',
-      supplierId: '',
-      warehouseId: '',
-      supplierInvoiceNumber: '',
-      invoiceDate: todayIso(),
-      dueDate: '',
-      pricesIncludeTax: false,
-      notes: '',
-      customFields: {},
-    },
+    defaultValues: editing
+      ? {
+          purchaseOrderId: directMode ? '' : editing.purchaseOrderId,
+          supplierId: editing.source?.supplierId ?? '',
+          warehouseId: editing.source?.warehouseId ?? '',
+          supplierInvoiceNumber: editing.supplierInvoiceNumber ?? '',
+          invoiceDate: editing.invoiceDate ?? todayIso(),
+          dueDate: editing.dueDate ?? '',
+          pricesIncludeTax: editing.pricesIncludeTax,
+          notes: editing.notes ?? '',
+          customFields: editing.customFields,
+        }
+      : {
+          // Opened from a purchase order's page: /purchases/purchase-invoices/new?purchaseOrderId=…
+          purchaseOrderId: new URLSearchParams(window.location.search).get('purchaseOrderId') ?? '',
+          supplierId: '',
+          warehouseId: '',
+          supplierInvoiceNumber: '',
+          invoiceDate: todayIso(),
+          dueDate: '',
+          pricesIncludeTax: false,
+          notes: '',
+          customFields: {},
+        },
   });
 
   // Sensible defaults once the lists load.
@@ -281,17 +341,31 @@ export function PurchaseInvoiceCreatePage() {
   // The invoicing worksheet's rows depend entirely on which purchase order is selected —
   // reset the drafts whenever that changes, same as the delivering/returnable worksheets.
   useEffect(() => {
-    setDrafts(createEmptyPurchaseInvoiceDrafts(invoiceableLines));
+    const empty = createEmptyPurchaseInvoiceDrafts(invoiceableLines);
+    // Editing an order's invoice: its saved rows fill the worksheet (the order can't change).
+    if (editing && !directMode) {
+      for (const line of editing.lines) {
+        if (!empty[line.purchaseOrderLineId]) continue;
+        empty[line.purchaseOrderLineId] = {
+          quantityInvoiced: String(line.quantityInvoiced),
+          unitPrice: minorUnitsToDecimalString(line.unitPrice.amountMinorUnits),
+          notes: line.notes ?? '',
+        };
+      }
+    }
+    setDrafts(empty);
   }, [selectedPurchaseOrderId, invoiceableLines.length]);
 
-  // Due date follows the supplier's payment terms unless the user already set one.
+  // Due date follows the supplier's payment terms unless the user already set one (a saved draft keeps its own
+  // until its date is changed).
   useEffect(() => {
+    if (editing && !form.getFieldState('invoiceDate').isDirty && !form.getFieldState('supplierId').isDirty) return;
     if (supplier?.paymentTermsDays != null && invoiceDate && !form.getFieldState('dueDate').isDirty) {
       form.setValue('dueDate', addDays(invoiceDate, supplier.paymentTermsDays));
     }
   }, [supplier, invoiceDate, form]);
 
-  const lineTaxes = useLineTaxes('purchases', supplier?.withholdingTaxRuleId);
+  const lineTaxes = useLineTaxes('purchases', supplier?.withholdingTaxRuleId, editing ? savedLineTaxes(editing, directMode) : undefined);
   const pricesIncludeTax = form.watch('pricesIncludeTax') ?? false;
   const previewLines = directMode
     ? directLines.map((line) => ({
@@ -390,32 +464,35 @@ export function PurchaseInvoiceCreatePage() {
       return;
 
     try {
-      const created = await createInvoice.mutateAsync(payload);
-      toast.success(t('purchases.purchaseInvoices.createSuccess'));
+      const created = editing
+        ? await updateInvoice.mutateAsync({ id: editing.id, input: payload })
+        : await createInvoice.mutateAsync(payload);
+      toast.success(t(editing ? 'purchases.purchaseInvoices.updateSuccess' : 'purchases.purchaseInvoices.createSuccess'));
       if (submitIntent.current === 'post') await actions.post(created.id, { confirm: false });
       navigate(`${PURCHASE_INVOICES_PATH}/${created.id}`, { replace: true });
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('purchases.purchaseInvoices.createError'));
+      toast.error(err instanceof ApiError ? err.message : t(editing ? 'purchases.purchaseInvoices.updateError' : 'purchases.purchaseInvoices.createError'));
     }
   }
 
   const loading = definitionsLoading || (directMode ? suppliersLoading : ordersLoading);
-  const busy = createInvoice.isPending || actions.isPending;
+  const busy = createInvoice.isPending || updateInvoice.isPending || actions.isPending;
+  const backTo = editing ? `${PURCHASE_INVOICES_PATH}/${editing.id}` : PURCHASE_INVOICES_PATH;
 
   // Nothing can be invoiced yet (no confirmed orders / no suppliers).
   const blocked = directMode ? hasSuppliers === false : invoiceableOrders.length === 0;
 
   const header = (
     <DocumentHeaderBar
-      backTo={PURCHASE_INVOICES_PATH}
+      backTo={backTo}
       backLabel={t('documents.back')}
       eyebrow={t('purchases.tabs.purchaseInvoices')}
-      title={t('purchases.purchaseInvoices.newInvoice')}
+      title={editing ? t('purchases.purchaseInvoices.editInvoice', { number: editing.invoiceNumber }) : t('purchases.purchaseInvoices.newInvoice')}
       status={<Badge variant="neutral">{t('purchases.purchaseInvoices.status.draft')}</Badge>}
       actions={
         <>
           <Button variant="ghost" asChild>
-            <Link to={PURCHASE_INVOICES_PATH}>{t('common.cancel')}</Link>
+            <Link to={backTo}>{t('common.cancel')}</Link>
           </Button>
           <Button
             type="submit"
@@ -519,7 +596,7 @@ export function PurchaseInvoiceCreatePage() {
                         render={({ field }) => (
                           <FormItem className="sm:col-span-2">
                             <FormLabel>{t('purchases.purchaseInvoices.purchaseOrder')}</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value ?? ''}>
+                            <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={Boolean(editing)}>
                               <FormControl>
                                 <SelectTrigger>
                                   <SelectValue placeholder={t('documents.selectPlaceholder')} />

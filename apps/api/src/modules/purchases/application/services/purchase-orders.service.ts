@@ -351,6 +351,64 @@ export class PurchaseOrdersService {
     });
   }
 
+  /**
+   * Rewrites the order a direct purchase invoice made for itself, when that draft invoice is edited (gap #73):
+   * supplier, branch, discount and lines follow the invoice; the order keeps its id and number (no number is burnt).
+   * Only while nothing else rests on it — still 'confirmed' with no confirmed receipt or posted invoice; the caller
+   * has already removed the draft invoice's lines and draft receipt that point at its lines.
+   */
+  async rewriteInvoiceOwnOrder(
+    trx: Kysely<TenantDatabase>,
+    id: string,
+    input: { invoiceId: string; supplierId: string; branchId: string | null; lines: CreatePurchaseOrderLineInput[] } & Discountable,
+    schema: string,
+  ): Promise<PurchaseOrderWithLines> {
+    await lockRowsForUpdate(trx, 'purchase_orders', [id]);
+    const current = await this.orders.findById(trx, id);
+    if (!current) throw entityNotFound('PURCHASE_ORDER', id);
+    // Any live receipt, or a live invoice other than the one this order belongs to, rests on these lines.
+    const [otherReceipt, otherInvoice] = await Promise.all([
+      trx.selectFrom('goods_receipts').select('id').where('purchase_order_id', '=', id).where('status', '!=', 'cancelled').executeTakeFirst(),
+      trx
+        .selectFrom('purchase_invoices')
+        .select('id')
+        .where('purchase_order_id', '=', id)
+        .where('status', '!=', 'cancelled')
+        .where('id', '!=', input.invoiceId)
+        .executeTakeFirst(),
+    ]);
+    if (current.status !== 'confirmed' || otherReceipt || otherInvoice) {
+      throw new BusinessRuleError(`Purchase order "${id}" is already in use and can no longer follow its invoice.`, {
+        code: 'PURCHASE_INVOICE.OWN_ORDER_IN_USE',
+        params: { id, status: current.status },
+      });
+    }
+    const supplier = await this.suppliers.findById(trx, input.supplierId);
+    if (!supplier) throw entityNotFound('SUPPLIER', input.supplierId);
+    const lines = await this.unitResolver.resolve(trx, input.lines);
+    try {
+      assertSingleCurrency(lines);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BusinessRuleError(message, { code: 'PURCHASE_ORDER.MULTIPLE_CURRENCIES', params: { reason: message } });
+    }
+    await this.assertCurrencyAllowed(trx, schema, lines[0]!.unitPrice.currency, 'PURCHASE_ORDER.MULTI_CURRENCY_DISABLED');
+    const discount = normalizeDiscount(input);
+    this.totalsOrThrow(discount, lines);
+
+    const updated = await this.orders.update(trx, id, {
+      supplierId: input.supplierId,
+      branchId: input.branchId,
+      currency: lines[0]!.unitPrice.currency,
+      discount: { discountType: discount.discountType ?? null, discountPercentage: discount.discountPercentage ?? null, discountFixedAmount: discount.discountFixedAmount ?? null },
+    });
+    if (!updated) throw entityNotFound('PURCHASE_ORDER', id);
+    await this.lines.deleteByPurchaseOrderId(trx, id);
+    const createdLines = [];
+    for (const line of lines) createdLines.push(await this.lines.create(trx, id, line));
+    return { ...updated, lines: createdLines, ...calculatePurchaseOrderTotal(updated, createdLines) };
+  }
+
   private async transitionStatus(
     db: Kysely<TenantDatabase>,
     id: string,

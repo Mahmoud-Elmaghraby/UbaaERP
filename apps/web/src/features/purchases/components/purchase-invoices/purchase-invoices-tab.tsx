@@ -28,7 +28,7 @@ import {
   usePurchaseInvoiceRegisterPage,
   type PurchaseInvoiceRegisterPageFilters,
 } from '../../api/purchase-invoices/queries';
-import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
+import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceNumberLabel, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
 import { usePurchaseInvoiceActions } from './use-purchase-invoice-actions';
 import { PURCH, PURCH_WRITE } from '../../../../lib/permissions';
 import { useBranchColumn } from '../../../../components/list/branch-column';
@@ -136,7 +136,7 @@ export function PurchaseInvoicesTab() {
         header: t('purchases.purchaseInvoices.invoiceNumber'),
         cell: ({ row }) => (
           <span className="flex flex-col">
-            <span className="font-semibold tabular-nums">{row.original.invoiceNumber}</span>
+            <span className="font-semibold tabular-nums">{purchaseInvoiceNumberLabel(row.original.invoiceNumber, t)}</span>
             {row.original.supplierInvoiceNumber ? (
               <span className="text-xs text-muted-foreground tabular-nums">{row.original.supplierInvoiceNumber}</span>
             ) : null}

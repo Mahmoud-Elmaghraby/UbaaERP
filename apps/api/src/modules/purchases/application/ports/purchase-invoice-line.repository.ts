@@ -25,6 +25,8 @@ export interface PurchaseInvoiceLineRepository {
     purchaseInvoiceId: string,
     input: CreatePurchaseInvoiceLineRow,
   ): Promise<PurchaseInvoiceLine>;
+  /** A draft's lines, before an edit writes them again (gap #73). */
+  deleteByPurchaseInvoiceId(db: Kysely<TenantDatabase>, purchaseInvoiceId: string): Promise<void>;
   /**
    * Sums quantity_invoiced × unit_factor (BASE units) across every *posted* purchase invoice line
    * for each given purchase_order_line_id — draft/cancelled invoices

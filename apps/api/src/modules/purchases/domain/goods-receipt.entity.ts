@@ -86,4 +86,9 @@ export interface CreateGoodsReceiptInput {
   customFields?: Record<string, unknown>;
   /** Direct invoicing only: the invoice this receipt belongs to (confirmed/cancelled with it). */
   sourcePurchaseInvoiceId?: string | null;
+  /**
+   * Direct invoicing only: the number of the draft receipt this one replaces when its invoice is edited (gap #73) —
+   * kept, so editing a draft never burns a receipt number.
+   */
+  keepReceiptNumber?: string;
 }

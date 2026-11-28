@@ -74,6 +74,10 @@ export class KyselyPurchaseInvoiceLineRepository implements PurchaseInvoiceLineR
     return toDomain(row);
   }
 
+  async deleteByPurchaseInvoiceId(db: Kysely<TenantDatabase>, purchaseInvoiceId: string): Promise<void> {
+    await db.deleteFrom('purchase_invoice_lines').where('purchase_invoice_id', '=', purchaseInvoiceId).execute();
+  }
+
   async sumInvoicedBaseQuantityByPurchaseOrderLineIds(
     db: Kysely<TenantDatabase>,
     purchaseOrderLineIds: string[],

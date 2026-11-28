@@ -24,12 +24,14 @@ import {
   calculatePurchaseInvoiceTotals,
   purchaseInvoiceDiscountAmount,
   orderDiscountForInvoice,
+  hasDraftReference,
   type PurchaseInvoice,
   type PurchaseInvoiceLine,
   type PurchaseInvoiceWithLines,
+  type PurchaseInvoiceSource,
   type CreatePurchaseInvoiceInput,
 } from '../../domain/purchase-invoice.entity';
-import type { PurchaseOrderLine, PurchaseOrderStatus } from '../../domain/purchase-order.entity';
+import type { PurchaseOrderLine, PurchaseOrderStatus, PurchaseOrderWithLines } from '../../domain/purchase-order.entity';
 import { BusinessRuleError, ConflictError, NotFoundError, isPostgresForeignKeyViolation } from '../errors';
 import { entityNotFound, statusChanged } from '../../../../shared/errors/entity-errors';
 import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
@@ -200,7 +202,36 @@ export class PurchaseInvoicesService {
     const invoice = await this.invoices.findById(db, id);
     if (!invoice) throw entityNotFound('PURCHASE_INVOICE', id);
     const lines = await this.lines.listByPurchaseInvoiceId(db, id);
-    return { ...invoice, lines, ...calculatePurchaseInvoiceTotals(lines), discountAmount: purchaseInvoiceDiscountAmount(invoice, lines) };
+    return {
+      ...invoice,
+      lines,
+      ...calculatePurchaseInvoiceTotals(lines),
+      discountAmount: purchaseInvoiceDiscountAmount(invoice, lines),
+      source: await this.sourceOf(db, invoice),
+    };
+  }
+
+  /** The order, supplier, warehouse and lots behind an invoice — what its edit page reopens (gap #73). */
+  private async sourceOf(db: Kysely<TenantDatabase>, invoice: PurchaseInvoice): Promise<PurchaseInvoiceSource | undefined> {
+    const order = await db
+      .selectFrom('purchase_orders')
+      .select(['supplier_id', 'source_purchase_invoice_id'])
+      .where('id', '=', invoice.purchaseOrderId)
+      .executeTakeFirst();
+    if (!order) return undefined;
+    const receipt = (await this.goodsReceiptsService.listMadeByInvoice(db, invoice.id)).find((r) => r.status !== 'cancelled');
+    const lotsByPurchaseOrderLineId: Record<string, ReceiptLot[]> = {};
+    if (receipt) {
+      for (const line of (await this.goodsReceiptsService.getById(db, receipt.id)).lines) {
+        if (line.lots.length > 0) lotsByPurchaseOrderLineId[line.purchaseOrderLineId] = line.lots;
+      }
+    }
+    return {
+      direct: order.source_purchase_invoice_id === invoice.id,
+      supplierId: order.supplier_id,
+      warehouseId: receipt?.warehouseId ?? null,
+      lotsByPurchaseOrderLineId,
+    };
   }
 
   async create(
@@ -208,27 +239,81 @@ export class PurchaseInvoicesService {
     input: CreatePurchaseInvoiceInput,
     schema: string,
   ): Promise<PurchaseInvoiceWithLines> {
-    const usingDirectPath = input.purchaseOrderId === undefined;
-    if (usingDirectPath) {
-      if (!input.supplierId || !input.directLines || input.directLines.length === 0) {
-        throw new BusinessRuleError(
-          'Provide a purchaseOrderId, or a supplierId with at least one directLines entry, to create a purchase invoice.',
-          { code: 'PURCHASE_INVOICE.MISSING_DIRECT_SOURCE' },
-        );
-      }
-    } else {
-      if (input.supplierId || input.directLines) {
-        throw new BusinessRuleError(
-          'Provide either purchaseOrderId + lines, or supplierId + directLines — not both.',
-          { code: 'PURCHASE_INVOICE.AMBIGUOUS_SOURCE' },
-        );
-      }
-      if (!input.lines || input.lines.length === 0) {
-        throw new BusinessRuleError('A purchase invoice must have at least one line.', {
-          code: 'PURCHASE_INVOICE.AT_LEAST_ONE_LINE_REQUIRED',
-        });
-      }
+    assertSourceShape(input);
+    try {
+      return await withTransaction(db, (trx) => this.write(trx, input, schema, null));
+    } catch (err) {
+      throw translateWriteError(err);
     }
+  }
+
+  /**
+   * Edits a draft (gap #73): the whole invoice is sent again, as on create, and replaces the draft — header, lines,
+   * discounts, taxes, lots. The invoice keeps its id and reference. A direct invoice's own order and draft receipt
+   * follow it in place (same order and receipt numbers, nothing burnt); an invoice of a real purchase order keeps
+   * that order and only its lines against it change. Posted / cancelled invoices are never edited (void instead).
+   */
+  async update(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: CreatePurchaseInvoiceInput,
+    schema: string,
+  ): Promise<PurchaseInvoiceWithLines> {
+    const existing = await this.invoices.findById(db, id);
+    if (!existing) throw entityNotFound('PURCHASE_INVOICE', id);
+    assertEditable(existing);
+    try {
+      return await withTransaction(db, async (trx) => {
+        // Re-read under a lock: a concurrent post / cancel / edit of this invoice waits here.
+        await lockRowsForUpdate(trx, 'purchase_invoices', [id]);
+        const current = await this.invoices.findById(trx, id);
+        if (!current) throw entityNotFound('PURCHASE_INVOICE', id);
+        assertEditable(current);
+        const ownOrder = await this.purchaseOrderRepo.findBySourcePurchaseInvoiceId(trx, id);
+        let source: CreatePurchaseInvoiceInput;
+        if (ownOrder) {
+          if (input.purchaseOrderId !== undefined || input.lines) {
+            throw new BusinessRuleError('This is a direct purchase invoice — send supplierId + directLines.', {
+              code: 'PURCHASE_INVOICE.SOURCE_CHANGED',
+            });
+          }
+          source = input;
+        } else {
+          if (input.supplierId || input.directLines || (input.purchaseOrderId !== undefined && input.purchaseOrderId !== current.purchaseOrderId)) {
+            throw new BusinessRuleError("An invoice's purchase order can't be changed — delete the draft and invoice the other order.", {
+              code: 'PURCHASE_INVOICE.SOURCE_CHANGED',
+            });
+          }
+          source = { ...input, purchaseOrderId: current.purchaseOrderId };
+        }
+        assertSourceShape(source);
+
+        // What points at the lines being replaced goes first: the draft receipt (its number is kept) and the lines.
+        let keepReceiptNumber: string | undefined;
+        for (const receipt of await this.goodsReceiptsService.listMadeByInvoice(trx, id)) {
+          if (receipt.status === 'confirmed') throw statusChanged('PURCHASE_INVOICE', id);
+          if (receipt.status === 'draft') keepReceiptNumber ??= receipt.receiptNumber;
+          await this.goodsReceiptsService.delete(trx, receipt.id);
+        }
+        await this.lines.deleteByPurchaseInvoiceId(trx, id);
+        return this.write(trx, source, schema, { invoice: current, ownOrderId: ownOrder?.id ?? null, keepReceiptNumber });
+      });
+    } catch (err) {
+      throw translateWriteError(err);
+    }
+  }
+
+  /**
+   * The body of create() and update(): resolves the source order and lines, discounts, taxes and the receipt the
+   * invoice makes when Goods Receipts is off, then writes the invoice — a new draft, or over `existing`.
+   */
+  private async write(
+    trx: Kysely<TenantDatabase>,
+    input: CreatePurchaseInvoiceInput,
+    schema: string,
+    existing: { invoice: PurchaseInvoice; ownOrderId: string | null; keepReceiptNumber?: string } | null,
+  ): Promise<PurchaseInvoiceWithLines> {
+    const usingDirectPath = input.purchaseOrderId === undefined;
 
     interface ResolvedInvoiceLine extends Discountable {
       purchaseOrderLineId: string;
@@ -240,322 +325,317 @@ export class PurchaseInvoicesService {
     // The invoice's document discount (gap #71), settled below once the lines are known.
     let documentDiscount: Discountable = noDiscount();
 
-    let result: PurchaseInvoiceWithLines;
-    try {
-      result = await withTransaction(db, async (trx) => {
-        let poId: string;
-        let supplierId: string;
-        let poLines: PurchaseOrderLine[];
-        let resolvedLines: ResolvedInvoiceLine[];
-        // Lots/serials typed on the invoice, used only when the invoice also
-        // receives the goods (Goods Receipts disabled).
-        const lotsByPoLineId = new Map<string, ReceiptLot[]>();
+    let poId: string;
+    let supplierId: string;
+    let poLines: PurchaseOrderLine[];
+    let resolvedLines: ResolvedInvoiceLine[];
+    // Lots/serials typed on the invoice, used only when the invoice also
+    // receives the goods (Goods Receipts disabled).
+    const lotsByPoLineId = new Map<string, ReceiptLot[]>();
 
-        if (usingDirectPath) {
-          const purchaseOrdersEnabled = await this.featureAvailability.isEnabled(
-            trx,
-            schema,
-            FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS,
+    if (usingDirectPath) {
+      const orderSource = {
+        supplierId: input.supplierId!,
+        // The internal order (and so the invoice) belongs to the warehouse's branch.
+        branchId: input.warehouseId ? await resolveBranchId(trx, { warehouseId: input.warehouseId }) : null,
+        lines: input.directLines!.map((line) => ({
+          productVariantId: line.productVariantId,
+          quantity: line.quantityInvoiced,
+          unitPrice: line.unitPrice,
+          notes: line.notes ?? null,
+          unitOfMeasureId: line.unitOfMeasureId ?? null,
+          ...normalizeDiscount(line),
+        })),
+        ...normalizeDiscount(input),
+      };
+      let order: PurchaseOrderWithLines;
+      if (existing?.ownOrderId) {
+        // Editing a direct draft: its own order follows it (kept even if Purchase Orders was turned on since).
+        order = await this.purchaseOrdersService.rewriteInvoiceOwnOrder(
+          trx,
+          existing.ownOrderId,
+          { ...orderSource, invoiceId: existing.invoice.id },
+          schema,
+        );
+      } else {
+        const purchaseOrdersEnabled = await this.featureAvailability.isEnabled(
+          trx,
+          schema,
+          FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS,
+        );
+        if (purchaseOrdersEnabled) {
+          throw new BusinessRuleError(
+            'Purchase Orders is enabled for this tenant — create a purchase order first, then invoice it.',
+            { code: 'PURCHASE_INVOICE.PURCHASE_ORDERS_REQUIRED' },
           );
-          if (purchaseOrdersEnabled) {
-            throw new BusinessRuleError(
-              'Purchase Orders is enabled for this tenant — create a purchase order first, then invoice it.',
-              { code: 'PURCHASE_INVOICE.PURCHASE_ORDERS_REQUIRED' },
-            );
-          }
+        }
+        order = await this.purchaseOrdersService.create(trx, { ...orderSource, customFields: {} }, schema);
+        await this.purchaseOrdersService.confirm(trx, order.id);
+      }
 
-          const order = await this.purchaseOrdersService.create(
-            trx,
+      poId = order.id;
+      supplierId = order.supplierId;
+      poLines = order.lines;
+      // PurchaseOrdersService.create keeps input order, so line i ↔ directLines[i].
+      order.lines.forEach((line, index) => {
+        const lots = input.directLines![index]?.lots;
+        if (lots?.length) lotsByPoLineId.set(line.id, lots);
+      });
+      resolvedLines = order.lines.map((line, index) => ({
+        purchaseOrderLineId: line.id,
+        quantityInvoiced: line.quantity,
+        unitPrice: line.unitPrice,
+        taxRuleIds: input.directLines![index]?.taxRuleIds,
+        notes: undefined,
+        ...normalizeDiscount(line),
+      }));
+      documentDiscount = normalizeDiscount(order);
+    } else {
+      const po = await this.purchaseOrderRepo.findById(trx, input.purchaseOrderId!);
+      if (!po) throw entityNotFound('PURCHASE_ORDER', input.purchaseOrderId);
+      if (!INVOICEABLE_ORDER_STATUSES.includes(po.status)) {
+        throw new BusinessRuleError(
+          `Purchase order "${input.purchaseOrderId}" is "${po.status}" — only a confirmed purchase order can be invoiced.`,
+          {
+            code: 'PURCHASE_INVOICE.PURCHASE_ORDER_NOT_INVOICEABLE',
+            params: { id: input.purchaseOrderId ?? '', status: po.status },
+          },
+        );
+      }
+
+      poId = po.id;
+      supplierId = po.supplierId;
+      poLines = await this.purchaseOrderLines.listByPurchaseOrderId(trx, po.id);
+      const poLineById = new Map(poLines.map((line) => [line.id, line]));
+      for (const line of input.lines!) {
+        if (!poLineById.has(line.purchaseOrderLineId)) {
+          throw new NotFoundError(
+            `Purchase order line "${line.purchaseOrderLineId}" was not found on purchase order "${po.id}".`,
             {
-              supplierId: input.supplierId!,
-              // The internal order (and so the invoice) belongs to the warehouse's branch.
-              branchId: input.warehouseId ? await resolveBranchId(trx, { warehouseId: input.warehouseId }) : null,
-              lines: input.directLines!.map((line) => ({
-                productVariantId: line.productVariantId,
-                quantity: line.quantityInvoiced,
-                unitPrice: line.unitPrice,
-                notes: line.notes ?? null,
-                unitOfMeasureId: line.unitOfMeasureId ?? null,
-                ...normalizeDiscount(line),
-              })),
-              ...normalizeDiscount(input),
-              customFields: {},
+              code: 'PURCHASE_INVOICE.PURCHASE_ORDER_LINE_NOT_FOUND',
+              params: { lineId: line.purchaseOrderLineId, purchaseOrderId: po.id },
             },
-            schema,
-          );
-          await this.purchaseOrdersService.confirm(trx, order.id);
-
-          poId = order.id;
-          supplierId = order.supplierId;
-          poLines = order.lines;
-          // PurchaseOrdersService.create keeps input order, so line i ↔ directLines[i].
-          order.lines.forEach((line, index) => {
-            const lots = input.directLines![index]?.lots;
-            if (lots?.length) lotsByPoLineId.set(line.id, lots);
-          });
-          resolvedLines = order.lines.map((line, index) => ({
-            purchaseOrderLineId: line.id,
-            quantityInvoiced: line.quantity,
-            unitPrice: line.unitPrice,
-            taxRuleIds: input.directLines![index]?.taxRuleIds,
-            notes: undefined,
-            ...normalizeDiscount(line),
-          }));
-          documentDiscount = normalizeDiscount(order);
-        } else {
-          const po = await this.purchaseOrderRepo.findById(trx, input.purchaseOrderId!);
-          if (!po) throw entityNotFound('PURCHASE_ORDER', input.purchaseOrderId);
-          if (!INVOICEABLE_ORDER_STATUSES.includes(po.status)) {
-            throw new BusinessRuleError(
-              `Purchase order "${input.purchaseOrderId}" is "${po.status}" — only a confirmed purchase order can be invoiced.`,
-              {
-                code: 'PURCHASE_INVOICE.PURCHASE_ORDER_NOT_INVOICEABLE',
-                params: { id: input.purchaseOrderId ?? '', status: po.status },
-              },
-            );
-          }
-
-          poId = po.id;
-          supplierId = po.supplierId;
-          poLines = await this.purchaseOrderLines.listByPurchaseOrderId(trx, po.id);
-          const poLineById = new Map(poLines.map((line) => [line.id, line]));
-          for (const line of input.lines!) {
-            if (!poLineById.has(line.purchaseOrderLineId)) {
-              throw new NotFoundError(
-                `Purchase order line "${line.purchaseOrderLineId}" was not found on purchase order "${po.id}".`,
-                {
-                  code: 'PURCHASE_INVOICE.PURCHASE_ORDER_LINE_NOT_FOUND',
-                  params: { lineId: line.purchaseOrderLineId, purchaseOrderId: po.id },
-                },
-              );
-            }
-          }
-
-          for (const line of input.lines!) {
-            assertSameCurrencyAsOrder(line.unitPrice?.currency, poLineById.get(line.purchaseOrderLineId)!.unitPrice.currency);
-          }
-          await this.assertWithinOrdered(
-            trx,
-            poLines,
-            input.lines!.map((line) => ({
-              purchaseOrderLineId: line.purchaseOrderLineId,
-              quantityInvoiced: line.quantityInvoiced,
-              unitFactor: poLineById.get(line.purchaseOrderLineId)!.unitFactor,
-            })),
-          );
-
-          for (const line of input.lines!) {
-            if (line.lots?.length) lotsByPoLineId.set(line.purchaseOrderLineId, line.lots);
-          }
-          resolvedLines = input.lines!.map((line) => {
-            const poLine = poLineById.get(line.purchaseOrderLineId)!;
-            return {
-              purchaseOrderLineId: line.purchaseOrderLineId,
-              quantityInvoiced: line.quantityInvoiced,
-              unitPrice: line.unitPrice ?? poLine.unitPrice,
-              taxRuleIds: line.taxRuleIds,
-              notes: line.notes,
-              // Given = the supplier's invoice; omitted = the order line's (a fixed one for the quantity invoiced).
-              ...(hasDiscountFields(line) ? normalizeDiscount(line) : prorateDiscount(poLine, line.quantityInvoiced / poLine.quantity)),
-            };
-          });
-          documentDiscount = hasDiscountFields(input)
-            ? normalizeDiscount(input)
-            : orderDiscountForInvoice(po, poLines, resolvedLines);
-        }
-
-        try {
-          assertSingleCurrency(resolvedLines);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          throw new BusinessRuleError(message, {
-            code: 'PURCHASE_INVOICE.MULTIPLE_CURRENCIES',
-            params: { reason: message },
-          });
-        }
-
-        // Multi-currency gate (claude/multi-currency-strategy.md §9) — see
-        // SalesInvoicesService.create()'s identical comment for why this is
-        // re-checked here even though the source PO already passed it.
-        const invoiceCurrency = resolvedLines[0]!.unitPrice.currency;
-        const tenantCurrency = (await this.tenantSettings.get(trx)).currencyCode;
-        const multiCurrencyEnabled = await this.featureAvailability.isEnabled(
-          trx,
-          schema,
-          FEATURE_KEYS.MULTI_CURRENCY,
-        );
-        try {
-          assertCurrencyAllowedForTenant(invoiceCurrency, tenantCurrency, multiCurrencyEnabled);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          throw new BusinessRuleError(message, {
-            code: 'PURCHASE_INVOICE.MULTI_CURRENCY_DISABLED',
-            params: { currency: invoiceCurrency, tenantCurrency },
-          });
-        }
-
-        // Taxes first: an auto-received line enters stock at its net cost (below).
-        const poLineById = new Map(poLines.map((line) => [line.id, line]));
-        // Each line's share after both discount levels (gap #71): what taxes, stock cost and the ledger use.
-        const lineShares = discountedShares(documentDiscount, resolvedLines, invoiceCurrency);
-
-        const pricesIncludeTax = input.pricesIncludeTax ?? false;
-        const supplier = await trx
-          .selectFrom('suppliers')
-          .select('withholding_tax_rule_id')
-          .where('id', '=', supplierId)
-          .executeTakeFirst();
-        const lineTaxes = await computeDocumentTaxes(trx, {
-          scope: 'purchases',
-          partyWithholdingRuleId: supplier?.withholding_tax_rule_id ?? null,
-          pricesIncludeTax,
-          lines: resolvedLines.map((line, index) => ({
-            productVariantId: poLineById.get(line.purchaseOrderLineId)!.productVariantId,
-            amountMinor: lineShares[index]!.toMinorUnits(),
-            taxRuleIds: line.taxRuleIds,
-          })),
-        });
-
-        let autoReceipt: CreateGoodsReceiptInput | null = null;
-        const goodsReceiptsEnabled = await this.featureAvailability.isEnabled(
-          trx,
-          schema,
-          FEATURE_KEYS.PURCHASES_GOODS_RECEIPTS,
-        );
-        if (!goodsReceiptsEnabled) {
-          // Guard against double-receiving: the direct-invoicing path's
-          // freshly-created PO is always unreceived, but the existing-
-          // purchaseOrderId path can be handed a PO that was ALREADY fully
-          // (or partially) received by something else not gated by this
-          // toggle. Only the portion of each line not yet covered by an
-          // existing confirmed receipt gets auto-received here.
-          const alreadyReceived = await this.goodsReceiptLines.sumReceivedBaseQuantityByPurchaseOrderLineIds(
-            trx,
-            resolvedLines.map((line) => line.purchaseOrderLineId),
-          );
-          const linesToReceive = resolvedLines
-            .map((line) => {
-              const poLine = poLineById.get(line.purchaseOrderLineId)!;
-              // Received sums are in base units; the receipt line is in the order line's unit.
-              const receivedBase = alreadyReceived[line.purchaseOrderLineId] ?? 0;
-              const remaining = Math.max(
-                0,
-                inLineUnit(toBaseQuantity(poLine.quantity, poLine.unitFactor) - receivedBase, poLine.unitFactor),
-              );
-              return {
-                purchaseOrderLineId: line.purchaseOrderLineId,
-                quantityReceived: Math.min(line.quantityInvoiced, remaining),
-              };
-            })
-            .filter((line) => line.quantityReceived > 0);
-
-          const netUnitCostByPoLineId = new Map(
-            resolvedLines.map((line, index) => [
-              line.purchaseOrderLineId,
-              Money.fromMinorUnits(lineTaxes[index]!.net, line.unitPrice.currency).divideByQuantity(line.quantityInvoiced),
-            ]),
-          );
-          if (linesToReceive.length > 0) {
-            if (!input.warehouseId) {
-              throw new BusinessRuleError(
-                'Goods Receipts is disabled for this tenant, so this invoice must record the stock movement a ' +
-                  'Goods Receipt normally would — provide a warehouseId.',
-                { code: 'PURCHASE_INVOICE.WAREHOUSE_REQUIRED' },
-              );
-            }
-            // Made after the invoice (it points at it), as a draft: see autoReceipt below.
-            autoReceipt = {
-              purchaseOrderId: poId,
-              warehouseId: input.warehouseId,
-              // Same date and net-of-tax cost as the invoice, so stock and GRNI
-              // carry the invoice's own value (a tax-inclusive price used to
-              // put the VAT into the stock value).
-              receivedDate: input.invoiceDate ?? null,
-              lines: linesToReceive.map((line) => ({
-                ...line,
-                unitCost: netUnitCostByPoLineId.get(line.purchaseOrderLineId),
-                notes: null,
-                lots: lotsByPoLineId.get(line.purchaseOrderLineId),
-              })),
-              customFields: {},
-            };
-          }
-        }
-
-        await this.assertSupplierNumberUnused(trx, supplierId, input.supplierInvoiceNumber);
-
-        const allocated = await this.numberingSequences.allocateNext(trx, 'purchase_invoice', null);
-
-        const invoice = await this.invoices.create(trx, {
-          invoiceNumber: allocated.formatted,
-          supplierInvoiceNumber: input.supplierInvoiceNumber ?? null,
-          purchaseOrderId: poId,
-          invoiceDate: input.invoiceDate ?? null,
-          dueDate: input.dueDate ?? null,
-          notes: input.notes ?? null,
-          customFields: input.customFields ?? {},
-          pricesIncludeTax,
-          currency: invoiceCurrency,
-          ...documentDiscount,
-        });
-
-        // Direct invoicing: the order exists only for this invoice — it goes with it (cancel()/delete()).
-        if (usingDirectPath) await this.purchaseOrderRepo.setSourcePurchaseInvoiceId(trx, poId, invoice.id);
-
-        const createdLines = [];
-        for (const [index, line] of resolvedLines.entries()) {
-          const poLine = poLineById.get(line.purchaseOrderLineId)!;
-          const taxes = lineTaxes[index]!;
-          createdLines.push(
-            await this.lines.create(trx, invoice.id, {
-              purchaseOrderLineId: line.purchaseOrderLineId,
-              productVariantId: poLine.productVariantId,
-              quantityInvoiced: line.quantityInvoiced,
-              unitPrice: line.unitPrice,
-              netAmount: Money.fromMinorUnits(taxes.net, line.unitPrice.currency),
-              taxes: toSnapshot(taxes.taxes),
-              notes: line.notes ?? null,
-              discountType: line.discountType ?? null,
-              discountPercentage: line.discountPercentage ?? null,
-              discountFixedAmount: line.discountFixedAmount ?? null,
-              unitOfMeasureId: poLine.unitOfMeasureId,
-              unitFactor: poLine.unitFactor,
-            }),
           );
         }
+      }
 
-        // Direct invoicing: the invoice's own receipt, still a DRAFT — stock
-        // moves when the invoice is posted (post()), never for a draft that
-        // ends up cancelled or deleted.
-        if (autoReceipt) {
-          await this.goodsReceiptsService.create(trx, { ...autoReceipt, sourcePurchaseInvoiceId: invoice.id });
-        }
+      for (const line of input.lines!) {
+        assertSameCurrencyAsOrder(line.unitPrice?.currency, poLineById.get(line.purchaseOrderLineId)!.unitPrice.currency);
+      }
+      await this.assertWithinOrdered(
+        trx,
+        poLines,
+        input.lines!.map((line) => ({
+          purchaseOrderLineId: line.purchaseOrderLineId,
+          quantityInvoiced: line.quantityInvoiced,
+          unitFactor: poLineById.get(line.purchaseOrderLineId)!.unitFactor,
+        })),
+      );
 
+      for (const line of input.lines!) {
+        if (line.lots?.length) lotsByPoLineId.set(line.purchaseOrderLineId, line.lots);
+      }
+      resolvedLines = input.lines!.map((line) => {
+        const poLine = poLineById.get(line.purchaseOrderLineId)!;
         return {
-          ...invoice,
-          lines: createdLines,
-          ...calculatePurchaseInvoiceTotals(createdLines),
-          discountAmount: purchaseInvoiceDiscountAmount(invoice, createdLines),
+          purchaseOrderLineId: line.purchaseOrderLineId,
+          quantityInvoiced: line.quantityInvoiced,
+          unitPrice: line.unitPrice ?? poLine.unitPrice,
+          taxRuleIds: line.taxRuleIds,
+          notes: line.notes,
+          // Given = the supplier's invoice; omitted = the order line's (a fixed one for the quantity invoiced).
+          ...(hasDiscountFields(line) ? normalizeDiscount(line) : prorateDiscount(poLine, line.quantityInvoiced / poLine.quantity)),
         };
       });
-    } catch (err) {
-      if (isPostgresForeignKeyViolation(err)) {
-        throw new NotFoundError(
-          'The given purchase order, purchase order line, supplier, or warehouse does not exist.',
-          { code: 'PURCHASE_INVOICE.SOURCE_NOT_FOUND' },
-        );
-      }
-      if (err instanceof Error && err.message.includes('No numbering sequence configured')) {
-        throw new BusinessRuleError(
-          'No numbering sequence configured for purchase invoices yet. ' +
-            'Create one for document type "purchase_invoice" via Settings → Numbering Sequences first.',
-          { code: 'PURCHASE_INVOICE.NO_NUMBERING_SEQUENCE' },
-        );
-      }
-      throw err;
+      documentDiscount = hasDiscountFields(input)
+        ? normalizeDiscount(input)
+        : orderDiscountForInvoice(po, poLines, resolvedLines);
     }
 
-    return result;
+    try {
+      assertSingleCurrency(resolvedLines);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BusinessRuleError(message, {
+        code: 'PURCHASE_INVOICE.MULTIPLE_CURRENCIES',
+        params: { reason: message },
+      });
+    }
+
+    // Multi-currency gate (claude/multi-currency-strategy.md §9) — see
+    // SalesInvoicesService.create()'s identical comment for why this is
+    // re-checked here even though the source PO already passed it.
+    const invoiceCurrency = resolvedLines[0]!.unitPrice.currency;
+    const tenantCurrency = (await this.tenantSettings.get(trx)).currencyCode;
+    const multiCurrencyEnabled = await this.featureAvailability.isEnabled(
+      trx,
+      schema,
+      FEATURE_KEYS.MULTI_CURRENCY,
+    );
+    try {
+      assertCurrencyAllowedForTenant(invoiceCurrency, tenantCurrency, multiCurrencyEnabled);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BusinessRuleError(message, {
+        code: 'PURCHASE_INVOICE.MULTI_CURRENCY_DISABLED',
+        params: { currency: invoiceCurrency, tenantCurrency },
+      });
+    }
+
+    // Taxes first: an auto-received line enters stock at its net cost (below).
+    const poLineById = new Map(poLines.map((line) => [line.id, line]));
+    // Each line's share after both discount levels (gap #71): what taxes, stock cost and the ledger use.
+    const lineShares = discountedShares(documentDiscount, resolvedLines, invoiceCurrency);
+
+    const pricesIncludeTax = input.pricesIncludeTax ?? false;
+    const supplier = await trx
+      .selectFrom('suppliers')
+      .select('withholding_tax_rule_id')
+      .where('id', '=', supplierId)
+      .executeTakeFirst();
+    const lineTaxes = await computeDocumentTaxes(trx, {
+      scope: 'purchases',
+      partyWithholdingRuleId: supplier?.withholding_tax_rule_id ?? null,
+      pricesIncludeTax,
+      lines: resolvedLines.map((line, index) => ({
+        productVariantId: poLineById.get(line.purchaseOrderLineId)!.productVariantId,
+        amountMinor: lineShares[index]!.toMinorUnits(),
+        taxRuleIds: line.taxRuleIds,
+      })),
+    });
+
+    let autoReceipt: CreateGoodsReceiptInput | null = null;
+    const goodsReceiptsEnabled = await this.featureAvailability.isEnabled(
+      trx,
+      schema,
+      FEATURE_KEYS.PURCHASES_GOODS_RECEIPTS,
+    );
+    if (!goodsReceiptsEnabled) {
+      // Guard against double-receiving: the direct-invoicing path's
+      // freshly-created PO is always unreceived, but the existing-
+      // purchaseOrderId path can be handed a PO that was ALREADY fully
+      // (or partially) received by something else not gated by this
+      // toggle. Only the portion of each line not yet covered by an
+      // existing confirmed receipt gets auto-received here.
+      const alreadyReceived = await this.goodsReceiptLines.sumReceivedBaseQuantityByPurchaseOrderLineIds(
+        trx,
+        resolvedLines.map((line) => line.purchaseOrderLineId),
+      );
+      const linesToReceive = resolvedLines
+        .map((line) => {
+          const poLine = poLineById.get(line.purchaseOrderLineId)!;
+          // Received sums are in base units; the receipt line is in the order line's unit.
+          const receivedBase = alreadyReceived[line.purchaseOrderLineId] ?? 0;
+          const remaining = Math.max(
+            0,
+            inLineUnit(toBaseQuantity(poLine.quantity, poLine.unitFactor) - receivedBase, poLine.unitFactor),
+          );
+          return {
+            purchaseOrderLineId: line.purchaseOrderLineId,
+            quantityReceived: Math.min(line.quantityInvoiced, remaining),
+          };
+        })
+        .filter((line) => line.quantityReceived > 0);
+
+      const netUnitCostByPoLineId = new Map(
+        resolvedLines.map((line, index) => [
+          line.purchaseOrderLineId,
+          Money.fromMinorUnits(lineTaxes[index]!.net, line.unitPrice.currency).divideByQuantity(line.quantityInvoiced),
+        ]),
+      );
+      if (linesToReceive.length > 0) {
+        if (!input.warehouseId) {
+          throw new BusinessRuleError(
+            'Goods Receipts is disabled for this tenant, so this invoice must record the stock movement a ' +
+              'Goods Receipt normally would — provide a warehouseId.',
+            { code: 'PURCHASE_INVOICE.WAREHOUSE_REQUIRED' },
+          );
+        }
+        // Made after the invoice (it points at it), as a draft: see autoReceipt below.
+        autoReceipt = {
+          purchaseOrderId: poId,
+          warehouseId: input.warehouseId,
+          // Same date and net-of-tax cost as the invoice, so stock and GRNI
+          // carry the invoice's own value (a tax-inclusive price used to
+          // put the VAT into the stock value).
+          receivedDate: input.invoiceDate ?? null,
+          lines: linesToReceive.map((line) => ({
+            ...line,
+            unitCost: netUnitCostByPoLineId.get(line.purchaseOrderLineId),
+            notes: null,
+            lots: lotsByPoLineId.get(line.purchaseOrderLineId),
+          })),
+          customFields: {},
+        };
+      }
+    }
+
+    await this.assertSupplierNumberUnused(trx, supplierId, input.supplierInvoiceNumber, existing?.invoice.id);
+
+    const header = {
+      supplierInvoiceNumber: input.supplierInvoiceNumber ?? null,
+      purchaseOrderId: poId,
+      invoiceDate: input.invoiceDate ?? null,
+      dueDate: input.dueDate ?? null,
+      notes: input.notes ?? null,
+      customFields: input.customFields ?? {},
+      pricesIncludeTax,
+      currency: invoiceCurrency,
+      ...noDiscount(),
+      ...documentDiscount,
+    };
+    let invoice: PurchaseInvoice;
+    if (existing) {
+      const updated = await this.invoices.updateDraft(trx, existing.invoice.id, header);
+      if (!updated) throw statusChanged('PURCHASE_INVOICE', existing.invoice.id);
+      invoice = updated;
+    } else {
+      // A draft takes a temporary reference; the official number comes with posting, so a deleted draft leaves no
+      // gap (gap #73, migration 0152).
+      invoice = await this.invoices.create(trx, { ...header, invoiceNumber: await this.invoices.nextDraftNumber(trx) });
+      // Direct invoicing: the order exists only for this invoice — it goes with it (cancel()/delete()).
+      if (usingDirectPath) await this.purchaseOrderRepo.setSourcePurchaseInvoiceId(trx, poId, invoice.id);
+    }
+
+    const createdLines = [];
+    for (const [index, line] of resolvedLines.entries()) {
+      const poLine = poLineById.get(line.purchaseOrderLineId)!;
+      const taxes = lineTaxes[index]!;
+      createdLines.push(
+        await this.lines.create(trx, invoice.id, {
+          purchaseOrderLineId: line.purchaseOrderLineId,
+          productVariantId: poLine.productVariantId,
+          quantityInvoiced: line.quantityInvoiced,
+          unitPrice: line.unitPrice,
+          netAmount: Money.fromMinorUnits(taxes.net, line.unitPrice.currency),
+          taxes: toSnapshot(taxes.taxes),
+          notes: line.notes ?? null,
+          discountType: line.discountType ?? null,
+          discountPercentage: line.discountPercentage ?? null,
+          discountFixedAmount: line.discountFixedAmount ?? null,
+          unitOfMeasureId: poLine.unitOfMeasureId,
+          unitFactor: poLine.unitFactor,
+        }),
+      );
+    }
+
+    // Direct invoicing: the invoice's own receipt, still a DRAFT — stock
+    // moves when the invoice is posted (post()), never for a draft that
+    // ends up cancelled or deleted.
+    if (autoReceipt) {
+      await this.goodsReceiptsService.create(trx, {
+        ...autoReceipt,
+        sourcePurchaseInvoiceId: invoice.id,
+        keepReceiptNumber: existing?.keepReceiptNumber,
+      });
+    }
+
+    return {
+      ...invoice,
+      lines: createdLines,
+      ...calculatePurchaseInvoiceTotals(createdLines),
+      discountAmount: purchaseInvoiceDiscountAmount(invoice, createdLines),
+    };
   }
 
   /**
@@ -621,6 +701,12 @@ export class PurchaseInvoicesService {
       );
       const updated = await this.invoices.updateStatus(trx, id, 'posted', 'draft');
       if (!updated) throw statusChanged('PURCHASE_INVOICE', id);
+      if (hasDraftReference(updated.invoiceNumber)) {
+        // The official number, at posting and in the posting transaction (gap #73): a failed post burns none,
+        // and only posted invoices — never deleted, only voided — hold numbers, so the series has no gaps.
+        updated.invoiceNumber = await this.allocateInvoiceNumber(trx);
+        await this.invoices.setInvoiceNumber(trx, id, updated.invoiceNumber);
+      }
       if (!updated.invoiceDate) {
         // The ledger, statements and exchange differences all date the invoice by this.
         const today = localIsoDate();
@@ -663,6 +749,21 @@ export class PurchaseInvoicesService {
 
       return { ...updated, lines, ...totals, discountAmount: purchaseInvoiceDiscountAmount(updated, lines) };
     });
+  }
+
+  private async allocateInvoiceNumber(trx: Kysely<TenantDatabase>): Promise<string> {
+    try {
+      return (await this.numberingSequences.allocateNext(trx, 'purchase_invoice', null)).formatted;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('No numbering sequence configured')) {
+        throw new BusinessRuleError(
+          'No numbering sequence configured for purchase invoices yet. ' +
+            'Create one for document type "purchase_invoice" via Settings → Numbering Sequences first.',
+          { code: 'PURCHASE_INVOICE.NO_NUMBERING_SEQUENCE' },
+        );
+      }
+      throw err;
+    }
   }
 
   /**
@@ -865,6 +966,8 @@ export class PurchaseInvoicesService {
     trx: Kysely<TenantDatabase>,
     supplierId: string,
     supplierInvoiceNumber: string | null | undefined,
+    /** The draft being edited, which may keep its own number. */
+    exceptInvoiceId?: string,
   ): Promise<void> {
     const number = supplierInvoiceNumber?.trim();
     if (!number) return;
@@ -875,6 +978,7 @@ export class PurchaseInvoicesService {
       .select('i.invoice_number')
       .where('o.supplier_id', '=', supplierId)
       .where('i.status', '!=', 'cancelled')
+      .$if(exceptInvoiceId !== undefined, (q) => q.where('i.id', '!=', exceptInvoiceId!))
       .where(sql<string>`lower(btrim(i.supplier_invoice_number))`, '=', number.toLowerCase())
       .executeTakeFirst();
     if (existing) {
@@ -895,6 +999,48 @@ export class PurchaseInvoicesService {
       if (mode === 'delete' && receipt.status !== 'confirmed') await this.goodsReceiptsService.delete(trx, receipt.id);
     }
   }
+}
+
+/** Exactly one source: purchaseOrderId + lines, or supplierId + directLines. */
+function assertSourceShape(input: CreatePurchaseInvoiceInput): void {
+  if (input.purchaseOrderId === undefined) {
+    if (!input.supplierId || !input.directLines || input.directLines.length === 0) {
+      throw new BusinessRuleError(
+        'Provide a purchaseOrderId, or a supplierId with at least one directLines entry, to create a purchase invoice.',
+        { code: 'PURCHASE_INVOICE.MISSING_DIRECT_SOURCE' },
+      );
+    }
+    return;
+  }
+  if (input.supplierId || input.directLines) {
+    throw new BusinessRuleError('Provide either purchaseOrderId + lines, or supplierId + directLines — not both.', {
+      code: 'PURCHASE_INVOICE.AMBIGUOUS_SOURCE',
+    });
+  }
+  if (!input.lines || input.lines.length === 0) {
+    throw new BusinessRuleError('A purchase invoice must have at least one line.', {
+      code: 'PURCHASE_INVOICE.AT_LEAST_ONE_LINE_REQUIRED',
+    });
+  }
+}
+
+/** Only a draft is edited; a posted invoice is corrected by voiding it (#69), a cancelled one is deleted. */
+function assertEditable(invoice: PurchaseInvoice): void {
+  if (invoice.status === 'draft') return;
+  throw new BusinessRuleError(`Purchase invoice "${invoice.id}" is "${invoice.status}" and can no longer be edited.`, {
+    code: 'PURCHASE_INVOICE.NOT_EDITABLE',
+    params: { id: invoice.id, status: invoice.status },
+  });
+}
+
+/** A missing source row (a foreign key) as a 404 rather than a 500. */
+function translateWriteError(err: unknown): unknown {
+  if (isPostgresForeignKeyViolation(err)) {
+    return new NotFoundError('The given purchase order, purchase order line, supplier, or warehouse does not exist.', {
+      code: 'PURCHASE_INVOICE.SOURCE_NOT_FOUND',
+    });
+  }
+  return err;
 }
 
 /** A purchase order an invoice can still be raised / posted against. */

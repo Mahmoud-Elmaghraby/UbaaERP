@@ -208,10 +208,10 @@ export class GoodsReceiptsService {
       // this with its own open trx when Goods Receipts is disabled, and
       // Kysely throws on Transaction.transaction().
       return await withTransaction(db, async (trx) => {
-        const allocated = await this.numberingSequences.allocateNext(trx, 'goods_receipt', null);
+        const receiptNumber = input.keepReceiptNumber ?? (await this.numberingSequences.allocateNext(trx, 'goods_receipt', null)).formatted;
 
         const receipt = await this.receipts.create(trx, {
-          receiptNumber: allocated.formatted,
+          receiptNumber,
           purchaseOrderId: po.id,
           warehouseId: input.warehouseId,
           receivedDate: input.receivedDate ?? null,

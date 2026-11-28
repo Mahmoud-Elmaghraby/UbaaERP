@@ -44,6 +44,7 @@ const FinancialDebitNotePage = lazy(() => financialDebitNotes().then((m) => ({ d
 const invoices = () => import('./components/purchase-invoices');
 const PurchaseInvoicesPage = lazy(() => invoices().then((m) => ({ default: m.PurchaseInvoicesPage })));
 const PurchaseInvoiceCreatePage = lazy(() => invoices().then((m) => ({ default: m.PurchaseInvoiceCreatePage })));
+const PurchaseInvoiceEditPage = lazy(() => invoices().then((m) => ({ default: m.PurchaseInvoiceEditPage })));
 const PurchaseInvoiceDetailsPage = lazy(() => invoices().then((m) => ({ default: m.PurchaseInvoiceDetailsPage })));
 
 const payments = () => import('./components/supplier-payments');
@@ -99,6 +100,7 @@ export const purchasesRoutes: RouteObject[] = [
       { path: 'purchase-invoices', element: <PurchaseInvoicesPage /> },
       { path: 'purchase-invoices/new', element: <PurchaseInvoiceCreatePage /> },
       { path: 'purchase-invoices/:id', element: <PurchaseInvoiceDetailsPage /> },
+      { path: 'purchase-invoices/:id/edit', element: <PurchaseInvoiceEditPage /> },
       { path: 'supplier-payments', element: <SupplierPaymentsPage /> },
       { path: 'supplier-payments/new', element: <SupplierPaymentEditorPage /> },
       { path: 'supplier-payments/:id', element: <SupplierPaymentPage /> },

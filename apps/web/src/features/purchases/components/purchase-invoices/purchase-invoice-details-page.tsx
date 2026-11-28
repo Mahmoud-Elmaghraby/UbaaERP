@@ -16,7 +16,7 @@ import {
   toast,
   useHasFeature,
 } from '@erp-platform/ui';
-import { Ban, Banknote, CheckCircle2, FileQuestion, Info } from 'lucide-react';
+import { Ban, Banknote, CheckCircle2, FileQuestion, Info, Pencil } from 'lucide-react';
 import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
 import { ApiError } from '../../../../lib/api-client';
 
@@ -42,7 +42,7 @@ import { formatDate } from '../../../../lib/format-date';
 import { LineTaxesNote } from '../../../../components/taxes/line-taxes-note';
 import { taxTotalsRowsFromDto } from '../../../../components/taxes/tax-totals';
 import { lineDiscountText } from '../../../../components/document/direct-lines-editor';
-import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
+import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceNumberLabel, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
 import { PURCHASE_INVOICES_PATH } from './purchase-invoices-tab';
 import { usePurchaseInvoiceActions } from './use-purchase-invoice-actions';
 import { QuantityWithUnit } from '../../../../components/product/unit-select';
@@ -154,7 +154,7 @@ export function PurchaseInvoiceDetailsPage() {
   steps.push({
     key: 'invoice',
     label: t('documents.steps.invoice'),
-    detail: invoice.invoiceNumber,
+    detail: purchaseInvoiceNumberLabel(invoice.invoiceNumber, t),
     state: isPosted ? 'done' : 'current',
   });
   steps.push({
@@ -172,7 +172,7 @@ export function PurchaseInvoiceDetailsPage() {
         backTo={PURCHASE_INVOICES_PATH}
         backLabel={t('documents.back')}
         eyebrow={t('purchases.tabs.purchaseInvoices')}
-        title={<span className="tabular">{invoice.invoiceNumber}</span>}
+        title={<span className="tabular">{purchaseInvoiceNumberLabel(invoice.invoiceNumber, t)}</span>}
         status={
           <Badge variant={PURCHASE_INVOICE_STATUS_VARIANT[invoice.status]} dot>
             {t(purchaseInvoiceStatusLabelKey(invoice.status))}
@@ -198,6 +198,15 @@ export function PurchaseInvoiceDetailsPage() {
             ) : null}
             {isDraft ? (
               <>
+                {/* Gap #73: a draft is edited on the same page it was created on. */}
+                <Can permission={PURCH.create}>
+                  <Button variant="outline" asChild disabled={actions.isPending}>
+                    <Link to={`${PURCHASE_INVOICES_PATH}/${invoice.id}/edit`}>
+                      <Pencil />
+                      {t('common.edit')}
+                    </Link>
+                  </Button>
+                </Can>
                 <Can permission={PURCH.cancel}>
                   <Button
                     variant="outline"

@@ -57,6 +57,15 @@ export const purchaseInvoiceWithLinesSchema = purchaseInvoiceSchema.extend({
   ...documentTotalsSchema.shape,
   /** Both discount levels in the prices' terms (gap #71). */
   discountAmount: moneySchema,
+  /** GET /purchase-invoices/:id only: what the edit page needs to reopen a draft (gap #73). */
+  source: z
+    .object({
+      direct: z.boolean(),
+      supplierId: z.string().uuid(),
+      warehouseId: z.string().uuid().nullable(),
+      lotsByPurchaseOrderLineId: z.record(z.array(receiptLotSchema)),
+    })
+    .optional(),
 });
 export type PurchaseInvoiceWithLinesDto = z.infer<typeof purchaseInvoiceWithLinesSchema>;
 
@@ -104,6 +113,13 @@ export const createPurchaseInvoiceSchema = z.object({
   /** The document discount; omitted = the order's (gap #71). */
   .merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceDto = z.infer<typeof createPurchaseInvoiceSchema>;
+
+/**
+ * PATCH /purchase-invoices/:id — a draft only, sent whole as on create (gap #73): supplierId + directLines for a
+ * direct invoice, lines (purchaseOrderId may be repeated, never changed) for an invoice of a purchase order.
+ */
+export const updatePurchaseInvoiceSchema = createPurchaseInvoiceSchema;
+export type UpdatePurchaseInvoiceDto = CreatePurchaseInvoiceDto;
 
 /** A purchase invoice with supplier and money state (gap #83): what is paid, debited by returns, still owed. */
 export const purchaseInvoiceRegisterRowSchema = z.object({
