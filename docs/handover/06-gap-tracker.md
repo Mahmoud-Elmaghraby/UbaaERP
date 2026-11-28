@@ -1,0 +1,153 @@
+# 06: Gap tracker: the pre-go-live audit (111 findings)
+
+The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The user wants **all 111 findings handled**. Each finding in the original audit also recorded evidence (file and line references) and an effort estimate; those are not copied here.
+
+## Waves and summary
+**Waves:**
+- **A:** before go-live (critical and high).
+- **B:** the first 2 weeks after go-live (medium).
+- **C:** later (low).
+
+**Summary at `c002f50`:**
+
+| Status | Count |
+|---|---|
+| Done | 35 |
+| Partly done | 1 (#19) |
+| Postponed, POS not used yet (user, 2026-11-23) | 9 |
+| Open | 66 |
+
+**How to work an item:**
+1. Benchmark against competitors.
+2. Discuss the design (for financial flows and big changes).
+3. Build it, with unit + integration tests and a harness E2E.
+4. Deliver it to the PC.
+5. Update this file.
+
+## Findings
+| # | Module | Sev | Wave | Finding | Status |
+|---|---|---|---|---|---|
+| 1 | Accounting | high | A | Back-dated documents post into closed periods, and their GL entry then fails | **done** `ea26a6b` |
+| 2 | Accounting | high | A | One `accounting.manage` permission covers everything | **done** 0137 |
+| 3 | Accounting | high | A | Journal entries list has no paging or server search | **done** |
+| 4 | Accounting | high | A | GL shows '—' as the description of auto lines | **done** |
+| 5 | Accounting | med | B | Auto entries can be reversed by hand | **done** |
+| 6 | Accounting | med | B | Trial balance has no opening / movement / closing, levels or branch | **done** |
+| 7 | Accounting | med | B | No gross profit on the income statement | **done** 0133 |
+| 8 | Accounting | med | B | Period close doesn't check drafts or failed events | **done** |
+| 9 | Accounting | med | B | Deactivating a mapped account breaks posting | **done** |
+| 10 | Accounting | med | B | No journal-entry print | **done** |
+| 11 | Accounting | med | B | GL limited to one leaf account, no filters | **done** |
+| 12 | Accounting | low | C | Depreciation job stops on one failing month | **done** 0134 |
+| 13 | Accounting | low | C | Bank import: no duplicate or amount checks | **done** |
+| 14 | Accounting | low | C | No bulk post / approve of auto entries | **done** |
+| 15 | HR | crit | A | Fingerprint import over the 100 kb body limit | **done** `cf78377` |
+| 16 | HR | high | A | Rebuild marks non-fingerprint staff absent | **done** 0140 |
+| 17 | HR | high | A | No reversal of payroll run / payment / loan payout / repayment | **done** 0145 `c002f50` |
+| 18 | HR | high | A | Bonuses / penalties lost or paid twice; stale draft posted | **done** `c002f50` |
+| 19 | HR | med | B | Deductions netted into expense; no liability account; no employer share | **partly done**: liability account 0139; employer share open |
+| 20 | HR | med | B | No final settlement when an employee leaves | open |
+| 21 | HR | med | B | Posted months not locked for leaves and attendance | open |
+| 22 | HR | med | B | No Excel import of employees and salaries | open |
+| 23 | HR | med | B | Overtime paid automatically, no approval or weekend rate | open |
+| 24 | HR | med | B | Payroll post doesn't check the salary accounts | **done** |
+| 25 | HR | med | B | Missing HR reports (pay / loan statement, summary, bulk payslips) | open |
+| 26 | HR | low | C | HR screens ignore branch access | open |
+| 27 | HR | low | C | Deductions total wrong when a line has a manual adjustment | open |
+| 28 | Inventory | crit | A | Stocktake posts against live quantity, not the snapshot | **done** |
+| 29 | Inventory | high | A | DEFAULT location can be renamed or deleted | **done** |
+| 30 | Inventory | high | A | Transfer FEFO picks expired lots | **done** |
+| 31 | Inventory | high | A | Branch bypass on manual movements / legacy transfer | **open: NEXT** |
+| 32 | Inventory | high | A | Race between the delivery pre-check and the async stock listener | **done** |
+| 33 | Inventory | high | A | Product import can't create pack units | **done** |
+| 34 | Inventory | med | B | Counts and opening balances in base units only | open |
+| 35 | Inventory | med | B | No stock reservation / available-to-promise | open |
+| 36 | Inventory | med | B | Reorder points one at a time; no min/max or replenishment | open |
+| 37 | Inventory | med | B | Shop users can't request a transfer from the main warehouse | open |
+| 38 | Inventory | med | B | An existing lot with a different expiry is silently accepted | open |
+| 39 | Inventory | med | B | Catalogue endpoints unpaginated | open |
+| 40 | Inventory | med | B | No near-expiry / low-stock alerts; expiry report has no export | open |
+| 41 | Inventory | low | C | Quantity tolerance mismatch; lot levels not rounded | open |
+| 42 | POS/Cheques/Channels | crit | A | Two sales can sell the same last units | **done** |
+| 43 | POS | high | A | Till skips price rules; free unit price / price list | postponed (POS) |
+| 44 | POS | high | A | No sale on account / partial payment at POS | postponed (POS) |
+| 45 | POS | high | A | No screen to list or force-close sessions | postponed (POS) |
+| 46 | Cheques | high | A | Posted cheque can't be corrected; issued cheques have no bounce / void; bounced is a dead end | open (partly covered by the #87 voids) |
+| 47 | POS | med | B | POS cheques saved without number or due date | postponed (POS) |
+| 48 | POS | med | B | Opening float not linked to the cash box | postponed (POS) |
+| 49 | POS | med | B | Return at another shop puts stock back in the original shop | postponed (POS) |
+| 50 | POS | med | B | POS search shows no stock or expiry | postponed (POS) |
+| 51 | Cheques | med | B | No deposit step, deposit slip or cheque printing | open |
+| 52 | Cheques | low | C | Cheques list and actions not branch-scoped | open |
+| 53 | POS | low | C | Closed Z report changes later | postponed (POS) |
+| 54 | Channels | low | C | Settlements deduct refunds from the wrong invoices; no reversal | open |
+| 55 | POS | low | C | Any till user can take another shop's held carts | postponed (POS) |
+| 56 | Platform | crit | A | Switching a module off silently drops postings | **done** |
+| 57 | Platform | high | A | Sales permissions can't separate warehouse / rep / accountant / collector | open |
+| 58 | Platform | high | A | Audit trail misses treasury, customer edits, price lists, prices | open |
+| 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | open |
+| 60 | Platform | high | A | Home page downloads every invoice to count drafts | open |
+| 61 | Platform | high | A | No "own records only" scope for reps | open |
+| 62 | Platform | med | B | No attachments on cheques, deliveries, receipts, vouchers, GRNs, transfers | open |
+| 63 | Platform | med | B | Ctrl+K finds screens only, not records | open |
+| 64 | Platform | med | B | Home lacks the distributor's work queues | open |
+| 65 | Platform | med | B | Generic Arabic message for import and attachment errors | open |
+| 66 | Platform | low | C | Branch check skipped when printing some documents | open |
+| 67 | Platform | low | C | Main-branch documents with a null branch hidden from lists but open by id | open |
+| 68 | Platform | low | C | 2FA opt-in only, no policy for privileged roles | open |
+| 69 | Purchases | high | A | Posted purchase invoices / supplier payments can't be reversed | **done** 0141 + 0144 |
+| 70 | Purchases | high | A | No standalone debit note | **done** 0143 |
+| 71 | Purchases | high | A | No line or header discount on POs / invoices | open |
+| 72 | Purchases | high | A | Returns only against one GRN, no lot choice, no return action on the invoice | open |
+| 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | open |
+| 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | open |
+| 75 | Purchases | med | B | Purchase lists unpaginated | open |
+| 76 | Purchases | med | B | Lot expiry optional and unvalidated on receipt | open |
+| 77 | Purchases | med | B | Issued cheques: no cancel or return; endorsed cheque can't come back | open |
+| 78 | Purchases | med | B | Landed costs not linked to invoice / receipt / supplier | open |
+| 79 | Purchases | med | B | No supplier refund receipt | open |
+| 80 | Purchases | low | C | Inactive suppliers still usable | open |
+| 81 | Purchases | low | C | Branch-limited users see all issued cheques | open |
+| 82 | Sales | crit | A | Balances / aging / orders send all ids in one IN(...); break past 65,535 | open |
+| 83 | Sales | high | A | Invoice list shows only the newest 2,000; no date filter | open |
+| 84 | Sales | high | A | Invoicing by ordered, not delivered, quantity | **done** |
+| 85 | Sales | high | A | FEFO lots never written back to the delivery | open |
+| 86 | Sales | high | A | No financial (non-stock) credit note | **done** 0142 |
+| 87 | Sales | high | A | Posted receipt can't be reversed | **done** 0141 |
+| 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | open |
+| 89 | Sales | high | A | No bulk customer import | **done** |
+| 90 | Sales | med | B | No short-close for sales orders | open |
+| 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | open |
+| 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | open |
+| 93 | Sales | med | B | No availability / reservation when taking orders | open |
+| 94 | Sales | med | B | Receipt allocation ignores credit notes | open |
+| 95 | Sales | med | B | No collections per rep / rep scoping | open |
+| 96 | Sales | low | C | Drafts not editable; orders list lacks filters / export | open |
+| 97 | Treasury/Branches | crit | A | POS drawer `from_treasury` pulls from any treasury, no approval | open |
+| 98 | Treasury | high | A | Vouchers not date-guarded | **done** |
+| 99 | Treasury | high | A | Item without an account posts, then the event fails | **done** |
+| 100 | Treasury | high | A | Voucher cancellation booked to the main branch | **done** |
+| 101 | Treasury | high | A | Default cash box company-wide (shop cash lands in HQ) | open |
+| 102 | Treasury | high | A | Branch users can't send cash to HQ / see received transfers | open |
+| 103 | Treasury | high | A | Cheque registers ignore branch access | open |
+| 104 | Treasury | high | A | No per-user treasury access | open |
+| 105 | Treasury | med | B | Voucher cancel needs no separate permission | open |
+| 106 | Treasury | med | B | Balances load every movement in memory under a lock | open |
+| 107 | Treasury | med | B | Vouchers list: no date range / search / totals / export; stops at 1000 | open |
+| 108 | Treasury | med | B | No cash-position report | open |
+| 109 | Treasury | med | B | Inter-branch transfers have no in-transit step | open |
+| 110 | Treasury | low | C | Vouchers can't carry attachments | open |
+| 111 | Treasury | low | C | Treasury can be deactivated or moved while holding a balance | open |
+
+## Remaining wave A, in the agreed order
+1. #31
+2. #57 / #61
+3. #58
+4. #59 / #60 / #82 / #83
+5. #71–74
+6. #85
+7. #88
+8. #97, #101–104
+9. #46
+
+POS items wait until the client uses POS.

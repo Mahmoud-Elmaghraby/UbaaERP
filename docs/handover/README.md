@@ -1,0 +1,57 @@
+# Ubaa ERP: project handover
+
+**As of 2026-11-28, repo HEAD `c002f50`, last tenant migration `0145_hr_reversals`.**
+
+Read this folder first in any new Claude account or session, or when a new developer joins. It replaces the Claude Project "ERPplatform" on the old account. That project's docs do not move to a new account, so everything that matters from them is written down here. The repo alone is enough to continue the work.
+
+## Reading order
+| # | File | What it covers |
+|---|---|---|
+| 1 | this README | Current state, the next step, where things are |
+| 2 | [`/CLAUDE.md`](../../CLAUDE.md) | Binding engineering rules (architecture, outbox, money, permissions, i18n…) |
+| 3 | [01-product-clients-commercial.md](01-product-clients-commercial.md) | The product, the owner, the customers, the quote, the delivery plan |
+| 4 | [02-architecture-and-conventions.md](02-architecture-and-conventions.md) | How the code is built, and the shared pieces to reuse |
+| 5 | [03-modules-and-features.md](03-modules-and-features.md) | What each module does today |
+| 6 | [04-accounting-postings.md](04-accounting-postings.md) | Every automatic journal entry, and how corrections and reversals work |
+| 7 | [05-migrations.md](05-migrations.md) | All 144 tenant migrations, one line each |
+| 8 | [06-gap-tracker.md](06-gap-tracker.md) | The 111-finding pre-go-live audit, with the status of each finding |
+| 9 | [07-decisions-log.md](07-decisions-log.md) | The user's decisions, with dates |
+| 10 | [08-dev-ops-delivery.md](08-dev-ops-delivery.md) | Dev setup, demo server, desktop installer, cloud test harness, how changes reach the PC |
+| 11 | [09-roadmap-backlog.md](09-roadmap-backlog.md) | What comes next, the backlog, open questions |
+| 12 | [`../claude-context/`](../claude-context/) | Older history, Aug to Nov 12: module research and status docs, plus a copy of the old project docs |
+
+## Current state (2026-11-28)
+- **Repo:** `M:\Projects\erp-platform` on the owner's Windows PC, GitHub `Mahmoud-Elmaghraby/UbaaERP`, branch `master`.
+  - The working tree is clean at `c002f50`.
+  - Local master is about 6 commits ahead of `origin/master`. Only the owner pushes.
+- **Product:** **Ubaa**, an Egyptian Arabic-first ERP.
+  - Web: multi-tenant SaaS, schema per tenant.
+  - Windows desktop: Electron with its own PostgreSQL, fully offline.
+- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0145 have not been released to them yet; an upgrade rehearsal with data is needed first.
+- **Main prospect:** the candy and chocolate distributor **"العمدة"** (Alomda).
+  - Quote TC-2026-001: 150,000 EGP. The user is reviewing the contract with a lawyer.
+  - Demo: https://ubaa.tcronix.com, company `alomda`, login `owner@alomda.demo` / `Demo@2026`.
+  - Target: stage A go-live. The plan said 2026-11-30, and the date is slipping.
+- **Current work:** wave A of the gap tracker, the fixes needed before go-live.
+  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87) and HR reversals (#17, #18).
+
+## The very next step
+Gap **#31: branch-access bypass on manual stock movements.** Manual movements and the legacy transfer endpoint take only a `locationId`, so the branch interceptor never checks them.
+
+How each step is done:
+1. Benchmark against Odoo / Daftra / Qoyod / Wafeq.
+2. Propose the design and discuss it with the user.
+3. Build it, test it, deliver it.
+
+The rest of wave A, in order, is in [09-roadmap-backlog.md](09-roadmap-backlog.md).
+
+## Working agreement with the owner (binding)
+- **Owner:** Eng. Mahmoud Elmaghraby (Tcronix / TEG). Claude acts as the software company: it audits, benchmarks, proposes, builds, tests and delivers.
+- **Language:** Claude **replies in Egyptian Arabic** and keeps replies lean. Code, comments, commits and these docs are in English. All UI text goes through i18n keys in `apps/web/src/i18n/locales/ar.json`.
+- **Goal (2026-11-23):** a platform for **large companies** and a top competitor, not a one-client system. Benchmark every financial flow against Odoo / Wafeq / Qoyod / Daftra and say how we compare.
+- **Discuss first:** big designs, new modules and new financial flows are discussed before they are built. Use multiple-choice questions with a recommended option.
+- **Commits and pushes:** only the owner commits and pushes, on his PC. Claude delivers files and gives the exact commands. Every command starts with `cd /d M:\Projects\erp-platform`; he runs cmd from `C:\Users\fawzy`.
+- **Destructive operations:** no deletes, resets or destructive DB operations without approval.
+- **No parallel agents and no workflows** (decided 2026-11-22, to save tokens). Work solo, step by step.
+- **Never run prettier** on existing web files.
+- **Generic features:** anything business-specific (POS, reps, cheques, marketplaces, installments, HR…) is an on/off switch. No customer-specific hacks.

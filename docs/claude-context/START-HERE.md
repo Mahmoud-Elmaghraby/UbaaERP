@@ -1,3 +1,5 @@
+> **2026-11-28: this folder is history (Aug to Nov 12, 2026).** The current, complete handover is [`docs/handover/README.md`](../handover/README.md): state at `c002f50`, modules, postings, migrations, the gap tracker, decisions, dev/ops and the roadmap. Read that first.
+
 # START HERE: full project handoff (updated 2026-11-12)
 
 Read this first in any new Claude session or account. The repo alone is enough to pick up the work. You do not need the old account's Claude Project.

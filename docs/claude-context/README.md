@@ -1,3 +1,5 @@
+> **2026-11-28: this folder is history (Aug to Nov 12, 2026).** The current, complete handover is [`docs/handover/README.md`](../handover/README.md): state at `c002f50`, modules, postings, migrations, the gap tracker, decisions, dev/ops and the roadmap. Read that first.
+
 # Claude Context Docs
 
 > **2026-11-12: read `START-HERE.md` first, then `session-handoff-2026-11-12-hr.md` (the HR & payroll module).** It is the full, current handoff (rules, customers, releases, build steps, backlog). `project-docs/` holds a full copy of the 30 docs from the old account's Claude Project "ERPplatform" (Oct–Nov 2026).

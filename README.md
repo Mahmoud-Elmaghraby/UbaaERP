@@ -1,12 +1,13 @@
 # UbaaERP
 
-A production-grade, multi-tenant ERP platform: Inventory, Purchases, Sales (including a POS mode,
-in progress), and Accounting, built on Clean Architecture with strong domain rules for the
-financial modules. Arabic-first, RTL, and designed to be i18n-ready throughout.
+A production-grade, multi-tenant ERP platform, **Ubaa**: Settings, Users & Permissions, Inventory, Purchases,
+Sales (with POS, reps, cheques, marketplace channels), Treasury, Accounting and HR & Payroll. Built on Clean
+Architecture with strong domain rules for the financial modules. Arabic-first and RTL, with web (multi-tenant SaaS)
+and Windows desktop (offline) targets from one codebase.
 
-> The project's final customer-facing product name/branding is still an open decision — see
-> `docs/claude-context/settings-module-status.md`'s "Visual identity" section. "UbaaERP" is this
-> repository's working name.
+> **Start here: [`docs/handover/README.md`](docs/handover/README.md)**, the complete project handover (current
+> state, architecture, modules, accounting postings, migrations, gap tracker, decisions, dev/ops, roadmap).
+> Engineering rules: [`CLAUDE.md`](CLAUDE.md).
 
 ## Tech stack
 

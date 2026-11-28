@@ -1,0 +1,109 @@
+# 07: Decisions log (the owner's decisions, newest first)
+
+Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
+
+## 2026-11-24: HR reversals (#17, #18)
+- **Order of undoing:** Zoho's guarded order, with reversing documents instead of deletes:
+  1. Void the salary payment.
+  2. Then reverse the run.
+  3. A loan payout is voided only after its repayments are voided.
+- **After a run is reversed, a corrected draft opens automatically:** same month and scope, carrying the replaced amounts and hand adjustments.
+- **Scope:** the whole run only. A per-employee correction comes later, as an off-cycle / correction run.
+- **Reversal date:** defaults to the run month's last day (same P&L month). If that period is closed, the user picks a date in an open period.
+- **#18 goes in the same delivery:** posting recalculates first and refuses a stale draft; no bonus or penalty for a posted month.
+- **Settlement trace:** every installment payment records its source (payroll line or repayment). Existing data is backfilled by replaying the original allocation rule.
+- **Competitors:**
+  - Odoo has a payslip "Refund"; cancelling done payslips needs third-party apps.
+  - Zoho: delete payment → reject approval → edit / delete the run; a loan with pay-run deductions can't be deleted.
+  - Qoyod: a loan repaid in cash before the run isn't deducted.
+
+## 2026-11-24: Cancel a posted purchase invoice (#69)
+- A «إلغاء الفاتورة» button creates and confirms a **full purchase return** of the invoice's own receipt; the return's automatic debit note cancels the payable.
+- Only for unpaid, direct invoices with their stock still on hand.
+- Competitors:
+  - Odoo resets an unpaid bill to draft, and the receipt is returned by hand.
+  - Wafeq voids with an automatic debit note.
+  - Qoyod deletes simple invoices only.
+
+## 2026-11-23: Platform direction and corrections
+- **Goal:** a platform for large companies, a top competitor, **not a one-client system**. Every financial flow is benchmarked.
+- **Corrections design (#86, #87, #69, #70):** no posted document is deleted.
+  - Void with a required reason and a date, plus a mirror entry.
+  - A financial credit / debit note for discounts, price differences, damage and write-offs without a return.
+- **Financial notes are platform-grade:**
+  - reasons, taxes, allocation to invoices, unallocated credit;
+  - their own lists merged with the return notes;
+  - voids.
+- **POS findings are postponed** while the client doesn't use POS. Cheque findings stay open, because cheques are on.
+- **Custody:** today a custody is a treasury. Later, Odoo's request / approval and expense-report flow is layered on top, without replacing the treasury. Reference: OCA `hr_expense_advance_clearing`.
+
+## 2026-11-22: Way of working
+- **No parallel agents and no workflows**, to save tokens. Work solo, step by step.
+
+## 2026-11-20: Accounting phase decisions
+- **Permissions in 4 levels:** `accounting.view` (reports) / `manage` (entries) / `approve` / `periods` (close / reopen, years, mappings). Every existing `manage` holder got all four.
+- **Category accounts:** revenue / COGS / inventory per product category. A subcategory inherits from its parent; otherwise the default mapping applies (as in Odoo).
+- **Custody (عُهد):** a treasury of kind `custody` linked to an employee, on an asset account «عهد الموظفين».
+  - Funding is a transfer; settlement is expense vouchers with receipts; the remainder is returned or deducted from salary.
+  - Controls: a limit, a settlement deadline, one open custody at a time (unless it is a standing float), an optional cost centre. (Qoyod / Daftra book it the same way.)
+- **Discounts:**
+  - The trade discount stays booked net (IFRS 15 / EAS 48, as Qoyod does).
+  - An optional setting shows it gross in «خصم مسموح به».
+  - New: a settlement discount at receipt.
+  - The mirror «خصم مكتسب» on the purchase side.
+- **Deduction components can carry a liability account** (social insurance). The employer share comes later.
+- **Alomda delivery plan:**
+  - Two stages (A web, B mobile).
+  - **Manufacturing dropped for now.**
+  - **Production hosting on Tcronix's server**: the client pays, the code never reaches the client, daily backups.
+  - Simulate and stress-test the whole program on a separate staging server, never the shared Makki server.
+- **Gap audit:** all 111 findings are to be handled, in waves A / B / C.
+- **Later:** a formal competitor benchmark matrix per module, and client onboarding safeguards (a signed settings record, a 1–2 week parallel run, a joint first month-end).
+
+## 2026-11-18
+- **Branches as a dimension:**
+  - One company, one chart of accounts, shared master data.
+  - A user with no branch rows sees all branches; an Owner is never limited.
+  - Per-branch P&L, cash and stock in v1; a per-branch balance sheet is deferred.
+  - Customer and supplier statements show the full balance to branch users.
+  - Company-wide reports are only for unrestricted users.
+  - Shops with different partners may become separate tenants later (asked the client).
+- **Stock movement business date (option A):**
+  - `movement_date` drives the reports.
+  - Weighted-average cost keeps recording order, so posted entries never change by themselves.
+  - No stock document inside a closed period.
+  - A warning on back-dated purchases or receipts.
+  - Odoo blocks back-dated moves; Zoho re-costs retroactively, which users complain about.
+- **Journal-line parties:** manual lines on control accounts **must** name the party; treasury accounts take a line only with the treasury picked. Integrity page built.
+- **Menus:** cheques and bank reconciliation moved under Treasury. Optional rep ↔ employee link (0131).
+- **Pre-go-live testing is a mandatory gate:**
+  - security review;
+  - scans (`pnpm audit`, Semgrep / CodeQL, isolation tests);
+  - OWASP ZAP on staging;
+  - k6 load / stress / soak on a separate staging server;
+  - a joint browser pass;
+  - an HR real-month test;
+  - an upgrade rehearsal, backups and restore drill, monitoring;
+  - ideally an external pen test.
+- **Quote TC-2026-001 for Alomda:** 150,000 EGP + 30,000 EGP yearly maintenance. Details in [01](01-product-clients-commercial.md).
+- **Demo server:** `ubaa.tcronix.com` on the shared Contabo VPS, behind the host nginx; API `TZ=Africa/Cairo`.
+
+## 2026-11-17
+- **Brand:** the name **Ubaa** and the "D2" logo (rounded hexagon ribbon), navy / blue / orange, the Cairo font.
+  - The desktop install / data paths keep "ERP Platform" for in-place upgrades.
+  - Lesson: agree before designing.
+- **Alomda demo:** about 60 real products, the company «العمدة», only what is built is shown, data created through the API by a seed command.
+
+## 2026-11-11: HR module
+- Phase-1 scope approved.
+- The day-rate basis is a tenant setting (÷30 default / ÷26 / actual working days).
+- Lateness / absence deductions are **suggestions** HR accepts or edits.
+- An HR-only tenant gets a simplified treasury, so salaries and loans always go through a cash / bank account.
+- HR is a plan module, **off by default**, so the clothing customer sees no change.
+
+## Standing rules, set earlier and still binding
+- Act like a big software company: work module by module, find problems, benchmark against Odoo / Daftra / Qoyod / Wafeq, add what's missing, improve UI and UX, review your own work.
+- Generic and data-driven features only. Business-specific behaviour is an on/off activity switch.
+- Shared code lives in central places, with no duplication. Any new dependency must be justified.
+- The owner commits and pushes. No destructive operations without approval. Keep token use low.
+- Open decisions are not for Claude to take: allowing a bank overdraft; hosting for other clients; renaming the desktop folders; ETA signing strategy and credentials.

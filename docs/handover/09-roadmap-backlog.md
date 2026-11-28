@@ -1,0 +1,97 @@
+# 09: Roadmap, backlog, open questions
+
+## Next, in order (stage A: Alomda web go-live)
+1. **Rest of gap-tracker wave A:**
+   1. #31 branch bypass on manual movements
+   2. #57 / #61 sales role separation and reps' "own records only"
+   3. #58 audit trail gaps
+   4. #59 / #60 / #82 / #83 large-data lists and paging
+   5. #71–74 purchases: discounts, flexible returns, draft editing, invoice list
+   6. #85 FEFO lots written back to the delivery
+   7. #88 returns to a damaged / expired location
+   8. #97, #101–104 treasury and branches: POS drawer, branch cash boxes, cash to HQ, cheque scoping, per-user treasury access
+   9. #46 cheque corrections
+
+   For each one: benchmark, discuss the design, build, test, deliver. See [06-gap-tracker.md](06-gap-tracker.md).
+2. **Reps:** commissions (a fixed % or tiers), monthly targets, a commission report, a payroll link (the rep ↔ employee link exists, 0131), commission expense / payable accounts. **Design discussion first.**
+3. **The rep's van as a warehouse:** loading from the main warehouse and an end-of-day count.
+4. **Light fleet:**
+   - a vehicle file (plate, licence and insurance renewals, driver);
+   - a maintenance log with reminders;
+   - delivery trips;
+   - cost per vehicle through a cost centre;
+   - fuel through custody.
+   - An owned vehicle is a fixed asset; a rented one is a recurring expense.
+5. **A whole-program simulation of the client's workflow:** order → warehouse delivery with FEFO → invoice → collection. It needs the sales-orders and deliveries switches on in the demo. Then a stress test on a separate staging server.
+6. **Go-live gate** (below), the production server at Tcronix, the client's data import, training.
+
+## Go-live gate (mandatory before the client's real use)
+1. A security review: permissions on every endpoint, server-side module gating, branch isolation, tenant isolation, auth, uploads, no secrets in responses or logs.
+2. Automated scans: `pnpm audit` / Dependabot, Semgrep or CodeQL, and permanent CI isolation tests (company vs company, branch vs branch, a user without permission calling the API directly).
+3. OWASP ZAP against staging.
+4. k6 load, stress and soak tests on a separate staging server (never the shared Makki server). Find the concurrency limit, the first bottleneck, and whether PgBouncer is needed.
+5. A joint browser pass with the owner: branches, menus, manual entries with parties, the integrity page, the sales / purchase / POS cycles, and the 2026-11-23 → 11-28 corrections, which were checked by harness and Playwright only.
+6. A real HR month: attendance → leaves → loans → payroll → payment → reverse / void → the integrity page matches.
+7. An upgrade rehearsal on a copy of the data, backups plus a restore drill, error monitoring (Sentry) and alerts.
+8. Ideally, an external penetration test.
+
+## Stage B (about 3–4 weeks after go-live)
+1. **The mobile-readiness API:**
+   - delta sync / offline;
+   - idempotency keys;
+   - pagination;
+   - device tokens and revocation (refresh is cookie-only today);
+   - location storage;
+   - FCM push;
+   - API versioning and forced update.
+2. **The reps app** (React Native / Expo, SQLite, reusing the zod contracts):
+   - orders, van sales, collection;
+   - visits with location, routes, a live map;
+   - offline use;
+   - the rep records custody expenses from the phone.
+3. **The customers app:** a separate auth realm, the customer's own prices, orders, tracking, statement, offers, a stricter security review.
+4. A field test with real reps.
+
+## Backlog (agreed, not scheduled)
+- **Accounting and finance:**
+  - Print templates and ETA submission for financial credit / debit notes.
+  - A customer refund linked to a financial credit note's unallocated balance.
+  - Show a voided note's past allocations struck through.
+  - #69 for sales invoices: cancel a posted unpaid sales invoice by full return + credit note (same pattern as purchases).
+  - The «إلغاء الفاتورة» button on the purchase-invoice page was never clicked through in a browser.
+  - The employer's social-insurance share; HR reports should show the liability deductions in the expense.
+  - A "recalculate cost for a period" tool that posts adjusting entries for back-dated stock (phase 2 of 0129).
+  - Party on automatic journal lines; an employee statement; foreign-currency integrity checks; GRNI vs uninvoiced receipts.
+- **HR:**
+  - per-employee correction of a posted run (an off-cycle run);
+  - mid-month salary changes;
+  - a payroll cut-off day other than the calendar month;
+  - end-of-service settlement (#20);
+  - employee self-service and manager-scoped approvals;
+  - overtime approval (#23);
+  - employee import (#22);
+  - HR reports (#25);
+  - direct ZKTeco sync.
+- **Custody, Odoo-style:** request and approval before funding; an expense report grouping the settlement vouchers; settlement from the mobile app.
+- **A formal competitor benchmark matrix per module**, with sources, ours vs Daftra / Qoyod / Wafeq / Odoo. It doubles as a sales sheet.
+- **Client onboarding safeguards:** a setup session with a signed settings record, a 1–2 week parallel run, a joint first month-end close.
+- **Settings hub phase 4:** fixed or editable document numbers, inventory settings and the negative-stock policy moved into the hub, dropping the old `tenant_settings` columns (needs approval).
+- **Product:**
+  - promotions, loyalty, gift cards;
+  - ETA signing and submission;
+  - desktop auto-update and code signing, an off-machine backup;
+  - a real email provider;
+  - the platform admin panel;
+  - renaming the desktop folders to Ubaa (upgrade-safe plan);
+  - installer artwork.
+- **Tests:** fix the integration suites broken by 0130 (`branch_id`), and the `hr-leaves` flake.
+- **Later, priced separately for Alomda:** the customers app, fleet beyond light, a fingerprint-device link, ETA, manufacturing (BOM, production orders, material issue, finished-goods lots, costing).
+
+## Open questions
+| For | Question |
+|---|---|
+| Alomda | Are shops with different partners separate legal entities (their own registration, how stock is charged, profit split, expenses)? If yes, a separate tenant with inter-company invoices |
+| Alomda | A real fingerprint export; counts of reps, shops and vehicles; the real master data and opening balances; quote / contract approval |
+| Clothing customer | The Jumia Orders export for the daily import; scheduling the next release (0129+) after an upgrade rehearsal |
+| Owner | Hosting for other clients; bank overdraft; ETA signing strategy; desktop folder rename |
+| Musab | Hosting Ubaa on his server long term; demo DB backups |

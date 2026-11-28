@@ -1,0 +1,156 @@
+# 03: Modules and features (state at `c002f50`)
+
+Web routes are shown in `/path` form. Each section lists what exists today; known gaps are in [06-gap-tracker.md](06-gap-tracker.md) and [09-roadmap-backlog.md](09-roadmap-backlog.md).
+
+## Settings (`/settings/:section`)
+- **Company:** company profile and print header, currencies and exchange rates (multi-currency is a toggle), document numbering.
+- **Branches:** exactly one main branch, which is protected (0130).
+- **Taxes:** tax rules, including table tax and withholding.
+- **Custom fields:** custom fields with a dynamic form engine; print templates.
+- **Settings hub:** one central `app_settings` store, rendered from the `APP_SETTINGS` registry, and audited.
+  - Sales: discount limit, below cost / minimum price, rep required, return window, invoice policy `ordered`/`delivered`.
+  - Documents: future dates, back-dating.
+  - POS: rounding.
+  - Purchases: approval amount, price above last price, over-receipt tolerance, supplier invoice number required.
+  - HR: day-rate basis, lateness allowance, overtime multiplier, absence deduction days.
+- **Modules page:** plan modules (accounting, hr…) and activity switches (quotations, sales orders, deliveries, POS, reps, cheques, marketplaces, installments, multi-currency, attendance…).
+  - A module can't be switched off while postings are pending (#56).
+
+## Users and permissions
+- **Users:** login with JWT access token + httpOnly refresh cookie, rotation, single-flight refresh with a cross-tab lock, optional TOTP 2FA with backup codes, password reset and invites, rate limiting, lockout.
+- **Roles:** custom roles plus role templates.
+- **Permissions:** granular per module.
+  - inventory 0082, sales/purchases 0117, accounting 4 levels 0137, hr 0123+.
+  - Owner protection: the Owner can't be locked out or demoted.
+- **Branch access:** `user_branch_access` is enforced by a global interceptor (0130).
+- **Audit trail:** a domain audit listener plus `@AuditChanges` on config controllers. Each user's screen shows last sign-in and recent activity.
+
+## Inventory (`/inventory/...`)
+- **Products:** product master with variants (size × colour), per-variant prices and factory codes, barcodes, pack barcodes and scale barcodes, images, categories and brands.
+  - Several units (carton / box / piece) with factors, unit barcodes and unit prices.
+  - Excel import, including pack units (#33).
+  - Label printing (Code 128, the item code as the barcode).
+- **Warehouses:** warehouses with locations. The DEFAULT location is locked (#29).
+- **Lots and expiry:** lot / serial / expiry tracking with FEFO. Expired lots are skipped on transfers (#30). Lot trace, expiry report.
+- **Stock documents:** transfers (dispatch / receive, in transit), stock adjustments with reasons, stock counts (snapshot-based, #28), opening balances, landed costs.
+- **Reports:** item card, stock as of a date, valuation, low stock, movement analysis, slow movers.
+- **Business date:** `movement_date` on every movement (0129). Reports use the document date; weighted-average cost runs in recording order.
+  - A back-dated purchase or GRN warns when the items were already sold after its date.
+- **Stock policy:** stock never goes negative, with a quick-add path.
+  - The stock check takes a per-item advisory lock and subtracts the quantities of outbox events not yet processed (#32, #42).
+- **Accounting:** inventory postings go through the outbox (see 04).
+
+## Purchases (`/purchases/...`)
+- **Suppliers:** opening balance, statement, payables aging.
+- **The document chain:** requisitions → RFQs / supplier quotations → purchase orders → goods receipts → purchase invoices.
+  - "Direct invoicing": when goods receipts are switched off, the invoice makes its own receipt.
+- **Returns and notes:**
+  - Purchase returns, with an automatic purchase debit note.
+  - **Financial debit notes** (0143, no return; price difference / rebate / damage). One «إشعارات الخصم» list shows both kinds.
+- **Supplier payments:** cash, bank or cheque, with allocations; an issued cheque can be cleared.
+  - **A posted payment can be voided** (0141). A cheque the bank already cleared can't be voided.
+- **Cancel a posted purchase invoice** (0144): it creates a full return of its own receipt plus a debit note. It is refused when the invoice was paid, has a debit note, is not direct, already had returns, carries landed costs, or its stock is gone.
+- **Controls:** supplier price lists, price history, an above-last-price check, an approval threshold, over-receipt tolerance.
+- **Reports:** purchase analysis by supplier / item / branch.
+
+## Sales (`/sales/...`)
+- **Customers:** customer groups (with their own AR account), credit limit, payment terms, rep, price list, opening balance.
+  - Bulk customer import from Excel with opening balances (#89).
+- **The document chain:** quotations → sales orders → deliveries → sales invoices.
+  - Each step can be switched off; direct invoicing makes its own delivery.
+  - Invoice policy setting: invoice by ordered or by delivered quantity (#84).
+- **Receipts:** payments received with allocation, a settlement / early-payment discount, and bank / cheque.
+  - **A posted receipt can be voided** (0141) while its cheque is still in hand.
+- **Returns and credit notes:**
+  - Sales returns produce sales credit notes.
+  - **Financial credit notes** (0142, no stock; reasons: discount / price difference / damaged goods / write-off / other). They are applied to invoices, and the rest stays as customer credit.
+  - One credit-notes list shows both kinds.
+- **Customer refunds.**
+- **Activities (each a switch):**
+  - **Installments:** collection plans on invoices, with an installments-due list.
+  - **Cheques:** received and issued registers under Treasury (`/treasury/cheques`); collect / bounce / endorse.
+  - **Sales reps** (`/sales/sales-reps`), with an optional link to an employee (0131).
+  - **Marketplace channels:** Jumia / Amazon / Noon, channel price lists, settlements with fees and refunds.
+  - **POS** (`/sales/pos`):
+    - sessions per warehouse and treasury, opening float, X/Z reports;
+    - several tenders by treasury, held carts, returns and exchanges;
+    - the cash drawer (`from_treasury` / `to_treasury`);
+    - a walk-in customer.
+- **Price lists:** signed ± % lists, category rules, per-item prices, Excel in and out.
+- **Reports:** sales analysis by product / category / size-colour / cashier / channel / rep / branch; receivables aging and statements.
+- **ETA:** the credentials screen exists. The signing and submission engine is **not built**.
+
+## Treasury (`/treasury/...`)
+- **Treasuries:** cash boxes, bank accounts and **custodies (عُهد, 0138)**, each with a branch and a chart account.
+  - A custody belongs to an employee and has a limit, a settlement deadline and an optional standing float. It may be overspent, which means the company owes the holder.
+  - The unreturned balance can become a salary-deducted loan (`POST /hr/loans/from-custody`).
+- **Vouchers:** expense, income and transfer vouchers. They are date-guarded, need an item account, and carry a cost centre. A cancelled voucher's reversal goes to the voucher's own branch.
+- **Statements:** each treasury statement shows every source through the movement registry: receipts, payments, vouchers, POS, loans, payroll, manual journal lines, and the voids of all of these.
+- **Also here:** expense / income categories, bank reconciliation (statement import, duplicate check, matching), the cheque registers.
+
+## Accounting (`/accounting/...`, plan module)
+- **Chart of accounts:** account levels, a cost-of-sales flag (0133), system accounts.
+- **Journal entries:**
+  - manual, recurring and automatic;
+  - server paging and filters, bulk post, a printed سند قيد;
+  - optional review / approval of automatic entries;
+  - auto entries can't be reversed by hand;
+  - manual lines on control accounts need a party or treasury (0132).
+- **Periods and years:** fiscal years and periods, close / reopen, year-end closing.
+  - A close is refused while drafts or pending / failed accounting events exist (unless forced).
+  - A closed-period guard covers every source document.
+- **Reports:**
+  - trial balance with opening / movement / closing, levels, branch and cost-centre filters;
+  - general ledger (group accounts, filters, description fallback);
+  - income statement with gross profit and a branch filter;
+  - balance sheet, VAT report, budgets.
+- **Other:** cost centres, fixed assets (monthly depreciation, each asset on its own), prepaid expenses / deferred revenue amortisation (0136), budgets.
+- **Mappings:** accounts per category / customer group; a gross-discount display option; settlement discounts (0135).
+- **Ledger integrity page** (`/accounting/integrity`): each sub-ledger against the GL.
+- **Permission levels:** `accounting.view` / `manage` / `approve` / `periods` (0137).
+
+## HR and payroll (`/hr/...`, plan module, off by default)
+- **People:** org structure (departments tree, job titles), the employee file (status, end of service, payment method, custom fields, attachments).
+- **Salaries:** salary components (earning / deduction, fixed / %), salary history.
+  - A deduction can carry a **liability account**, e.g. social insurance (0139).
+- **Attendance:** shifts and holidays, attendance imported from fingerprint exports (generic column mapping, big months chunked, #15), the daily sheet.
+  - `attendance_tracked = false` for reps and drivers, so they get no absence (#16).
+- **Leaves:** leave types, yearly balances, requests and approvals.
+- **Loans and adjustments:** employee loans (request → approve → disburse from a treasury → installments → cash repayment, postpone); bonuses and penalties by amount or days.
+- **Monthly payroll run:**
+  - draft → posted → paid;
+  - absence / lateness / overtime are suggestions HR can override;
+  - pay from a treasury, all lines or by payment method; bank transfer Excel;
+  - payslip and register printing.
+- **Corrections (0145):**
+  - void a salary payment;
+  - reverse a posted run, which opens a corrected draft automatically;
+  - void a loan payout that nothing was repaid on;
+  - void a cash repayment;
+  - every installment payment is traced (`hr_loan_settlements`);
+  - posting recalculates first and refuses a stale draft (#18).
+- **Reports:** HR overview (headcount, hires / leavers, payroll cost by month and department, open loans, expiring IDs).
+- **Payroll accounting:** the expense debit is split by each employee's branch.
+
+## Cross-cutting
+- **Printing:** a central print service, one provider per document (A4 and 80 mm), totals in words.
+- **Attachments:** generic per entity; local storage or MinIO.
+- **Statements:** customer / supplier ledgers include manual journal lines naming the party, and the void rows.
+- **Home dashboard:** live KPIs (this month by default), attention items, branch filter.
+- **Demo seed:** `apps/api/src/database/demo/` builds the Alomda demo through the API.
+- **Desktop:** Electron app, installer, logs, repair, pre-upgrade dump.
+
+## Not built yet (main items)
+- Rep commissions and targets.
+- The van as a warehouse.
+- Fleet.
+- Manufacturing (dropped for now).
+- The mobile apps and the mobile-readiness API.
+- ETA signing and submission.
+- Promotions, loyalty, gift cards.
+- The platform admin panel (design in `claude-context/project-docs/platform-admin-plan.md`).
+- Desktop auto-update and code signing.
+- A real email provider.
+- Employee self-service.
+- End-of-service settlement.
+- The employer's social-insurance share.
