@@ -18,7 +18,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'branch')
+@AuditChanges('settings', 'branch', { table: 'branches' })
 @Controller('branches')
 export class BranchesController {
   constructor(

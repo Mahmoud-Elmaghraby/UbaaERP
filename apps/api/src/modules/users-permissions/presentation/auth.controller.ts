@@ -21,6 +21,7 @@ import { TenantSchema } from '../../../shared/tenancy/tenant-schema.decorator';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { AuthService, type AuthTokens } from '../application/services/auth.service';
 import { AccountAccessService } from '../application/services/account-access.service';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 const REFRESH_TOKEN_COOKIE = 'refresh_token';
 const REFRESH_TOKEN_TTL_DAYS = Number(process.env.JWT_REFRESH_TTL_DAYS ?? 30);
@@ -78,6 +79,7 @@ const AUTH_THROTTLE_LIMIT = process.env.NODE_ENV === 'test' ? 1000 : 5;
  * cookie restrictions some browsers now apply) instead. Flagging this
  * assumption explicitly rather than silently picking a topology.
  */
+@AuditedByEvents('AuthService / AccountAccessService record sign-ins, failed sign-ins, lockouts and password resets; refresh / logout change nothing')
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
 export class AuthController {

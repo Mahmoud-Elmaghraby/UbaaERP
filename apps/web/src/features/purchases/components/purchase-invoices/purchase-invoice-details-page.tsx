@@ -49,6 +49,7 @@ import { PrintButton } from '../../../../components/printing/print-button';
 import { PURCH, PURCH_WRITE } from '../../../../lib/permissions';
 import { PurchaseLimitsCallout, confirmPurchaseLimits, usePurchaseLimitsCheck } from '../../lib/purchase-limits';
 import { useBranchInfo } from '../../../../components/list/branch-column';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 export function PurchaseInvoiceDetailsPage() {
   const { t } = useTranslation();
@@ -369,8 +370,7 @@ export function PurchaseInvoiceDetailsPage() {
             </PanelCard>
           </>
         }
-        side={
-          <>
+        side={<>
             <TotalsPanel
               title={t('documents.summary')}
               rows={[
@@ -427,8 +427,8 @@ export function PurchaseInvoiceDetailsPage() {
                 />
               </SectionCard>
             ) : null}
-          </>
-        }
+            {invoice ? <DocumentHistory entityType="purchase_invoice" entityId={invoice.id} /> : null}
+          </>}
       />
     </div>
   );

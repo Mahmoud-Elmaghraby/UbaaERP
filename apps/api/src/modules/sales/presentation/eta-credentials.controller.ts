@@ -16,6 +16,7 @@ import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { EtaCredentialsService } from '../application/services/eta-credentials.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Settings-shaped singleton, same as TenantSettingsController (GET +
@@ -27,6 +28,7 @@ import { SalesEventPublisher } from '../infrastructure/events/sales-event-publis
  * PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('publishes sales.eta_credentials.updated (secrets never logged)')
 @Controller('eta-credentials')
 export class EtaCredentialsController {
   constructor(

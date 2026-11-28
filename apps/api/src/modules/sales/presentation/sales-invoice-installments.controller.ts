@@ -24,6 +24,7 @@ import { PaymentsReceivedService } from '../application/services/payments-receiv
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Installment schedules (التقسيط) of sales invoices, the "installments due"
@@ -32,6 +33,7 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
  * (invoices and payments are mandatory, never gate-able).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
+@AuditChanges('sales', 'sales_invoice', { children: [{ table: 'sales_invoice_installments', parentKey: 'sales_invoice_id', key: ['sequence'], name: 'installment' }] })
 @Controller()
 export class SalesInvoiceInstallmentsController {
   constructor(
@@ -100,6 +102,7 @@ export class SalesInvoiceInstallmentsController {
     });
   }
 
+  @AuditEntity('sales_invoice', { children: undefined, action: 'shared' })
   @Post('sales-invoices/:id/share-link')
   @RequirePermissions(S.view)
   async shareInvoice(
@@ -112,6 +115,7 @@ export class SalesInvoiceInstallmentsController {
     return this.shares.createLink(schema, 'sales_invoice', id, origin);
   }
 
+  @AuditEntity('payment_received', { action: 'shared' })
   @Post('payments-received/:id/share-link')
   @RequirePermissions(S.view)
   async sharePayment(

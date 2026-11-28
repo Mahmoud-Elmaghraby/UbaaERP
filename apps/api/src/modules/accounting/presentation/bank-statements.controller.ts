@@ -18,11 +18,13 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { BankStatementsService } from '../application/services/bank-statements.service';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 /** كشف البنك: استيراد ومطابقة مع حركات الدفاتر. `:id` is the bank account (treasury) id. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'bank_statement_line', { table: 'bank_statement_lines', idParam: 'lineId' })
 @Controller('bank-accounts/:id/statement')
 export class BankStatementsController {
   constructor(
@@ -41,6 +43,7 @@ export class BankStatementsController {
   }
 
   @RequirePermissions('accounting.manage')
+  @AuditEntity('bank_statement')
   @Post('import')
   import(
     @CurrentTenantSchema() schema: string,

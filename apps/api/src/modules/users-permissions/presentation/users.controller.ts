@@ -43,10 +43,12 @@ import { AccountAccessService } from '../application/services/account-access.ser
 import { TwoFactorService } from '../application/services/two-factor.service';
 import { PosPinService } from '../application/services/pos-pin.service';
 import { LoginLockoutService } from '../application/services/login-lockout.service';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 // Every Zod pipe below is bound directly to @Body(), not via a
 // method-level @UsePipes() — see auth.controller.ts's class comment for
 // why (a method-level pipe validates every parameter, not just the body).
+@AuditedByEvents('UsersService, TwoFactorService, AccountAccessService and UserBranchAccessService record every account change; the POS PIN has @AuditAction')
 @Controller('users')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class UsersController {
@@ -121,6 +123,7 @@ export class UsersController {
     return posPinStatusSchema.parse(await this.posPin.status(db, actor.sub, actor.permissions));
   }
 
+  @AuditAction('users', 'user', { entityIsActor: true, action: 'pos_pin_set' })
   @Post('me/pos-pin')
   @HttpCode(HttpStatus.NO_CONTENT)
   async setPosPin(
@@ -131,6 +134,7 @@ export class UsersController {
     await this.posPin.set(this.connections.getClient(schema), actor.sub, body.pin, body.currentPassword);
   }
 
+  @AuditAction('users', 'user', { entityIsActor: true, action: 'pos_pin_removed' })
   @Post('me/pos-pin/remove')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removePosPin(

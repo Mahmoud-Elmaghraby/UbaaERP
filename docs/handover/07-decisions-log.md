@@ -2,6 +2,20 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-28: Audit trail (#58)
+- **Depth:** like Odoo field tracking: each changed field, from → to, with references named as they were at the time (the rep, the group, the account…). Child rows (price-list items, installments, allocations, payroll lines, unit prices, barcodes) are recorded as added / removed / changed. A creation keeps the new record's fields, a deletion the deleted record's fields; an edit that changed nothing records nothing.
+- **Coverage:** every write route of the API. A test fails on any new route that is neither audited nor exempted with a reason.
+  - Master data and settings are compared field by field.
+  - Documents keep their lifecycle events (created / posted / cancelled…); posted documents can't be edited, only corrected by reversal.
+  - Roles record the permissions granted and revoked; users record each changed field.
+- **Append-only:** a database trigger refuses UPDATE / DELETE / TRUNCATE on the audit log.
+- **Competitors:**
+  - Odoo: `tracking=True` fields in the chatter, old → new.
+  - Wafeq: an audit-trail report of financial changes (add / edit / delete, user, source).
+  - Qoyod: a user-activity report that its own help says misses chart-of-accounts edits.
+  - Daftra: a per-client activity log.
+- **Known limits:** draft-document edits show "edited" without field details. The audit row is written right after the change (Event Bus), not in the same transaction.
+
 ## 2026-11-28: Sales role separation and reps' own records (#57, #61)
 - **#57, `sales.post` split in four** (every role that had it keeps all four):
   - `sales.orders.confirm`: rep / sales supervisor;

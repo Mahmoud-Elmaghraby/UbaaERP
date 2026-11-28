@@ -26,6 +26,7 @@ import { moneyFromDto, moneyToDto } from './money.mapper';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function invoiceToDto(invoice: PurchaseInvoice): PurchaseInvoiceDto {
   return purchaseInvoiceSchema.parse(invoice);
@@ -49,6 +50,7 @@ function invoiceWithLinesToDto(invoice: PurchaseInvoiceWithLines): PurchaseInvoi
  * gate-able (see feature-catalog.ts's class comment).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a purchases.purchase_invoice event (post through the Outbox)')
 @Controller('purchase-invoices')
 export class PurchaseInvoicesController {
   constructor(

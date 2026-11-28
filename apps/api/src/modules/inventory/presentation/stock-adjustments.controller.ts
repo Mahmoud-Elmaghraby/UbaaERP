@@ -42,6 +42,7 @@ import type { CreateStockAdjustmentInput, StockAdjustmentWithLines } from '../do
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditAction, AuditChanges, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function withLinesToDto(adjustment: StockAdjustmentWithLines, showCost: boolean): StockAdjustmentWithLinesDto {
   return stockAdjustmentWithLinesSchema.parse({
@@ -64,6 +65,7 @@ function inputFromDto(body: UpdateStockAdjustmentDto): Partial<CreateStockAdjust
 /** Adjustment reasons — readable by anyone who adjusts stock, managed in inventory settings. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.settingsManage)
+@AuditChanges('inventory', 'stock_adjustment_reason', { table: 'stock_adjustment_reasons' })
 @Controller('stock-adjustment-reasons')
 export class StockAdjustmentReasonsController {
   constructor(
@@ -108,6 +110,7 @@ export class StockAdjustmentReasonsController {
 /** Stock adjustment documents (إذن إضافة / صرف — migration 0084). */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.movementsManage)
+@AuditedByEvents('create / post publish inventory.stock_adjustment events; the other writes have @AuditAction')
 @Controller('stock-adjustments')
 export class StockAdjustmentsController {
   constructor(
@@ -164,6 +167,7 @@ export class StockAdjustmentsController {
     return withLinesToDto(adjustment, canViewCosts(user.permissions));
   }
 
+  @AuditAction('inventory', 'stock_adjustment', { table: 'stock_adjustments' })
   @Patch(':id')
   @CheckDocumentDates('adjustmentDate')
   async update(
@@ -176,6 +180,7 @@ export class StockAdjustmentsController {
     return withLinesToDto(adjustment, canViewCosts(user.permissions));
   }
 
+  @AuditAction('inventory', 'stock_adjustment', { table: 'stock_adjustments' })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {
@@ -193,6 +198,7 @@ export class StockAdjustmentsController {
     return withLinesToDto(adjustment, canViewCosts(user.permissions));
   }
 
+  @AuditAction('inventory', 'stock_adjustment', { table: 'stock_adjustments' })
   @Post(':id/cancel')
   async cancel(
     @CurrentTenantSchema() schema: string,

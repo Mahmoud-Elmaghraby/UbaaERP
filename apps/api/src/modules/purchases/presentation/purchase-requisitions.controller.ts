@@ -20,6 +20,7 @@ import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissi
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { PurchaseRequisitionsService } from '../application/services/purchase-requisitions.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * No PlanFeatureGuard: intentionally excluded — a requisition is an
@@ -35,6 +36,7 @@ import { PurchasesEventPublisher } from '../infrastructure/events/purchases-even
  * skipped.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a purchases.purchase_requisition event')
 @Controller('purchase-requisitions')
 export class PurchaseRequisitionsController {
   constructor(

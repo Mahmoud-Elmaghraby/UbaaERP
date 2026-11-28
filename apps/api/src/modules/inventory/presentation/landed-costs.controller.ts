@@ -21,6 +21,7 @@ import { moneyFromDto, moneyToDto } from './money.mapper';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function landedCostToDto(landedCost: LandedCost): LandedCostDto {
   return landedCostSchema.parse({
@@ -50,6 +51,7 @@ function landedCostToDto(landedCost: LandedCost): LandedCostDto {
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequirePermissions(P.landedCostsManage, P.costsView)
 @RequireFeature(FEATURE_KEYS.INVENTORY_LANDED_COSTS)
+@AuditedByEvents('apply publishes inventory.landed_cost events')
 @Controller('landed-costs')
 export class LandedCostsController {
   constructor(

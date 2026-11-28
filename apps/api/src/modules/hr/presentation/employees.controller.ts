@@ -26,7 +26,7 @@ import { EmployeesService } from '../application/employees.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.employeesManage)
-@AuditChanges('hr', 'employee')
+@AuditChanges('hr', 'employee', { table: 'employees' })
 @Controller('hr/employees')
 export class EmployeesController {
   constructor(

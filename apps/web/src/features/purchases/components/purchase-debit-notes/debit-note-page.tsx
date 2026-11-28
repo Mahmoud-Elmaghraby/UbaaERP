@@ -23,6 +23,7 @@ import { useVariantIndex } from '../../../../components/product/use-variant-inde
 import { PrintButton } from '../../../../components/printing/print-button';
 import { taxTotalsRowsFromDto } from '../../../../components/taxes/tax-totals';
 import { DEBIT_NOTES_PATH } from './debit-notes-page';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 const PURCHASE_RETURNS_PATH = '/purchases/purchase-returns';
 const SUPPLIERS_PATH = '/purchases/suppliers';
@@ -122,13 +123,16 @@ export function DebitNotePage() {
           </>
         }
         side={
-          <TotalsPanel
+          <>
+            {<TotalsPanel
             title={t('documents.summary')}
             rows={taxTotalsRowsFromDto(t, note)}
             totalLabel={t('documents.total')}
             totalValue={<Amount value={note.totalAmount.amountMinorUnits} hideCurrency />}
             currency={note.currency}
-          />
+          />}
+            {note ? <DocumentHistory entityType="purchase_debit_note" entityId={note.id} /> : null}
+          </>
         }
       />
     </div>

@@ -23,6 +23,7 @@ import { OVERRIDE_LIMITS_PERMISSION } from '../application/services/sales-limits
 import { SalesReturnsService } from '../application/services/sales-returns.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function returnToDto(salesReturn: SalesReturn): SalesReturnDto {
   return salesReturnSchema.parse(salesReturn);
@@ -42,6 +43,7 @@ function confirmationToDto(confirmation: SalesReturnConfirmation): SalesReturnCo
  * PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a sales.sales_return event (confirm through the Outbox)')
 @Controller('sales-returns')
 export class SalesReturnsController {
   constructor(

@@ -22,6 +22,7 @@ import { CATALOG_READ_PERMISSIONS, INVENTORY_PERMISSIONS as P } from '../../../s
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { UnitsOfMeasureService } from '../application/services/units-of-measure.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * No PlanFeatureGuard: intentionally excluded. The Plan/PlanFeature model
@@ -35,6 +36,7 @@ import { InventoryEventPublisher } from '../infrastructure/events/inventory-even
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.settingsManage)
+@AuditChanges('inventory', 'unit_of_measure', { table: 'units_of_measure' })
 @Controller('units-of-measure')
 export class UnitsOfMeasureController {
   constructor(
@@ -81,7 +83,6 @@ export class UnitsOfMeasureController {
   ): Promise<UnitOfMeasureDto> {
     const db = this.connections.getClient(schema);
     const unit = await this.service.create(db, body);
-    this.events.publish('unit_of_measure', 'created', { schema, entityId: unit.id, actorUserId: user.sub });
     return unitOfMeasureSchema.parse(unit);
   }
 
@@ -94,7 +95,6 @@ export class UnitsOfMeasureController {
   ): Promise<UnitOfMeasureDto> {
     const db = this.connections.getClient(schema);
     const unit = await this.service.update(db, id, body);
-    this.events.publish('unit_of_measure', 'updated', { schema, entityId: unit.id, actorUserId: user.sub });
     return unitOfMeasureSchema.parse(unit);
   }
 
@@ -107,6 +107,5 @@ export class UnitsOfMeasureController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('unit_of_measure', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 }

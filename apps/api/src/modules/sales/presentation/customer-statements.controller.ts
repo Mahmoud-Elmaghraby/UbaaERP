@@ -27,6 +27,7 @@ import {
   setOpeningBalance,
 } from '../../../shared/statements/party-statements';
 import { CustomerLedgerSource } from '../infrastructure/statements/customer-ledger.source';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Customer account statement, receivables (balances + aging) and opening
@@ -34,6 +35,7 @@ import { CustomerLedgerSource } from '../infrastructure/statements/customer-ledg
  * off. No PlanFeatureGuard: customers' balances are core Sales, like Customers.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('the opening balance writes the sales.customer.opening_balance_set Outbox event')
 @Controller()
 export class CustomerStatementsController {
   constructor(

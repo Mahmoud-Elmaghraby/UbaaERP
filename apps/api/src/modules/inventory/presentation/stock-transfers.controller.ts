@@ -41,6 +41,7 @@ import type { StockTransferWithLines } from '../domain/stock-transfer.entity';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function withLinesToDto(transfer: StockTransferWithLines, showCost: boolean): StockTransferWithLinesDto {
   return stockTransferWithLinesSchema.parse({
@@ -66,6 +67,7 @@ const VIEW = [P.transfersManage, P.transfersApprove] as const;
 /** Warehouse transfer documents (migration 0083). Drafts need transfers.manage; moving goods needs transfers.approve. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.transfersManage)
+@AuditedByEvents('create / dispatch / receive / post / cancel publish inventory.stock_transfer events; edits have @AuditAction')
 @Controller('stock-transfers')
 export class StockTransfersController {
   constructor(
@@ -125,6 +127,7 @@ export class StockTransfersController {
     return withLinesToDto(transfer, canViewCosts(user.permissions));
   }
 
+  @AuditAction('inventory', 'stock_transfer', { table: 'stock_transfers' })
   @Patch(':id')
   @CheckDocumentDates('transferDate')
   async update(
@@ -137,6 +140,7 @@ export class StockTransfersController {
     return withLinesToDto(transfer, canViewCosts(user.permissions));
   }
 
+  @AuditAction('inventory', 'stock_transfer', { table: 'stock_transfers' })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {

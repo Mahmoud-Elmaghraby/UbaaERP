@@ -14,10 +14,12 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { TreasuryCategoriesService } from '../application/treasury-categories.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Expense / income items. Listing is open to whoever records vouchers. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('treasury.manage')
+@AuditChanges('treasury', 'treasury_category', { table: 'treasury_categories' })
 @Controller('treasury-categories')
 export class TreasuryCategoriesController {
   constructor(

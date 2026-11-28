@@ -20,6 +20,7 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { CostCentersService } from '../application/services/cost-centers.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Cost Centers (CLAUDE.md §10 — step 5, Accounting, Stage 4) — plain
@@ -30,6 +31,7 @@ import { AccountingEventPublisher } from '../infrastructure/events/accounting-ev
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'cost_center', { table: 'cost_centers' })
 @Controller('cost-centers')
 export class CostCentersController {
   constructor(
@@ -66,7 +68,6 @@ export class CostCentersController {
   ): Promise<CostCenterDto> {
     const db = this.connections.getClient(schema);
     const costCenter = await this.service.create(db, body);
-    this.events.publish('cost_center', 'created', { schema, entityId: costCenter.id, actorUserId: user.sub });
     return costCenterSchema.parse(costCenter);
   }
 
@@ -80,7 +81,6 @@ export class CostCentersController {
   ): Promise<CostCenterDto> {
     const db = this.connections.getClient(schema);
     const costCenter = await this.service.update(db, id, body);
-    this.events.publish('cost_center', 'updated', { schema, entityId: costCenter.id, actorUserId: user.sub });
     return costCenterSchema.parse(costCenter);
   }
 
@@ -94,6 +94,5 @@ export class CostCentersController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('cost_center', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 }

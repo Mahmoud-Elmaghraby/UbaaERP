@@ -45,6 +45,7 @@ import { usePostableAccounts } from '../../hooks/use-postable-accounts';
 import { useActiveCostCenters } from '../../hooks/use-active-cost-centers';
 import { AMORTISATION_LINE_VARIANT, AMORTISATION_STATUS_VARIANT } from './amortisation-status';
 import { useReportAmortisationRun } from './amortisation-schedules-page';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 const NONE = '__none__';
 const ACCOUNT_TYPES: Record<AmortisationKindDto, { balance: string; pnl: string }> = {
@@ -366,8 +367,7 @@ function ScheduleEditor({ schedule }: { schedule: AmortisationScheduleDetailDto 
             </SectionCard>
           </fieldset>
         }
-        side={
-          <>
+        side={<>
             {schedule ? (
               <SectionCard title={t('accounting.amortisation.summary')}>
                 <dl className="grid gap-2.5 text-sm">
@@ -447,8 +447,8 @@ function ScheduleEditor({ schedule }: { schedule: AmortisationScheduleDetailDto 
                 </div>
               )}
             </SectionCard>
-          </>
-        }
+            {schedule ? <DocumentHistory entityType="amortisation_schedule" entityId={schedule.id} /> : null}
+          </>}
       />
     </form>
   );

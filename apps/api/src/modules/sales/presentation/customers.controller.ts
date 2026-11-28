@@ -30,6 +30,7 @@ import { SalesEventPublisher } from '../infrastructure/events/sales-event-publis
 import { CustomerCreditService } from '../application/services/customer-credit.service';
 import { CustomerImportService } from '../application/services/customer-import.service';
 import type { Customer, CreateCustomerInput } from '../domain/customer.entity';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 function toDto(customer: Customer): CustomerDto {
   const { creditLimitMinor, ...rest } = customer;
@@ -50,6 +51,7 @@ function toInput<T extends { creditLimitMinorUnits?: string | null }>(body: T): 
  * same reasoning on the Purchases side).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditChanges('sales', 'customer', { table: 'customers' })
 @Controller('customers')
 export class CustomersController {
   constructor(
@@ -140,7 +142,6 @@ export class CustomersController {
   ): Promise<CustomerDto> {
     const db = this.connections.getClient(schema);
     const customer = await this.service.create(db, toInput(body) as CreateCustomerInput);
-    this.events.publish('customer', 'created', { schema, entityId: customer.id, actorUserId: user.sub });
     return toDto(customer);
   }
 
@@ -154,7 +155,6 @@ export class CustomersController {
   ): Promise<CustomerDto> {
     const db = this.connections.getClient(schema);
     const customer = await this.service.update(db, id, toInput(body));
-    this.events.publish('customer', 'updated', { schema, entityId: customer.id, actorUserId: user.sub });
     return toDto(customer);
   }
 
@@ -168,6 +168,5 @@ export class CustomersController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('customer', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 }

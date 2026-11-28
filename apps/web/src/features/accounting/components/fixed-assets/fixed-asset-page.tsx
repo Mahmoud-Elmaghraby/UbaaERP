@@ -48,6 +48,7 @@ import { AccountPicker } from '../account-picker';
 import { usePostableAccounts } from '../../hooks/use-postable-accounts';
 import { useActiveCostCenters } from '../../hooks/use-active-cost-centers';
 import { FIXED_ASSET_STATUS_VARIANT } from './fixed-asset-status';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 const NO_COST_CENTER = '__none__';
 
@@ -300,6 +301,8 @@ function FixedAssetEditor({ asset }: { asset: FixedAssetDetail | undefined }) {
         }
         side={
           asset ? (
+          <>
+            {asset ? (
             <>
               <SectionCard title={t('accounting.fixedAssets.summary')}>
                 <dl className="grid gap-2.5 text-sm">
@@ -353,6 +356,9 @@ function FixedAssetEditor({ asset }: { asset: FixedAssetDetail | undefined }) {
                 )}
               </SectionCard>
             </>
+          ) : undefined}
+            {asset ? <DocumentHistory entityType="fixed_asset" entityId={asset.id} /> : null}
+          </>
           ) : undefined
         }
       />

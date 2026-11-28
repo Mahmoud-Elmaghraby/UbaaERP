@@ -27,6 +27,7 @@ import {
   type FinancialCreditNoteWithDetails,
 } from '../application/services/financial-credit-notes.service';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function rowToDto(note: FinancialCreditNote): FinancialCreditNoteRowDto {
   return financialCreditNoteRowSchema.parse({
@@ -51,6 +52,7 @@ function toDto(note: FinancialCreditNoteWithDetails): FinancialCreditNoteDto {
 
 /** إشعارات دائنة مالية (migration 0142) — credit to a customer with no goods returned. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('create publishes, post / void write Outbox events; the other writes have @AuditAction')
 @Controller('financial-credit-notes')
 export class FinancialCreditNotesController {
   constructor(
@@ -102,6 +104,7 @@ export class FinancialCreditNotesController {
     return toDto(await this.service.post(this.connections.getClient(schema), id, { schema, actorUserId: user.sub }));
   }
 
+  @AuditAction('sales', 'financial_credit_note', { table: 'financial_credit_notes', children: [{ table: 'financial_credit_note_allocations', parentKey: 'financial_credit_note_id', key: ['sales_invoice_id'], name: 'allocation' }] })
   @Post(':id/allocate')
   @RequirePermissions(S.invoicesPost)
   async allocate(
@@ -125,12 +128,14 @@ export class FinancialCreditNotesController {
     return toDto(await this.service.void(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub }));
   }
 
+  @AuditAction('sales', 'financial_credit_note', { table: 'financial_credit_notes' })
   @Post(':id/cancel')
   @RequirePermissions(S.cancel)
   async cancel(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<FinancialCreditNoteDto> {
     return toDto(await this.service.cancel(this.connections.getClient(schema), id));
   }
 
+  @AuditAction('sales', 'financial_credit_note', { table: 'financial_credit_notes' })
   @Delete(':id')
   @RequirePermissions(S.cancel)
   @HttpCode(HttpStatus.NO_CONTENT)

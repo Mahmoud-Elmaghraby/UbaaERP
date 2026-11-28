@@ -40,6 +40,7 @@ import { DocumentBody, DocumentHeaderBar, InfoGrid, SectionCard } from '../../co
 import { BranchAccessSection, ManagerSection } from './user-access-sections';
 import { PasswordInput } from './password-input';
 import { ROLES_PATH, USERS_PATH } from './user-paths';
+import { DocumentHistory } from '../../components/document/document-history';
 
 /** /users/:id — one account: role, access, security actions and what they did lately. */
 export function UserPage() {
@@ -225,9 +226,12 @@ function UserDetails({ user }: { user: UserDto }) {
           </>
         }
         side={
-          <Can permission="audit_logs.view">
+          <>
+            {<Can permission="audit_logs.view">
             <RecentActivity userId={user.id} />
-          </Can>
+          </Can>}
+            {user ? <DocumentHistory entityType="user" entityId={user.id} /> : null}
+          </>
         }
       />
 

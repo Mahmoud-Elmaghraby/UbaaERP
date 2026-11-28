@@ -28,6 +28,7 @@ import { ExchangeRatesService } from '../application/services/exchange-rates.ser
 import { ExchangeRateSyncService } from '../application/services/exchange-rate-sync.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
 import { BusinessRuleError } from '../application/errors';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Exchange-rate entry (claude/multi-currency-strategy.md — Phase 1:
@@ -58,6 +59,7 @@ import { BusinessRuleError } from '../application/errors';
 // parties use foreign currencies whether or not Accounting is on).
 @RequirePermissions('settings.manage')
 @RequireFeature(FEATURE_KEYS.MULTI_CURRENCY)
+@AuditedByEvents('create and sync publish accounting.exchange_rate.created')
 @Controller('exchange-rates')
 export class ExchangeRatesController {
   constructor(

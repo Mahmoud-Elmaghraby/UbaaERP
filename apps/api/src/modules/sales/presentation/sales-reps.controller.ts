@@ -19,9 +19,11 @@ import { SalesAnalysisService } from '../application/services/sales-analysis.ser
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Sales representatives (المندوبين) and the sales analysis report. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
+@AuditChanges('sales', 'sales_rep', { table: 'sales_reps' })
 @Controller()
 export class SalesRepsController {
   constructor(

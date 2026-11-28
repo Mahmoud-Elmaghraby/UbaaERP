@@ -50,6 +50,7 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { assertFeatureOn } from '../../../shared/auth/assert-feature-on';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function paymentToDto(payment: SupplierPayment): SupplierPaymentDto {
   return supplierPaymentSchema.parse({ ...payment, amount: moneyToDto(payment.amount) });
@@ -79,6 +80,7 @@ function outstandingToDto(invoice: SupplierOutstandingInvoice): SupplierOutstand
  * document-chain step PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
+@AuditedByEvents('every write publishes a purchases.supplier_payment event; post / allocate / void / cheque clearing through the Outbox')
 @Controller('supplier-payments')
 export class SupplierPaymentsController {
   constructor(

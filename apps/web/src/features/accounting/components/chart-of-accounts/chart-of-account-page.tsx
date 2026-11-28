@@ -5,6 +5,7 @@ import { Skeleton } from '@erp-platform/ui';
 import { useChartOfAccounts } from '../../api/chart-of-accounts/queries';
 import { DocumentBody, DocumentHeaderBar, InfoGrid, SectionCard } from '../../../../components/document/document-layout';
 import { CreateChartOfAccountForm, EditChartOfAccountForm } from './chart-of-account-form';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 /**
  * /accounting/chart-of-accounts/new?parent=… and /:id/edit — an account as a
@@ -44,6 +45,8 @@ export function ChartOfAccountPage() {
         }
         side={
           account || parent ? (
+          <>
+            {account || parent ? (
             <SectionCard title={t('accounting.chartOfAccounts.placeInTree')}>
               <InfoGrid
                 items={[
@@ -57,6 +60,9 @@ export function ChartOfAccountPage() {
                 ]}
               />
             </SectionCard>
+          ) : undefined}
+            {account ? <DocumentHistory entityType="chart_of_account" entityId={account.id} /> : null}
+          </>
           ) : undefined
         }
       />

@@ -25,11 +25,11 @@ import { RequirePermissions } from '../../../shared/auth/require-permissions.dec
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { TenantSettingsService } from '../application/services/tenant-settings.service';
 import { COMPANY_LOGO_MAX_BYTES, CompanyProfileService } from '../application/services/company-profile.service';
-import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'tenant_settings')
+@AuditChanges('settings', 'tenant_settings', { table: 'tenant_settings', singleton: true })
 @Controller('settings')
 export class SettingsController {
   constructor(
@@ -68,6 +68,7 @@ export class SettingsController {
   }
 
   /** Company logo (PNG / JPEG / WebP, ≤ 1 MB) — printed on every document header. */
+  @AuditEntity('tenant_settings', { action: 'logo_updated' })
   @Post('logo')
   @UseInterceptors(FileInterceptor('logo', { limits: { fileSize: COMPANY_LOGO_MAX_BYTES } }))
   async uploadLogo(
@@ -79,6 +80,7 @@ export class SettingsController {
     return tenantSettingsSchema.parse(await this.companyProfile.setLogo(db, schema, file));
   }
 
+  @AuditEntity('tenant_settings', { action: 'logo_removed' })
   @Delete('logo')
   async removeLogo(@CurrentTenantSchema() schema: string): Promise<TenantSettingsDto> {
     const db = this.connections.getClient(schema);

@@ -27,6 +27,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { StockCountsService } from '../application/services/stock-counts.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function countToDto(count: StockCount): StockCountDto {
   return stockCountSchema.parse(count);
@@ -42,6 +43,7 @@ function countWithLinesToDto(count: StockCountWithLines): StockCountWithLinesDto
 /** Opening balances (رصيد أول المدة) and stocktakes (الجرد) — see StockCountsService. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.countsManage)
+@AuditedByEvents('create / post publish inventory.stock_count events; the other writes have @AuditAction')
 @Controller('stock-counts')
 export class StockCountsController {
   constructor(
@@ -77,6 +79,7 @@ export class StockCountsController {
     return countWithLinesToDto(count);
   }
 
+  @AuditAction('inventory', 'stock_count', { table: 'stock_counts' })
   @Patch(':id')
   async update(
     @CurrentTenantSchema() schema: string,
@@ -87,6 +90,7 @@ export class StockCountsController {
   }
 
   /** Add or update lines (typed, scanned or pasted from Excel). */
+  @AuditAction('inventory', 'stock_count', { action: 'lines_updated' })
   @Post(':id/lines')
   async upsertLines(
     @CurrentTenantSchema() schema: string,
@@ -104,6 +108,7 @@ export class StockCountsController {
     return countWithLinesToDto(count);
   }
 
+  @AuditAction('inventory', 'stock_count', { action: 'line_deleted' })
   @Delete(':id/lines/:lineId')
   @HttpCode(204)
   async deleteLine(
@@ -115,6 +120,7 @@ export class StockCountsController {
   }
 
   /** Stocktake: add every item with stock in the warehouse that isn't on the count yet. */
+  @AuditAction('inventory', 'stock_count', { table: 'stock_counts' })
   @Post(':id/load-stock')
   async loadStock(
     @CurrentTenantSchema() schema: string,
@@ -124,6 +130,7 @@ export class StockCountsController {
     return countWithLinesToDto(await this.service.loadStock(this.connections.getClient(schema), id, body));
   }
 
+  @AuditAction('inventory', 'stock_count', { table: 'stock_counts' })
   @Post(':id/refresh')
   async refresh(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<StockCountWithLinesDto> {
     return countWithLinesToDto(await this.service.refreshSystemQuantities(this.connections.getClient(schema), id));
@@ -142,11 +149,13 @@ export class StockCountsController {
     return countWithLinesToDto(count);
   }
 
+  @AuditAction('inventory', 'stock_count', { table: 'stock_counts' })
   @Post(':id/cancel')
   async cancel(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<StockCountDto> {
     return countToDto(await this.service.cancel(this.connections.getClient(schema), id));
   }
 
+  @AuditAction('inventory', 'stock_count', { table: 'stock_counts' })
   @Delete(':id')
   @HttpCode(204)
   async delete(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {

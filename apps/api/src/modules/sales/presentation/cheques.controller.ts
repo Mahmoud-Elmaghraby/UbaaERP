@@ -19,10 +19,12 @@ import { ReceivedChequesService } from '../application/services/received-cheques
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** أوراق القبض: received cheques and their collection / bounce. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.CHEQUES)
+@AuditedByEvents('collect / bounce write sales.cheque.collected / bounced Outbox events')
 @Controller('cheques/received')
 export class ReceivedChequesController {
   constructor(

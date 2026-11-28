@@ -71,7 +71,8 @@ export class RolesService {
         action: 'role.updated',
         entityType: 'role',
         entityId: role.id,
-        metadata: { ...input },
+        // Gap #58: what was granted and revoked, not the whole new list.
+        metadata: { fields: roleChanges(current, role) },
       });
       return role;
     } catch (err) {
@@ -116,4 +117,23 @@ export class RolesService {
       metadata: { name: role.name },
     });
   }
+}
+
+/** A role's name / description change and the permissions granted and revoked, in the audit's field format. */
+export function roleChanges(
+  before: { name: string; description?: string | null; permissionKeys: string[] },
+  after: { name: string; description?: string | null; permissionKeys: string[] },
+): { field: string; from?: unknown; to?: unknown }[] {
+  const fields: { field: string; from?: unknown; to?: unknown }[] = [];
+  if (before.name !== after.name) fields.push({ field: 'name', from: before.name, to: after.name });
+  if ((before.description ?? null) !== (after.description ?? null)) {
+    fields.push({ field: 'description', from: before.description ?? null, to: after.description ?? null });
+  }
+  const had = new Set(before.permissionKeys);
+  const has = new Set(after.permissionKeys);
+  const granted = after.permissionKeys.filter((key) => !had.has(key)).sort();
+  const revoked = before.permissionKeys.filter((key) => !has.has(key)).sort();
+  if (granted.length > 0) fields.push({ field: 'permissions_granted', to: granted });
+  if (revoked.length > 0) fields.push({ field: 'permissions_revoked', from: revoked });
+  return fields;
 }

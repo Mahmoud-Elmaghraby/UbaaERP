@@ -13,6 +13,7 @@ import { PermissionsGuard } from '../../auth/permissions.guard';
 import { RequirePermissions } from '../../auth/require-permissions.decorator';
 import { OUTBOX_EVENT_REPOSITORY, type OutboxEventRepository } from '../application/ports/outbox-event.repository';
 import type { OutboxEvent, OutboxEventStatus } from '../domain/outbox-event.entity';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 const VISIBLE: OutboxEventStatus[] = ['pending', 'processing', 'failed'];
 
@@ -38,6 +39,7 @@ function toDto(event: OutboxEvent): OutboxEventDto {
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
+@AuditChanges('system', 'outbox_event', { table: 'outbox_events' })
 @Controller('outbox-events')
 export class OutboxEventsController {
   constructor(

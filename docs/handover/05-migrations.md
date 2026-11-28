@@ -1,4 +1,4 @@
-# 05: Tenant migrations (0001 → 0146)
+# 05: Tenant migrations (0001 → 0147)
 
 Auto-discovered by filename and applied in order to every tenant schema (`pnpm --filter api db:migrate`). Provisioning a new tenant runs the same path. Never edit an applied migration; add the next number. 0033 does not exist (a number skipped early on). Each line below is the first line of the file's own doc comment: open the file for the full reason.
 
@@ -149,6 +149,7 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0144_purchase_invoice_void` | Gap #69 — cancelling a posted purchase invoice (إلغاء فاتورة شراء مرحّلة). Like Wafeq, it is not |
 | `0145_hr_reversals` | Gap #17: HR money documents can be undone by a reversing document — nothing is deleted. |
 | `0146_sales_role_separation` | Gaps #57 / #61: `sales.post` split into orders.confirm / deliveries.confirm / invoices.post / payments.post, plus `sales.deliveries.view` and `sales.view_all` (reps' own records). Existing roles keep everything. |
+| `0147_audit_log_append_only` | Gap #58: a trigger makes audit_logs append-only — no UPDATE, DELETE or TRUNCATE, ever. |
 
 ## Groups
 | Range | Area |
@@ -167,4 +168,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0129–0132 | Stock movement date, branch dimension, rep ↔ employee, journal-line parties |
 | 0133–0140 | Accounting phase (gross profit, depreciation, posting accounts, amortisation, permission levels, custody, liability deductions) + attendance_tracked |
 | 0141–0145 | Corrections: payment void, financial credit / debit notes, purchase-invoice cancel, HR reversals |
-| 0146 | Sales role separation and reps' own records |
+| 0146–0147 | Sales role separation and reps' own records; append-only audit log |

@@ -30,7 +30,7 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { HR_PERMISSIONS as HR } from '../../../shared/auth/hr-permissions';
-import { AuditChanges, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditChanges, AuditEntity, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { LeavesService } from '../application/leaves.service';
 
@@ -55,11 +55,13 @@ export class LeavesController {
     return this.service.listTypes(this.connections.getClient(schema));
   }
 
+  @AuditEntity('leave_type', { table: 'hr_leave_types' })
   @Post('leave-types')
   createType(@CurrentTenantSchema() schema: string, @Body(new ZodValidationPipe(saveLeaveTypeSchema)) body: SaveLeaveTypeDto): Promise<LeaveTypeDto> {
     return this.service.saveType(this.connections.getClient(schema), null, body);
   }
 
+  @AuditEntity('leave_type', { table: 'hr_leave_types' })
   @Put('leave-types/:id')
   updateType(
     @CurrentTenantSchema() schema: string,
@@ -69,6 +71,7 @@ export class LeavesController {
     return this.service.saveType(this.connections.getClient(schema), id, body);
   }
 
+  @AuditEntity('leave_type', { table: 'hr_leave_types' })
   @Delete('leave-types/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteType(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
@@ -87,7 +90,7 @@ export class LeavesController {
 
   /** Days a request would take and the balance left — nothing is saved. */
   @Post('leave-requests/preview')
-  @NoAudit()
+  @NoAudit('a preview — nothing is saved')
   preview(
     @CurrentTenantSchema() schema: string,
     @Body(new ZodValidationPipe(createLeaveRequestSchema)) body: CreateLeaveRequestDto,
@@ -95,6 +98,7 @@ export class LeavesController {
     return this.service.preview(this.connections.getClient(schema), body);
   }
 
+  @AuditEntity('leave_request', { table: 'hr_leave_requests' })
   @Post('leave-requests')
   createRequest(
     @CurrentTenantSchema() schema: string,
@@ -104,6 +108,7 @@ export class LeavesController {
     return this.service.createRequest(this.connections.getClient(schema), body, user.sub);
   }
 
+  @AuditEntity('leave_request', { table: 'hr_leave_requests' })
   @Post('leave-requests/:id/approve')
   @RequirePermissions(HR.leavesApprove)
   approve(
@@ -115,6 +120,7 @@ export class LeavesController {
     return this.service.approve(this.connections.getClient(schema), id, body, user.sub);
   }
 
+  @AuditEntity('leave_request', { table: 'hr_leave_requests' })
   @Post('leave-requests/:id/reject')
   @RequirePermissions(HR.leavesApprove)
   reject(
@@ -126,6 +132,7 @@ export class LeavesController {
     return this.service.reject(this.connections.getClient(schema), id, body, user.sub);
   }
 
+  @AuditEntity('leave_request', { table: 'hr_leave_requests' })
   @Post('leave-requests/:id/cancel')
   @RequirePermissions()
   @RequireAnyPermission(HR.leavesManage, HR.leavesApprove)
@@ -148,6 +155,7 @@ export class LeavesController {
     return this.service.balances(this.connections.getClient(schema), query);
   }
 
+  @AuditEntity('leave_balance')
   @Put('leave-balances')
   saveBalance(
     @CurrentTenantSchema() schema: string,
@@ -156,6 +164,7 @@ export class LeavesController {
     return this.service.saveBalance(this.connections.getClient(schema), body);
   }
 
+  @AuditEntity('leave_balance', { action: 'carried_over' })
   @Post('leave-balances/carry-over')
   carryOver(
     @CurrentTenantSchema() schema: string,

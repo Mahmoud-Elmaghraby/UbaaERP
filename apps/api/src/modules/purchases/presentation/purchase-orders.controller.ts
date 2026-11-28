@@ -42,6 +42,7 @@ import { PurchaseOrdersService } from '../application/services/purchase-orders.s
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function orderToDto(order: PurchaseOrder): PurchaseOrderDto {
   return purchaseOrderSchema.parse(order);
@@ -58,6 +59,7 @@ function orderWithLinesToDto(order: PurchaseOrderWithLines): PurchaseOrderWithLi
 /** Optional document-chain module — gated by PlanFeatureGuard (PURCHASES_PURCHASE_ORDERS). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS)
+@AuditedByEvents('every write publishes a purchases.purchase_order event; sharing has @AuditAction')
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
   constructor(
@@ -97,6 +99,7 @@ export class PurchaseOrdersController {
   }
 
   /** A public, signed link to the printed order (WhatsApp share to the supplier). */
+  @AuditAction('purchases', 'purchase_order')
   @Post(':id/share-link')
   @RequirePermissions(PU.view)
   async shareLink(

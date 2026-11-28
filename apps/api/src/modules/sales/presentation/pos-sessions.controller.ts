@@ -29,6 +29,7 @@ import { checkoutInputFromDto, checkoutResultToDto } from './pos-checkout.mapper
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditAction, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 
 function toDto(session: PosSession): PosSessionDto {
   return posSessionSchema.parse({
@@ -114,6 +115,7 @@ export class PosSessionsController {
     return toDto(session);
   }
 
+  @AuditAction('sales', 'pos_session', { table: 'pos_sessions' })
   @Post()
   @RequirePermissions(S.posUse)
   async open(
@@ -132,6 +134,7 @@ export class PosSessionsController {
     return toDto(session);
   }
 
+  @NoAudit('the service writes the sales.pos_session.closed Outbox event')
   @Post(':id/close')
   @RequirePermissions(S.posUse)
   async close(
@@ -173,6 +176,7 @@ export class PosSessionsController {
    * open()/close(), never takes a customerId's absence as an error:
    * omitting it resolves to the tenant's Walk-in Customer.
    */
+  @AuditAction('sales', 'pos_session')
   @Post(':id/checkout')
   @RequirePermissions(S.posUse)
   async checkout(

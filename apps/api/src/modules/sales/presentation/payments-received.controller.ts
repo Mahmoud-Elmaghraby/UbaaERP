@@ -29,6 +29,7 @@ import { moneyFromDto, moneyToDto } from './money.mapper';
 import { assertFeatureOn } from '../../../shared/auth/assert-feature-on';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function paymentToDto(payment: PaymentReceived): PaymentReceivedDto {
   return paymentReceivedSchema.parse({
@@ -60,6 +61,7 @@ export function paymentWithAllocationsToDto(
  * document-chain steps PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a sales.payment_received event; post / allocate / void through the Outbox')
 @Controller('payments-received')
 export class PaymentsReceivedController {
   constructor(

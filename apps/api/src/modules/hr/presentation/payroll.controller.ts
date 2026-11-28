@@ -24,7 +24,7 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { HR_PERMISSIONS as HR } from '../../../shared/auth/hr-permissions';
-import { AuditChanges, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditChanges, AuditEntity, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { PayrollService } from '../application/payroll.service';
@@ -33,7 +33,7 @@ import { PayrollService } from '../application/payroll.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.payrollManage)
-@AuditChanges('hr', 'payroll')
+@AuditChanges('hr', 'payroll', { table: 'hr_payroll_runs' })
 @Controller('hr/payroll-runs')
 export class PayrollController {
   constructor(
@@ -65,11 +65,11 @@ export class PayrollController {
   }
 
   @Post(':id/recalculate')
-  @NoAudit()
   recalculate(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<PayrollRunDto> {
     return this.service.recalculate(this.connections.getClient(schema), id);
   }
 
+  @AuditEntity('payroll', { idParam: 'id', children: [{ table: 'hr_payroll_lines', parentKey: 'run_id', key: ['employee_id'], name: 'line' }], action: 'line_adjusted' })
   @Patch(':id/lines/:lineId')
   updateLine(
     @CurrentTenantSchema() schema: string,
@@ -80,6 +80,7 @@ export class PayrollController {
     return this.service.updateLine(this.connections.getClient(schema), id, lineId, body);
   }
 
+  @AuditEntity('payroll', { idParam: 'id', children: [{ table: 'hr_payroll_lines', parentKey: 'run_id', key: ['employee_id'], name: 'line' }], action: 'line_removed' })
   @Delete(':id/lines/:lineId')
   removeLine(
     @CurrentTenantSchema() schema: string,
@@ -96,14 +97,14 @@ export class PayrollController {
   }
 
   @Post(':id/post')
-  @NoAudit()
+  @NoAudit('the service emits the hr.payroll.posted Outbox event')
   @RequirePermissions(HR.payrollApprove)
   post(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload, @Param('id', new ParseUUIDPipe()) id: string): Promise<PayrollRunDto> {
     return this.service.post(this.connections.getClient(schema), id, { schema, userId: user.sub });
   }
 
   @Post(':id/pay')
-  @NoAudit()
+  @NoAudit('the service emits the hr.payroll.paid Outbox event')
   @RequirePermissions(HR.payrollPay)
   @CheckDocumentDates('date')
   pay(
@@ -117,7 +118,7 @@ export class PayrollController {
 
   /** Gap #17: voids a salary payment (lines back to unpaid, reversing entry on the void date). */
   @Post(':id/payments/:paymentId/void')
-  @NoAudit()
+  @NoAudit('the service emits the hr.payroll.payment_voided Outbox event')
   @RequirePermissions(HR.payrollPay)
   voidPayment(
     @CurrentTenantSchema() schema: string,
@@ -131,7 +132,7 @@ export class PayrollController {
 
   /** Gap #17: reverses a posted run with no live payment and opens its corrected draft. */
   @Post(':id/reverse')
-  @NoAudit()
+  @NoAudit('the service emits the hr.payroll.reversed Outbox event')
   @RequirePermissions(HR.payrollApprove)
   reverse(
     @CurrentTenantSchema() schema: string,

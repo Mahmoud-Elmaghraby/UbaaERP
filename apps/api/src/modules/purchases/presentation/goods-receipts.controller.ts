@@ -25,6 +25,7 @@ import { GoodsReceiptsService } from '../application/services/goods-receipts.ser
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function receiptToDto(receipt: GoodsReceipt): GoodsReceiptDto {
   return goodsReceiptSchema.parse(receipt);
@@ -40,6 +41,7 @@ function receiptWithLinesToDto(receipt: GoodsReceiptWithLines): GoodsReceiptWith
 /** Optional document-chain module — gated by PlanFeatureGuard (PURCHASES_GOODS_RECEIPTS). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.PURCHASES_GOODS_RECEIPTS)
+@AuditedByEvents('every write publishes a purchases.goods_receipt event (confirm through the Outbox)')
 @Controller('goods-receipts')
 export class GoodsReceiptsController {
   constructor(

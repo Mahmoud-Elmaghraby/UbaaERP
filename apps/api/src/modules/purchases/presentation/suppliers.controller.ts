@@ -18,6 +18,7 @@ import { PURCHASES_PERMISSIONS as PU } from '../../../shared/auth/trade-permissi
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { SuppliersService } from '../application/services/suppliers.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * No PlanFeatureGuard: intentionally excluded — Suppliers is master data
@@ -29,6 +30,7 @@ import { PurchasesEventPublisher } from '../infrastructure/events/purchases-even
  * controller was deliberately left out of its scope.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditChanges('purchases', 'supplier', { table: 'suppliers' })
 @Controller('suppliers')
 export class SuppliersController {
   constructor(
@@ -62,7 +64,6 @@ export class SuppliersController {
   ): Promise<SupplierDto> {
     const db = this.connections.getClient(schema);
     const supplier = await this.service.create(db, body);
-    this.events.publish('supplier', 'created', { schema, entityId: supplier.id, actorUserId: user.sub });
     return supplierSchema.parse(supplier);
   }
 
@@ -76,7 +77,6 @@ export class SuppliersController {
   ): Promise<SupplierDto> {
     const db = this.connections.getClient(schema);
     const supplier = await this.service.update(db, id, body);
-    this.events.publish('supplier', 'updated', { schema, entityId: supplier.id, actorUserId: user.sub });
     return supplierSchema.parse(supplier);
   }
 
@@ -90,6 +90,5 @@ export class SuppliersController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('supplier', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 }

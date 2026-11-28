@@ -8,6 +8,7 @@ import { RequirePermissions } from '../../../shared/auth/require-permissions.dec
 import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { CustomerGroupsService } from '../application/services/customer-groups.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Customer groups (migration 0135). No PlanFeatureGuard, same reasoning as CustomersController:
@@ -15,6 +16,7 @@ import { CustomerGroupsService } from '../application/services/customer-groups.s
  * Accounting on, and Accounting's own listeners are feature-gated).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditChanges('sales', 'customer_group', { table: 'customer_groups' })
 @Controller('customer-groups')
 export class CustomerGroupsController {
   constructor(

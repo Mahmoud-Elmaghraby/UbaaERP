@@ -18,9 +18,11 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { CustomerRefundsService } from '../application/services/customer-refunds.service';
 import { moneyFromDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** رد مبلغ لعميل — money paid back to a customer out of a treasury (migration 0113). */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('create / cancel write sales.customer_refund.posted / cancelled Outbox events')
 @Controller('customer-refunds')
 export class CustomerRefundsController {
   constructor(

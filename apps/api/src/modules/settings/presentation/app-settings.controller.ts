@@ -9,12 +9,14 @@ import { RequireAnyPermission } from '../../../shared/auth/require-permissions.d
 import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { AppSettingsService } from '../application/services/app-settings.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * The settings hub's options (APP_SETTINGS). Readable by every signed-in user (the POS and the
  * document editors apply them); each section says who may change it, checked per key by the
  * service, which also audits every change.
  */
+@AuditChanges('settings', 'app_settings', { children: [{ table: 'app_settings', key: ['key'], name: 'setting' }] })
 @Controller('app-settings')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AppSettingsController {

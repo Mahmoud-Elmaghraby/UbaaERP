@@ -47,7 +47,7 @@ import { LoansService } from '../application/loans.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.loansManage)
-@AuditChanges('hr', 'loan')
+@AuditChanges('hr', 'loan', { table: 'hr_loans' })
 @Controller('hr/loans')
 export class LoansController {
   constructor(
@@ -81,7 +81,7 @@ export class LoansController {
   /** A custody's unreturned balance → a loan deducted from the holder's salary (approved and paid in one step). */
   @Post('from-custody')
   @RequirePermissions(HR.loansManage, HR.loansApprove)
-  @NoAudit()
+  @NoAudit('the service emits the hr.loan.disbursed Outbox event')
   @CheckDocumentDates('date')
   fromCustody(
     @CurrentTenantSchema() schema: string,
@@ -126,7 +126,7 @@ export class LoansController {
   }
 
   @Post(':id/disburse')
-  @NoAudit()
+  @NoAudit('the service emits the hr.loan.disbursed Outbox event')
   @CheckDocumentDates('date')
   disburse(
     @CurrentTenantSchema() schema: string,
@@ -138,7 +138,7 @@ export class LoansController {
   }
 
   @Post(':id/repay')
-  @NoAudit()
+  @NoAudit('the service emits the hr.loan.repaid Outbox event')
   @CheckDocumentDates('date')
   repay(
     @CurrentTenantSchema() schema: string,
@@ -160,7 +160,7 @@ export class LoansController {
 
   /** Gap #17: voids the payout of a loan nothing was repaid on (money back to its treasury). */
   @Post(':id/void')
-  @NoAudit()
+  @NoAudit('the service emits the hr.loan.voided Outbox event')
   @RequirePermissions(HR.loansApprove)
   voidLoan(
     @CurrentTenantSchema() schema: string,
@@ -173,7 +173,7 @@ export class LoansController {
 
   /** Gap #17: voids a cash repayment (the installments it paid reopen). */
   @Post(':id/repayments/:repaymentId/void')
-  @NoAudit()
+  @NoAudit('the service emits the hr.loan.repayment_voided Outbox event')
   @RequirePermissions(HR.loansApprove)
   voidRepayment(
     @CurrentTenantSchema() schema: string,
@@ -190,7 +190,7 @@ export class LoansController {
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.salariesManage)
-@AuditChanges('hr', 'pay_adjustment')
+@AuditChanges('hr', 'pay_adjustment', { table: 'hr_pay_adjustments' })
 @Controller('hr/pay-adjustments')
 export class PayAdjustmentsController {
   constructor(

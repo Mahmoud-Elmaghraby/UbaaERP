@@ -20,6 +20,7 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { ChartOfAccountsService } from '../application/services/chart-of-accounts.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Gated behind PlanFeatureGuard (FEATURE_KEYS.ACCOUNTING) — closes the
@@ -32,6 +33,7 @@ import { AccountingEventPublisher } from '../infrastructure/events/accounting-ev
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'chart_of_account', { table: 'chart_of_accounts' })
 @Controller('chart-of-accounts')
 export class ChartOfAccountsController {
   constructor(
@@ -70,7 +72,6 @@ export class ChartOfAccountsController {
   ): Promise<ChartOfAccountDto> {
     const db = this.connections.getClient(schema);
     const account = await this.service.create(db, body);
-    this.events.publish('chart_of_account', 'created', { schema, entityId: account.id, actorUserId: user.sub });
     return chartOfAccountSchema.parse(account);
   }
 
@@ -84,7 +85,6 @@ export class ChartOfAccountsController {
   ): Promise<ChartOfAccountDto> {
     const db = this.connections.getClient(schema);
     const account = await this.service.update(db, id, body);
-    this.events.publish('chart_of_account', 'updated', { schema, entityId: account.id, actorUserId: user.sub });
     return chartOfAccountSchema.parse(account);
   }
 
@@ -98,6 +98,5 @@ export class ChartOfAccountsController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('chart_of_account', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 }

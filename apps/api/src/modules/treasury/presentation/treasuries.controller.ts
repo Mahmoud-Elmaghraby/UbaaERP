@@ -20,6 +20,7 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { TreasuriesService } from '../application/treasuries.service';
 import { TreasuryStatementService } from '../application/treasury-statement.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Treasuries (cash boxes, banks, e-wallets). Core module, not plan-gated:
@@ -28,6 +29,7 @@ import { TreasuryStatementService } from '../application/treasury-statement.serv
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('treasury.view')
+@AuditChanges('treasury', 'treasury', { table: 'treasuries' })
 @Controller('treasuries')
 export class TreasuriesController {
   constructor(

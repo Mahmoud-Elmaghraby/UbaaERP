@@ -42,6 +42,7 @@ import { StockMovementsService } from '../application/services/stock-movements.s
 import { StockAdjustmentsService } from '../application/services/stock-adjustments.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function stockLevelToDto(level: StockLevel, showCost = true): StockLevelDto {
   return stockLevelSchema.parse({
@@ -101,6 +102,7 @@ function stockMovementToDto(movement: StockMovement, showCost = true): StockMove
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.stockView)
+@AuditedByEvents('reorder points and manual movements publish inventory events')
 @Controller('stock')
 export class StockController {
   constructor(

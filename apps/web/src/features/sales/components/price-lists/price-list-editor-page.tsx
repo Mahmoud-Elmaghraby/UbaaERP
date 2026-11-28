@@ -36,6 +36,7 @@ import { PRICE_LIST_KINDS } from '../../api/price-lists/price-list-kind';
 import { useCategoryOptions } from '../../../inventory/api/catalog/queries';
 import { downloadXlsx, readSpreadsheet } from '../../../../lib/xlsx';
 import { exportSheet, parseSheet } from './price-list-excel';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 type AdjustMode = 'discount' | 'markup';
 interface RuleRow {
@@ -515,6 +516,8 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                 </Button>
               </div>
             </SectionCard>
+            {/* Gap #58: every price change, item by item, with who and when. */}
+            {list ? <DocumentHistory entityType="price_list" entityId={list.id} /> : null}
           </>
         }
       />

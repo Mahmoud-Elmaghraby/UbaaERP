@@ -28,6 +28,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { SalesOrdersService } from '../application/services/sales-orders.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function orderToDto(order: SalesOrder): SalesOrderDto {
   return salesOrderSchema.parse({
@@ -53,6 +54,7 @@ export function orderWithLinesToDto(order: SalesOrderWithLines): SalesOrderWithL
 /** Optional document-chain module — gated by PlanFeatureGuard (SALES_SALES_ORDERS). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.SALES_SALES_ORDERS)
+@AuditedByEvents('every write publishes a sales.sales_order event')
 @Controller('sales-orders')
 export class SalesOrdersController {
   constructor(

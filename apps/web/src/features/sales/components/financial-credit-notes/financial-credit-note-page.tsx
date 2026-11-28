@@ -29,6 +29,7 @@ import { useBranchInfo } from '../../../../components/list/branch-column';
 import { ENTITY_ROUTES } from '../../../../lib/entity-routes';
 import { SALES, SALES_WRITE } from '../../../../lib/permissions';
 import { CREDIT_NOTES_LIST_PATH, FINANCIAL_CREDIT_NOTE_STATUS_VARIANT } from './financial-credit-note-status';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 /** One financial credit note: lines, totals, what it settled, and post / allocate / void. */
 export function FinancialCreditNotePage() {
@@ -291,7 +292,8 @@ export function FinancialCreditNotePage() {
           </>
         }
         side={
-          <TotalsPanel
+          <>
+            {<TotalsPanel
             title={t('sales.financialCreditNotes.totals')}
             rows={[
               { label: t('sales.financialCreditNotes.net'), value: formatMoney(note.netAmount.amountMinorUnits, currency) },
@@ -309,7 +311,9 @@ export function FinancialCreditNotePage() {
             ]}
             totalLabel={t('sales.financialCreditNotes.total')}
             totalValue={formatMoney(note.totalAmount.amountMinorUnits, currency)}
-          />
+          />}
+            {note ? <DocumentHistory entityType="financial_credit_note" entityId={note.id} /> : null}
+          </>
         }
       />
     </div>

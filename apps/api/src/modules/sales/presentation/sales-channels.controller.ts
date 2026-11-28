@@ -23,10 +23,12 @@ import { ChannelSettlementsService } from '../application/services/channel-settl
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditChanges, AuditEntity, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Sales channels (Jumia, Noon, direct…) and their weekly marketplace settlements. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.SALES_CHANNELS)
+@AuditChanges('sales', 'sales_channel', { table: 'sales_channels' })
 @Controller()
 export class SalesChannelsController {
   constructor(
@@ -78,6 +80,7 @@ export class SalesChannelsController {
     return this.settlements.getById(this.connections.getClient(schema), id);
   }
 
+  @AuditEntity('channel_settlement', { table: 'channel_settlements' })
   @Post('channel-settlements')
   @RequirePermissions(S.create)
   createSettlement(
@@ -88,6 +91,7 @@ export class SalesChannelsController {
     return this.settlements.save(this.connections.getClient(schema), null, body, { actorUserId: user.sub });
   }
 
+  @AuditEntity('channel_settlement', { table: 'channel_settlements' })
   @Put('channel-settlements/:id')
   @RequirePermissions(S.create)
   updateSettlement(
@@ -99,6 +103,7 @@ export class SalesChannelsController {
     return this.settlements.save(this.connections.getClient(schema), id, body, { actorUserId: user.sub });
   }
 
+  @NoAudit('the service writes the sales.channel_settlement.posted Outbox event')
   @Patch('channel-settlements/:id/post')
   @RequirePermissions(S.invoicesPost)
   postSettlement(
@@ -109,6 +114,7 @@ export class SalesChannelsController {
     return this.settlements.post(this.connections.getClient(schema), id, { schema, actorUserId: user.sub });
   }
 
+  @AuditEntity('channel_settlement', { table: 'channel_settlements' })
   @Delete('channel-settlements/:id')
   @RequirePermissions(S.cancel)
   @HttpCode(HttpStatus.NO_CONTENT)

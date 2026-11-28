@@ -22,7 +22,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
  * changing them is a settings action.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
-@AuditChanges('inventory', 'inventory_settings')
+@AuditChanges('inventory', 'inventory_settings', { table: 'inventory_settings', singleton: true })
 @Controller('inventory-settings')
 export class InventorySettingsController {
   constructor(

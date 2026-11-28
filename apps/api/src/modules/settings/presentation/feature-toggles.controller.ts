@@ -26,7 +26,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'feature_toggle')
+@AuditChanges('settings', 'feature_toggle', { table: 'tenant_feature_toggles', idParam: 'featureKey', keyColumn: 'feature_key' })
 @Controller('feature-toggles')
 export class FeatureTogglesController {
   constructor(

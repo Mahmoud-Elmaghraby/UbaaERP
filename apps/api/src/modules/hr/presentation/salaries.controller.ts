@@ -30,7 +30,7 @@ import { EmployeeSalariesService } from '../application/employee-salaries.servic
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.salariesManage)
-@AuditChanges('hr', 'salary_component')
+@AuditChanges('hr', 'salary_component', { table: 'hr_salary_components' })
 @Controller('hr/salary-components')
 export class SalaryComponentsController {
   constructor(
@@ -73,7 +73,7 @@ export class SalaryComponentsController {
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.salariesManage)
-@AuditChanges('hr', 'salary')
+@AuditChanges('hr', 'salary', { table: 'hr_employee_salaries', idParam: 'salaryId', children: [{ table: 'hr_employee_salary_lines', parentKey: 'salary_id', key: ['component_id'], name: 'component' }] })
 @Controller('hr')
 export class EmployeeSalariesController {
   constructor(

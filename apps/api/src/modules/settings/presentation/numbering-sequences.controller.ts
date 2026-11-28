@@ -22,7 +22,7 @@ import { AuditChanges, NoAudit } from '../../../shared/audit/audit-changes.inter
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'numbering_sequence')
+@AuditChanges('settings', 'numbering_sequence', { table: 'numbering_sequences' })
 @Controller('numbering-sequences')
 export class NumberingSequencesController {
   constructor(
@@ -83,7 +83,7 @@ export class NumberingSequencesController {
    * and usable standalone today).
    */
   @Post('allocate-next')
-  @NoAudit()
+  @NoAudit('allocating the next number is not a configuration change')
   async allocateNext(
     @CurrentTenantSchema() schema: string,
     @Body(new ZodValidationPipe(allocateNextRequestSchema)) body: AllocateNextRequestDto,

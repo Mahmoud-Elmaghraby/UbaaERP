@@ -26,9 +26,11 @@ import { INVENTORY_PERMISSIONS as P, WAREHOUSE_READ_PERMISSIONS } from '../../..
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { WarehousesService } from '../application/services/warehouses.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.settingsManage)
+@AuditChanges('inventory', 'warehouse', { table: 'warehouses' })
 @Controller('warehouses')
 export class WarehousesController {
   constructor(
@@ -63,12 +65,6 @@ export class WarehousesController {
   ): Promise<WarehouseWithDefaultLocationDto> {
     const db = this.connections.getClient(schema);
     const warehouse = await this.service.create(db, body);
-    this.events.publish('warehouse', 'created', {
-      schema,
-      entityId: warehouse.id,
-      actorUserId: user.sub,
-      metadata: { defaultLocationId: warehouse.defaultLocation.id },
-    });
     return warehouseWithDefaultLocationSchema.parse(warehouse);
   }
 
@@ -81,7 +77,6 @@ export class WarehousesController {
   ): Promise<WarehouseDto> {
     const db = this.connections.getClient(schema);
     const warehouse = await this.service.update(db, id, body);
-    this.events.publish('warehouse', 'updated', { schema, entityId: warehouse.id, actorUserId: user.sub });
     return warehouseSchema.parse(warehouse);
   }
 
@@ -94,7 +89,6 @@ export class WarehousesController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
-    this.events.publish('warehouse', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 
   @Get(':id/locations')
@@ -109,6 +103,7 @@ export class WarehousesController {
     return locations.map((l) => warehouseLocationSchema.parse(l));
   }
 
+  @AuditEntity('warehouse_location', { table: 'warehouse_locations', idParam: 'locationId' })
   @Post(':id/locations')
   async addLocation(
     @CurrentTenantSchema() schema: string,
@@ -118,15 +113,10 @@ export class WarehousesController {
   ): Promise<WarehouseLocationDto> {
     const db = this.connections.getClient(schema);
     const location = await this.service.addLocation(db, id, body);
-    this.events.publish('warehouse_location', 'created', {
-      schema,
-      entityId: location.id,
-      actorUserId: user.sub,
-      metadata: { warehouseId: id },
-    });
     return warehouseLocationSchema.parse(location);
   }
 
+  @AuditEntity('warehouse_location', { table: 'warehouse_locations', idParam: 'locationId' })
   @Patch('locations/:locationId')
   async updateLocation(
     @CurrentTenantSchema() schema: string,
@@ -136,10 +126,10 @@ export class WarehousesController {
   ): Promise<WarehouseLocationDto> {
     const db = this.connections.getClient(schema);
     const location = await this.service.updateLocation(db, locationId, body);
-    this.events.publish('warehouse_location', 'updated', { schema, entityId: location.id, actorUserId: user.sub });
     return warehouseLocationSchema.parse(location);
   }
 
+  @AuditEntity('warehouse_location', { table: 'warehouse_locations', idParam: 'locationId' })
   @Delete('locations/:locationId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteLocation(
@@ -149,6 +139,5 @@ export class WarehousesController {
   ): Promise<void> {
     const db = this.connections.getClient(schema);
     await this.service.deleteLocation(db, locationId);
-    this.events.publish('warehouse_location', 'deleted', { schema, entityId: locationId, actorUserId: user.sub });
   }
 }

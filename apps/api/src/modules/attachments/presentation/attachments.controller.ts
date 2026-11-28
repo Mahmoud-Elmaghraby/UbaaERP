@@ -38,6 +38,7 @@ import {
   type Attachment,
   type AttachmentEntityType,
 } from '../domain/attachment.entity';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 function toDto(attachment: Attachment): AttachmentDto {
   return attachmentSchema.parse(attachment);
@@ -59,6 +60,7 @@ function toDto(attachment: Attachment): AttachmentDto {
  * design (claude/attachments-strategy.md).
  */
 @UseGuards(JwtAuthGuard)
+@AuditChanges('attachments', 'attachment', { table: 'attachments' })
 @Controller('attachments')
 export class AttachmentsController {
   constructor(

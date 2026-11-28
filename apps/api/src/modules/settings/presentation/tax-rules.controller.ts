@@ -18,7 +18,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'tax_rule')
+@AuditChanges('settings', 'tax_rule', { table: 'tax_rules' })
 @Controller('tax-rules')
 export class TaxRulesController {
   constructor(

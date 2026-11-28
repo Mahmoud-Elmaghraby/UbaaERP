@@ -23,6 +23,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { DeliveriesService } from '../application/services/deliveries.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function deliveryToDto(delivery: Delivery & { salesOrderNumber?: string; customerName?: string }): DeliveryDto {
   return deliverySchema.parse(delivery);
@@ -35,6 +36,7 @@ export function deliveryWithLinesToDto(delivery: DeliveryWithLines & { salesOrde
 /** Optional document-chain module — gated by PlanFeatureGuard (SALES_DELIVERIES). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.SALES_DELIVERIES)
+@AuditedByEvents('every write publishes a sales.delivery event (confirm through the Outbox)')
 @Controller('deliveries')
 export class DeliveriesController {
   constructor(

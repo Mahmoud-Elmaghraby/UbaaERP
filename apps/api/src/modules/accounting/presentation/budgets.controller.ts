@@ -10,11 +10,13 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { BudgetsService } from '../application/services/budgets.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /** الموازنات التقديرية. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'budget', { table: 'budgets', children: [{ table: 'budget_lines', parentKey: 'budget_id', key: ['account_id', 'month'], name: 'line' }] })
 @Controller('budgets')
 export class BudgetsController {
   constructor(

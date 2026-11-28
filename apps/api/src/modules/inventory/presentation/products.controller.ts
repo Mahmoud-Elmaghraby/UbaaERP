@@ -31,9 +31,11 @@ import { ProductImagesService } from '../application/services/product-images.ser
 import { ProductsService } from '../application/services/products.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { productInputFromDto, productToDto, productWithVariantsToDto, variantPricesFromDto, variantToDto } from './product.mapper';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.productsManage)
+@AuditChanges('inventory', 'product', { table: 'products' })
 @Controller('products')
 export class ProductsController {
   constructor(
@@ -84,12 +86,6 @@ export class ProductsController {
   ): Promise<ProductWithVariantsDto> {
     const db = this.connections.getClient(schema);
     const product = await this.service.create(db, productInputFromDto(body));
-    this.events.publish('product', 'created', {
-      schema,
-      entityId: product.id,
-      actorUserId: user.sub,
-      metadata: { variantIds: product.variants.map((v) => v.id) },
-    });
     return productWithVariantsToDto(product);
   }
 
@@ -104,7 +100,6 @@ export class ProductsController {
     // A user who can't see purchase prices got null in the form — never let that wipe the stored price.
     const input = canViewPurchasePrices(user.permissions) ? body : { ...body, purchasePrice: undefined };
     const product = await this.service.update(db, id, productInputFromDto(input));
-    this.events.publish('product', 'updated', { schema, entityId: product.id, actorUserId: user.sub });
     return productToDto(product);
   }
 
@@ -119,9 +114,9 @@ export class ProductsController {
     const images = await this.images.snapshot(db, id);
     await this.service.delete(db, id);
     await this.images.removeSnapshot(images);
-    this.events.publish('product', 'deleted', { schema, entityId: id, actorUserId: user.sub });
   }
 
+  @AuditEntity('product_variant', { table: 'product_variants', idParam: 'variantId' })
   @Post(':id/variants')
   async addVariant(
     @CurrentTenantSchema() schema: string,
@@ -131,15 +126,10 @@ export class ProductsController {
   ): Promise<ProductVariantDto> {
     const db = this.connections.getClient(schema);
     const variant = await this.service.addVariant(db, id, body);
-    this.events.publish('product_variant', 'created', {
-      schema,
-      entityId: variant.id,
-      actorUserId: user.sub,
-      metadata: { productId: id },
-    });
     return variantToDto(variant);
   }
 
+  @AuditEntity('product_variant', { table: 'product_variants', idParam: 'variantId' })
   @Patch(':id/variants/:variantId')
   async updateVariant(
     @CurrentTenantSchema() schema: string,
@@ -151,16 +141,11 @@ export class ProductsController {
     const db = this.connections.getClient(schema);
     const { salePrice, purchasePrice, ...rest } = body;
     const variant = await this.service.updateVariant(db, id, variantId, { ...rest, ...variantPricesFromDto({ salePrice, purchasePrice }) });
-    this.events.publish('product_variant', 'updated', {
-      schema,
-      entityId: variant.id,
-      actorUserId: user.sub,
-      metadata: { productId: id },
-    });
     return variantToDto(variant);
   }
 
   /** Variant matrix — every missing combination of the given option values (e.g. sizes × colours). */
+  @AuditEntity('product', { action: 'variants_generated' })
   @Post(':id/variants/generate')
   async generateVariants(
     @CurrentTenantSchema() schema: string,
@@ -170,14 +155,6 @@ export class ProductsController {
   ): Promise<ProductVariantDto[]> {
     const db = this.connections.getClient(schema);
     const created = await this.service.generateVariants(db, id, body.options);
-    for (const variant of created) {
-      this.events.publish('product_variant', 'created', {
-        schema,
-        entityId: variant.id,
-        actorUserId: user.sub,
-        metadata: { productId: id, generated: true },
-      });
-    }
     return created.map((variant) => variantToDto(variant));
   }
 
@@ -193,6 +170,7 @@ export class ProductsController {
     return barcodes.map((barcode) => productBarcodeSchema.parse(barcode));
   }
 
+  @AuditEntity('product_variant', { idParam: 'variantId', children: [{ table: 'product_barcodes', parentKey: 'product_variant_id', key: ['barcode'], name: 'barcode' }], action: 'barcode_added' })
   @Post(':id/variants/:variantId/barcodes')
   async addBarcode(
     @CurrentTenantSchema() schema: string,
@@ -202,15 +180,10 @@ export class ProductsController {
     @Body(new ZodValidationPipe(createProductBarcodeSchema)) body: CreateProductBarcodeDto,
   ): Promise<ProductBarcodeDto> {
     const barcode = await this.service.addVariantBarcode(this.connections.getClient(schema), id, variantId, body);
-    this.events.publish('product_variant', 'updated', {
-      schema,
-      entityId: variantId,
-      actorUserId: user.sub,
-      metadata: { productId: id, barcodeAdded: barcode.barcode },
-    });
     return productBarcodeSchema.parse(barcode);
   }
 
+  @AuditEntity('product_variant', { idParam: 'variantId', children: [{ table: 'product_barcodes', parentKey: 'product_variant_id', key: ['barcode'], name: 'barcode' }], action: 'barcode_removed' })
   @Delete(':id/variants/:variantId/barcodes/:barcodeId')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeBarcode(
@@ -221,11 +194,5 @@ export class ProductsController {
     @Param('barcodeId') barcodeId: string,
   ): Promise<void> {
     await this.service.removeVariantBarcode(this.connections.getClient(schema), id, variantId, barcodeId);
-    this.events.publish('product_variant', 'updated', {
-      schema,
-      entityId: variantId,
-      actorUserId: user.sub,
-      metadata: { productId: id, barcodeRemoved: barcodeId },
-    });
   }
 }

@@ -23,10 +23,12 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { RfqsService } from '../application/services/rfqs.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Optional document-chain module — gated by PlanFeatureGuard (PURCHASES_RFQ). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.PURCHASES_RFQ)
+@AuditedByEvents('every write publishes a purchases.rfq event')
 @Controller('rfqs')
 export class RfqsController {
   constructor(

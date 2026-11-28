@@ -12,6 +12,7 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { AccountingPeriodsService } from '../application/services/accounting-periods.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Gated behind PlanFeatureGuard (FEATURE_KEYS.ACCOUNTING) — see
@@ -23,6 +24,7 @@ import { AccountingEventPublisher } from '../infrastructure/events/accounting-ev
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditedByEvents('close / reopen publish accounting period events')
 @Controller('accounting-periods')
 export class AccountingPeriodsController {
   constructor(

@@ -13,6 +13,7 @@ import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../components/d
 import { PermissionMatrix } from './permission-matrix';
 import { ROLE_TEMPLATES, templateKeys } from './role-templates';
 import { ROLES_PATH, USERS_PATH } from './user-paths';
+import { DocumentHistory } from '../../components/document/document-history';
 
 /**
  * /roles/new (optionally ?from=<role id> to copy one) and /roles/:id — name, permissions and who
@@ -181,7 +182,14 @@ function RoleEditor({ role, source, allKeys }: { role?: RoleDto; source?: RoleDt
             </SectionCard>
           </>
         }
-        side={role ? <RoleMembers role={role} /> : undefined}
+        side={
+          role ? (
+          <>
+            {role ? <RoleMembers role={role} /> : undefined}
+            {role ? <DocumentHistory entityType="role" entityId={role.id} /> : null}
+          </>
+          ) : undefined
+        }
       />
     </div>
   );

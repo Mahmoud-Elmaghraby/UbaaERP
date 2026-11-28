@@ -18,6 +18,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { ProductUnitsService } from '../application/services/product-units.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 function unitToDto(unit: ProductUnit): ProductUnitDto {
   return productUnitSchema.parse({
@@ -30,6 +31,7 @@ function unitToDto(unit: ProductUnit): ProductUnitDto {
 /** A product's extra trading units (carton, sack, box…). */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.productsManage)
+@AuditChanges('inventory', 'product', { children: [{ table: 'product_units', parentKey: 'product_id', key: ['unit_of_measure_id'], name: 'unit' }], action: 'units_updated' })
 @Controller('products/:id/units')
 export class ProductUnitsController {
   constructor(
@@ -76,7 +78,6 @@ export class ProductUnitsController {
             : null,
       })),
     );
-    this.events.publish('product', 'units_updated', { schema, entityId: id, actorUserId: user.sub });
     return units.map(unitToDto);
   }
 }

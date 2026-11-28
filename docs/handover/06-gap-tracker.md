@@ -12,10 +12,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 | Status | Count |
 |---|---|
-| Done | 37 |
+| Done | 38 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 64 |
+| Open | 63 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -84,7 +84,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 55 | POS | low | C | Any till user can take another shop's held carts | postponed (POS) |
 | 56 | Platform | crit | A | Switching a module off silently drops postings | **done** |
 | 57 | Platform | high | A | Sales permissions can't separate warehouse / rep / accountant / collector | **done** 0146 |
-| 58 | Platform | high | A | Audit trail misses treasury, customer edits, price lists, prices | open |
+| 58 | Platform | high | A | Audit trail misses treasury, customer edits, price lists, prices | **done** 0147 |
 | 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | open |
 | 60 | Platform | high | A | Home page downloads every invoice to count drafts | open |
 | 61 | Platform | high | A | No "own records only" scope for reps | **done** 0146 |
@@ -142,7 +142,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 ## Remaining wave A, in the agreed order
 1. ~~#31~~ (done 2026-11-28)
 2. ~~#57 / #61~~ (done 2026-11-28)
-3. #58
+3. ~~#58~~ (done 2026-11-28)
 4. #59 / #60 / #82 / #83
 5. #71–74
 6. #85

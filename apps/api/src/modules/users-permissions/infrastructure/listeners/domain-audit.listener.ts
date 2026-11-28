@@ -5,6 +5,8 @@ import { TenantConnectionManager } from '../../../../shared/tenancy/tenant-conne
 import type { DomainEventPayload } from '../../../../shared/events/domain-event';
 
 const MAX_VALUE_LENGTH = 500;
+/** Field-level before / after (AuditChangesInterceptor): kept whole — the interceptor already bounds them. */
+const KEPT_ARRAYS = new Set(['fields', 'children']);
 
 function isDomainEvent(payload: unknown): payload is DomainEventPayload {
   const p = payload as Partial<DomainEventPayload> | null;
@@ -21,7 +23,9 @@ export function auditMetadata(metadata: Record<string, unknown> | undefined): Re
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(metadata ?? {})) {
     if (value === null || value === undefined) continue;
-    if (Array.isArray(value)) {
+    if (Array.isArray(value) && KEPT_ARRAYS.has(key)) {
+      kept[key] = value;
+    } else if (Array.isArray(value)) {
       kept[`${key}Count`] = value.length;
     } else if (typeof value === 'object') {
       const json = JSON.stringify(value);
@@ -34,7 +38,8 @@ export function auditMetadata(metadata: Record<string, unknown> | undefined): Re
 }
 
 /**
- * The audit trail for the business modules (sales, purchases, inventory, accounting, settings, hr), without
+ * The audit trail for the business modules (sales, purchases, inventory, accounting, settings, hr, treasury) and every
+ * 'audit.**' event of AuditChangesInterceptor, without
  * Users & Permissions importing their code (CLAUDE.md §2.6: Event Bus only). Every
  * '<module>.<entity>.<action>' event — the plain CRUD ones and the Outbox-dispatched financial
  * ones alike — becomes one audit_logs row: entity_type + entity_id + the plain action ('posted'),
@@ -60,6 +65,9 @@ export class DomainAuditListener {
   @OnEvent('accounting.**')
   @OnEvent('settings.**')
   @OnEvent('hr.**')
+  @OnEvent('treasury.**')
+  // AuditChangesInterceptor's own namespace (gap #58), apart from the modules' event names.
+  @OnEvent('audit.**')
   async handle(payload: unknown): Promise<void> {
     if (!isDomainEvent(payload)) return;
     try {

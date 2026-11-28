@@ -30,7 +30,7 @@ import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { HR_PERMISSIONS as HR } from '../../../shared/auth/hr-permissions';
-import { AuditChanges, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { AttendanceSetupService } from '../application/attendance-setup.service';
 import { AttendanceService } from '../application/attendance.service';
@@ -56,11 +56,13 @@ export class AttendanceSetupController {
     return this.service.listShifts(this.connections.getClient(schema));
   }
 
+  @AuditEntity('shift', { table: 'hr_shifts' })
   @Post('shifts')
   createShift(@CurrentTenantSchema() schema: string, @Body(new ZodValidationPipe(saveHrShiftSchema)) body: SaveHrShiftDto): Promise<HrShiftDto> {
     return this.service.saveShift(this.connections.getClient(schema), null, body);
   }
 
+  @AuditEntity('shift', { table: 'hr_shifts' })
   @Put('shifts/:id')
   updateShift(
     @CurrentTenantSchema() schema: string,
@@ -70,6 +72,7 @@ export class AttendanceSetupController {
     return this.service.saveShift(this.connections.getClient(schema), id, body);
   }
 
+  @AuditEntity('shift', { table: 'hr_shifts' })
   @Delete('shifts/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteShift(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
@@ -83,11 +86,13 @@ export class AttendanceSetupController {
     return this.service.listHolidays(this.connections.getClient(schema), year);
   }
 
+  @AuditEntity('public_holiday', { table: 'hr_public_holidays' })
   @Post('holidays')
   addHolidays(@CurrentTenantSchema() schema: string, @Body(new ZodValidationPipe(saveHrHolidaysSchema)) body: SaveHrHolidaysDto): Promise<HrHolidayDto[]> {
     return this.service.addHolidays(this.connections.getClient(schema), body);
   }
 
+  @AuditEntity('public_holiday', { table: 'hr_public_holidays' })
   @Delete('holidays/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteHoliday(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
@@ -126,7 +131,6 @@ export class AttendanceController {
 
   /** Thousands of punch rows: the audit keeps who imported, not the rows (the import table does). */
   @Post('import')
-  @NoAudit()
   import(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
@@ -136,7 +140,6 @@ export class AttendanceController {
   }
 
   @Post('rebuild')
-  @NoAudit()
   rebuild(
     @CurrentTenantSchema() schema: string,
     @Body(new ZodValidationPipe(rebuildAttendanceSchema)) body: RebuildAttendanceDto,
@@ -144,6 +147,7 @@ export class AttendanceController {
     return this.service.rebuild(this.connections.getClient(schema), body);
   }
 
+  @AuditEntity('attendance_day', { table: 'hr_attendance_days' })
   @Put('days/:id')
   updateDay(
     @CurrentTenantSchema() schema: string,
@@ -153,6 +157,7 @@ export class AttendanceController {
     return this.service.updateDay(this.connections.getClient(schema), id, body);
   }
 
+  @AuditEntity('attendance_day', { table: 'hr_attendance_days' })
   @Post('days/:id/reset')
   resetDay(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<AttendanceDayDto> {
     return this.service.resetDay(this.connections.getClient(schema), id);

@@ -31,6 +31,7 @@ import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
 import { DocumentBody, DocumentHeaderBar, InfoGrid, SectionCard, TotalsPanel } from '../../../../components/document/document-layout';
 import { WarehouseLocationsSection } from './warehouse-locations-section';
 import { WAREHOUSES_PATH } from './warehouse-paths';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 const TOP_ITEMS = 10;
 
@@ -238,7 +239,8 @@ function WarehouseDetails({ warehouse }: { warehouse: WarehouseDto }) {
           </>
         }
         side={
-          <TotalsPanel
+          <>
+            {<TotalsPanel
             title={t('inventory.warehouses.stockSummary')}
             rows={[
               { label: t('inventory.warehouses.itemCount'), value: levelsLoading ? '…' : formatQuantity(summary.itemCount) },
@@ -258,7 +260,9 @@ function WarehouseDetails({ warehouse }: { warehouse: WarehouseDto }) {
             totalValue={
               summary.hasCost ? <Amount value={summary.totalValue.toString()} hideCurrency /> : formatQuantity(summary.totalQuantity)
             }
-          />
+          />}
+            {warehouse ? <DocumentHistory entityType="warehouse" entityId={warehouse.id} /> : null}
+          </>
         }
       />
     </div>

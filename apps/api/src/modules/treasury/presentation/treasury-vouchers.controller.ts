@@ -17,9 +17,11 @@ import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
 import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { TreasuryVouchersService } from '../application/treasury-vouchers.service';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('treasury.vouchers.manage')
+@AuditedByEvents('create / cancel write treasury.voucher.posted / cancelled Outbox events')
 @Controller('treasury-vouchers')
 export class TreasuryVouchersController {
   constructor(

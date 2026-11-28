@@ -24,7 +24,7 @@ import { HrOrgService } from '../application/hr-org.service';
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.employeesManage)
-@AuditChanges('hr', 'department')
+@AuditChanges('hr', 'department', { table: 'hr_departments' })
 @Controller('hr/departments')
 export class HrDepartmentsController {
   constructor(
@@ -67,7 +67,7 @@ export class HrDepartmentsController {
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.HR)
 @RequirePermissions(HR.employeesManage)
-@AuditChanges('hr', 'job_title')
+@AuditChanges('hr', 'job_title', { table: 'hr_job_titles' })
 @Controller('hr/job-titles')
 export class HrJobTitlesController {
   constructor(

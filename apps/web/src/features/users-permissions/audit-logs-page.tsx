@@ -23,6 +23,7 @@ import {
 import { ChevronDown, ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 
 import { useAuditLogs, useUsers, type AuditLogFilters } from './queries';
+import { AuditChangeList, auditChangesText, hasAuditChanges } from '../../components/audit/audit-change-list';
 import { formatDateTime } from '../../lib/format-date';
 import { entityRoute } from '../../lib/entity-routes';
 import { downloadXlsx } from '../../lib/xlsx';
@@ -77,7 +78,7 @@ export function AuditLogsPage() {
         userName(log.userId),
         auditActionLabel(t, log.action),
         auditEntityLabel(t, log.entityType),
-        JSON.stringify(log.metadata),
+        auditChangesText(t, log.metadata) || JSON.stringify(log.metadata),
       ]),
     );
   }
@@ -185,16 +186,19 @@ export function AuditLogsPage() {
             <TableBody>
               {(logs ?? []).map((log) => {
                 const to = entityRoute(log.entityType, log.entityId);
-                const details = Object.entries(log.metadata ?? {}).filter(([key]) => key !== 'occurredAt');
+                // Field changes render as from → to; anything else the entry carries stays a key / value list.
+                const changed = hasAuditChanges(log.metadata);
+                const details = Object.entries(log.metadata ?? {}).filter(([key]) => !['occurredAt', 'fields', 'children', 'changes'].includes(key));
+                const expandable = changed || details.length > 0;
                 const open = expanded === log.id;
                 return (
                   <Fragment key={log.id}>
                     <TableRow
-                      className={details.length ? 'cursor-pointer' : undefined}
-                      onClick={() => details.length && setExpanded(open ? null : log.id)}
+                      className={expandable ? 'cursor-pointer' : undefined}
+                      onClick={() => expandable && setExpanded(open ? null : log.id)}
                     >
                       <TableCell className="text-muted-foreground">
-                        {details.length ? open ? <ChevronDown className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" /> : null}
+                        {expandable ? open ? <ChevronDown className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" /> : null}
                       </TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{formatDateTime(log.createdAt)}</TableCell>
                       <TableCell className="font-medium">{userName(log.userId)}</TableCell>
@@ -213,6 +217,7 @@ export function AuditLogsPage() {
                       <TableRow className="bg-muted/40 hover:bg-muted/40">
                         <TableCell />
                         <TableCell colSpan={4}>
+                          <AuditChangeList metadata={log.metadata} className="mb-2" />
                           <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
                             {details.map(([key, value]) => (
                               <div key={key} className="flex gap-2">

@@ -45,6 +45,7 @@ import { moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { allowedBranchIds } from '../../../shared/branches/branch-access.interceptor';
 import { formatArMessage } from '../../../shared/errors/error-messages.ar';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function entryToDto(entry: JournalEntry): JournalEntryDto {
   return journalEntrySchema.parse(entry);
@@ -96,6 +97,7 @@ function entryWithLinesToDto(entry: JournalEntryWithLines): JournalEntryWithLine
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditedByEvents('every write publishes an accounting.journal_entry event')
 @Controller('journal-entries')
 export class JournalEntriesController {
   constructor(

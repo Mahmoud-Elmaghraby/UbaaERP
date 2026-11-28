@@ -64,7 +64,7 @@ API modules (`apps/api/src/modules`):
 | Reps' own records | `salesScope` in the JWT (no `sales.view_all` → limited to the linked rep); the global `SalesScopeInterceptor` (route → table map, owned request keys, list filters, 403 `SALES.SCOPE_DENIED`) | `shared/sales-scope/` |
 | Stock availability | `StockAvailabilityChecker` (per-item advisory lock + pending outbox quantities) | `shared/catalog/stock-availability-checker.ts` |
 | Taxes | the tax engine (rules, document line taxes, withholding) | `shared/taxes` |
-| Audit trail | `DomainAuditListener` (sales, purchases, inventory, accounting, settings, hr events); `@AuditChanges(module, entity)` on config controllers | users-permissions module |
+| Audit trail (0147, gap #58) | Every write route is covered, enforced by `audit-coverage.spec.ts`: `@AuditChanges(module, entity, { table, children })` (field-level from → to with references named, child rows added / removed / changed), `@AuditEntity` / `@AuditAction` per route, `@AuditedByEvents(reason)` for document controllers, `@NoAudit(reason)`. Emitted as `audit.*` (never a module's own event name: Outbox listeners share the bus). `DomainAuditListener` writes the row; `audit_logs` is append-only. Web: `components/audit/audit-change-list.tsx` | `shared/audit/`, users-permissions module |
 | Errors | `BusinessRuleError(message, { code, params })`; `entityNotFound('KEY', id)`, with the keys in `shared/errors/entity-errors.ts` | `shared/errors` |
 | Reversal entries | `JournalEntriesService.reverseAutoEntriesOf(db, sourceId, { sourceReferenceTypes, entryDate, description })` | accounting |
 | Pricing (web) | `components/product/sale-pricing.ts` is the only price resolver: variant item → product item → category rule → list ± % → normal price | web |

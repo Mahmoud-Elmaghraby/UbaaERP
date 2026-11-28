@@ -18,7 +18,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'document_template')
+@AuditChanges('settings', 'document_template', { table: 'document_templates' })
 @Controller('document-templates')
 export class DocumentTemplatesController {
   constructor(

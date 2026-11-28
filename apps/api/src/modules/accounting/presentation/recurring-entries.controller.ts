@@ -10,11 +10,13 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { RecurringEntriesService } from '../application/services/recurring-entries.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 /** القيود المتكررة. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'recurring_entry', { table: 'recurring_journal_entries' })
 @Controller('recurring-entries')
 export class RecurringEntriesController {
   constructor(

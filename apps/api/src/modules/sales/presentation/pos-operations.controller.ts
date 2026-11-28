@@ -25,6 +25,7 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { posExchangeResultSchema, posExchangeSchema, type PosExchangeDto, type PosExchangeResultDto } from '@erp-platform/contracts';
 import { PosExchangeService } from '../application/services/pos-exchange.service';
 import { checkoutInputFromDto, checkoutResultToDto } from './pos-checkout.mapper';
+import { AuditAction, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 
 /** The till beyond checkout: receipts, returns on a receipt, parked sales (migration 0113). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
@@ -50,6 +51,7 @@ export class PosOperationsController {
   }
 
   /** استبدال: a return and a new sale in one transaction (PosExchangeService). */
+  @AuditAction('sales', 'pos_session', { action: 'exchanged' })
   @Post('sessions/:id/exchange')
   @RequirePermissions(S.posUse)
   async exchange(
@@ -72,6 +74,7 @@ export class PosOperationsController {
     });
   }
 
+  @AuditAction('sales', 'pos_session', { action: 'returned' })
   @Post('sessions/:id/returns')
   @RequirePermissions(S.posUse)
   processReturn(
@@ -89,6 +92,7 @@ export class PosOperationsController {
     return this.service.heldCarts(this.connections.getClient(schema), id);
   }
 
+  @NoAudit('a parked cart is not a document; the sale is audited when it is checked out')
   @Post('sessions/:id/held-carts')
   @RequirePermissions(S.posUse)
   hold(
@@ -101,6 +105,7 @@ export class PosOperationsController {
   }
 
   /** Resume (the till loads it first) or discard a parked sale. */
+  @NoAudit('taking back a parked cart is not a document')
   @Delete('held-carts/:cartId')
   @RequirePermissions(S.posUse)
   @HttpCode(HttpStatus.NO_CONTENT)

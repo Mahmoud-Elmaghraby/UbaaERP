@@ -14,6 +14,7 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { PURCHASES_PERMISSIONS as PU, SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { PriceListsService } from '../application/services/price-lists.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 interface PriceListPermissions {
   /** Any of these may read the lists (documents and the POS pick them up). */
@@ -29,6 +30,14 @@ interface PriceListPermissions {
  */
 function priceListsController(path: string, permissions: PriceListPermissions, kind: PriceListKindDto): Type<unknown> {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
+  // Gap #58: every price change, item by item (product / variant / quantity break) and per-category rule.
+  @AuditChanges(kind === 'sale' ? 'sales' : 'purchases', 'price_list', {
+    table: 'price_lists',
+    children: [
+      { table: 'price_list_items', parentKey: 'price_list_id', key: ['product_id', 'product_variant_id', 'min_quantity'], name: 'item' },
+      { table: 'price_list_category_rules', parentKey: 'price_list_id', key: ['category_id'], name: 'category_rule' },
+    ],
+  })
   @Controller(path)
   class PriceListsKindController {
     constructor(

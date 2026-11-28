@@ -33,6 +33,7 @@ import { CATALOG_READ_PERMISSIONS, INVENTORY_PERMISSIONS as P } from '../../../s
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { ProductImagesService, type ProductImageWithUrls } from '../application/services/product-images.service';
 import { PRODUCT_IMAGE_MAX_BYTES } from '../domain/product-image.entity';
+import { AuditChanges, AuditEntity } from '../../../shared/audit/audit-changes.interceptor';
 
 function toDto(image: ProductImageWithUrls): ProductImageDto {
   return productImageSchema.parse(image);
@@ -43,6 +44,7 @@ type UploadedFields = { image?: Express.Multer.File[]; thumbnail?: Express.Multe
 /** Item images (migration 0085). Multipart fields: `image` (required), `thumbnail` (optional, ≤ 320 px). */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.productsManage)
+@AuditChanges('inventory', 'product_image', { table: 'product_images', idParam: 'imageId' })
 @Controller('products/:id/images')
 export class ProductImagesController {
   constructor(
@@ -98,6 +100,7 @@ export class ProductImagesController {
     return (await this.service.setPrimary(this.connections.getClient(schema), id, imageId)).map(toDto);
   }
 
+  @AuditEntity('product', { action: 'images_reordered' })
   @Put('order')
   async reorder(
     @CurrentTenantSchema() schema: string,

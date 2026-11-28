@@ -26,7 +26,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
-@AuditChanges('accounting', 'accounting_settings')
+@AuditChanges('accounting', 'accounting_settings', { table: 'accounting_settings', singleton: true })
 @Controller('accounting-settings')
 export class AccountingSettingsController {
   constructor(

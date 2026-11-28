@@ -22,6 +22,7 @@ import { useTreasuryStatement } from '../api/queries';
 import { formatAmount, minorUnitsToDecimalString } from '../../../lib/money';
 import { downloadXlsx } from '../../../lib/xlsx';
 import { openPrint } from '../../../components/printing/print-button';
+import { DocumentHistory } from '../../../components/document/document-history';
 
 function monthStart(): string {
   const now = new Date();
@@ -161,6 +162,8 @@ export function TreasuryStatementPage() {
               </Table>
             </CardContent>
           </Card>
+          {/* Gap #58: who changed the treasury itself (account, branch, custody limit…). */}
+          <DocumentHistory entityType="treasury" entityId={s.treasury.id} />
         </>
       ) : null}
     </div>

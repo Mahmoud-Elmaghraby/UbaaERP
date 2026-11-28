@@ -20,6 +20,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { PurchaseReturnsService } from '../application/services/purchase-returns.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function returnToDto(purchaseReturn: PurchaseReturn): PurchaseReturnDto {
   return purchaseReturnSchema.parse(purchaseReturn);
@@ -35,6 +36,7 @@ function returnWithLinesToDto(purchaseReturn: PurchaseReturnWithLines): Purchase
  * PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a purchases.purchase_return event (confirm through the Outbox)')
 @Controller('purchase-returns')
 export class PurchaseReturnsController {
   constructor(

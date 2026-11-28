@@ -13,10 +13,12 @@ import { TreasuryVouchersService } from '../application/treasury-vouchers.servic
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Cash in / out of a POS drawer during its shift — used from the till, so a cashier's permission (migration 0113). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.POS)
+@AuditedByEvents('a drawer movement is a treasury voucher: treasury.voucher.posted through the Outbox')
 @Controller('pos-drawer')
 export class PosDrawerController {
   constructor(

@@ -17,6 +17,7 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { AmortisationSchedulesService } from '../application/services/amortisation-schedules.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 const postDueSchema = z.object({ scheduleId: z.string().uuid().optional() });
 
@@ -24,6 +25,7 @@ const postDueSchema = z.object({ scheduleId: z.string().uuid().optional() });
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'amortisation_schedule', { table: 'amortisation_schedules' })
 @Controller('amortisation-schedules')
 export class AmortisationSchedulesController {
   constructor(

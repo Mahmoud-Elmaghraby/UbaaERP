@@ -16,10 +16,12 @@ import { INVENTORY_PERMISSIONS as P } from '../../../shared/auth/inventory-permi
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { ProductImportService } from '../application/services/product-import.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** استيراد الأصناف من Excel — `dryRun: true` validates everything and rolls back. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(P.productsManage)
+@AuditedByEvents('import publishes inventory.product.imported')
 @Controller('products/import')
 export class ProductImportController {
   constructor(

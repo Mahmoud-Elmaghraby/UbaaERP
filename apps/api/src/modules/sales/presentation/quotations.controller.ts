@@ -27,6 +27,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { QuotationsService } from '../application/services/quotations.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function quotationToDto(quotation: Quotation): QuotationDto {
   return quotationSchema.parse(quotation);
@@ -43,6 +44,7 @@ function quotationWithLinesToDto(quotation: QuotationWithLines): QuotationWithLi
 /** Optional document-chain module — gated by PlanFeatureGuard (SALES_QUOTATIONS). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.SALES_QUOTATIONS)
+@AuditedByEvents('every write publishes a sales.quotation event')
 @Controller('quotations')
 export class QuotationsController {
   constructor(

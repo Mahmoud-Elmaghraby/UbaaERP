@@ -21,11 +21,13 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { CATALOG_READ_PERMISSIONS, INVENTORY_PERMISSIONS as P } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { ProductCatalogService } from '../application/services/product-catalog.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 const READ_PERMISSIONS = CATALOG_READ_PERMISSIONS;
 
 /** Product categories (tree) — readable by anyone who works with products, managed by inventory. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditChanges('inventory', 'product_category', { table: 'product_categories' })
 @Controller('product-categories')
 export class ProductCategoriesController {
   constructor(
@@ -69,6 +71,7 @@ export class ProductCategoriesController {
 
 /** Brands — same access rules as categories. */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditChanges('inventory', 'product_brand', { table: 'product_brands' })
 @Controller('product-brands')
 export class ProductBrandsController {
   constructor(

@@ -24,11 +24,13 @@ import { FiscalYearsService } from '../application/services/fiscal-years.service
 import { YearEndClosingService } from '../application/services/year-end-closing.service';
 import { AccountingPeriodsService } from '../application/services/accounting-periods.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** Gated behind PlanFeatureGuard (FEATURE_KEYS.ACCOUNTING) — see ChartOfAccountsController's class comment. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditedByEvents('every write publishes an accounting.fiscal_year event')
 @Controller('fiscal-years')
 export class FiscalYearsController {
   constructor(

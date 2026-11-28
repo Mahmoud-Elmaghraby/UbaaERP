@@ -16,7 +16,9 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { RolesService } from '../application/services/roles.service';
 import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
+@AuditedByEvents('RolesService records role.created / updated (permissions granted and revoked) / deleted')
 @Controller('roles')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('roles.manage')

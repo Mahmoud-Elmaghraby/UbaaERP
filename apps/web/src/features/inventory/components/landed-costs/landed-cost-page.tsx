@@ -9,6 +9,7 @@ import { Amount } from '../../../../components/amount';
 import { DocumentBody, DocumentHeaderBar, InfoGrid, SectionCard, TotalsPanel } from '../../../../components/document/document-layout';
 import { LandedCostAllocationsTable } from './landed-cost-allocations-table';
 import { LANDED_COSTS_PATH } from './landed-cost-paths';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 /** /inventory/landed-costs/:id — one applied landed cost and how it was spread. */
 export function LandedCostPage() {
@@ -74,7 +75,8 @@ export function LandedCostPage() {
           </>
         }
         side={
-          <TotalsPanel
+          <>
+            {<TotalsPanel
             title={t('inventory.landedCosts.summary')}
             rows={[
               { label: t('inventory.landedCosts.allocatedAmount'), value: <Amount value={capitalised} hideCurrency /> },
@@ -83,7 +85,9 @@ export function LandedCostPage() {
             totalLabel={t('inventory.landedCosts.totalCost')}
             totalValue={<Amount value={landedCost.totalCost.amountMinorUnits} hideCurrency />}
             currency={landedCost.totalCost.currency}
-          />
+          />}
+            {landedCost ? <DocumentHistory entityType="landed_cost" entityId={landedCost.id} /> : null}
+          </>
         }
       />
     </div>

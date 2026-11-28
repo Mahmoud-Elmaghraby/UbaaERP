@@ -25,6 +25,7 @@ import { SalesEventPublisher } from '../infrastructure/events/sales-event-publis
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function invoiceToDto(invoice: SalesInvoice): SalesInvoiceDto {
   return salesInvoiceSchema.parse(invoice);
@@ -48,6 +49,7 @@ export function invoiceWithLinesToDto(invoice: SalesInvoiceWithLines): SalesInvo
  * gate-able (see feature-catalog.ts's class comment).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('every write publishes a sales.sales_invoice event (post through the Outbox)')
 @Controller('sales-invoices')
 export class SalesInvoicesController {
   constructor(

@@ -27,6 +27,7 @@ import {
   setOpeningBalance,
 } from '../../../shared/statements/party-statements';
 import { SupplierLedgerSource } from '../infrastructure/statements/supplier-ledger.source';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /**
  * Supplier account statement, payables (balances + aging) and opening
@@ -34,6 +35,7 @@ import { SupplierLedgerSource } from '../infrastructure/statements/supplier-ledg
  * off. No PlanFeatureGuard: suppliers. balances are core Purchases, like Suppliers.
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AuditedByEvents('the opening balance writes the purchases.supplier.opening_balance_set Outbox event')
 @Controller()
 export class SupplierStatementsController {
   constructor(

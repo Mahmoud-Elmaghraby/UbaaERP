@@ -114,6 +114,19 @@ export class UsersService {
     }
   }
 
+  /** The audit's field format for a user edit (gap #58). */
+  private async userChanges(db: Kysely<TenantDatabase>, before: User, after: User): Promise<{ field: string; from?: unknown; to?: unknown; fromLabel?: string | null; toLabel?: string | null }[]> {
+    const fields: { field: string; from?: unknown; to?: unknown; fromLabel?: string | null; toLabel?: string | null }[] = [];
+    if (before.fullName !== after.fullName) fields.push({ field: 'full_name', from: before.fullName, to: after.fullName });
+    if (before.email !== after.email) fields.push({ field: 'email', from: before.email, to: after.email });
+    if (before.isActive !== after.isActive) fields.push({ field: 'is_active', from: before.isActive, to: after.isActive });
+    if (before.roleId !== after.roleId) {
+      const [was, now] = await Promise.all([this.roles.findById(db, before.roleId), this.roles.findById(db, after.roleId)]);
+      fields.push({ field: 'role_id', from: before.roleId, to: after.roleId, fromLabel: was?.name ?? null, toLabel: now?.name ?? null });
+    }
+    return fields;
+  }
+
   async update(
     db: Kysely<TenantDatabase>,
     id: string,
@@ -144,7 +157,8 @@ export class UsersService {
       action: 'user.updated',
       entityType: 'user',
       entityId: user.id,
-      metadata: { ...input },
+      // Gap #58: each changed field from → to; a role change carries both roles' names.
+      metadata: { fields: await this.userChanges(db, existing, user) },
     });
 
     // Deactivation alone does NOT invalidate a still-valid access token

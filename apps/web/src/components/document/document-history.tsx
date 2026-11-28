@@ -6,6 +6,7 @@ import { History } from 'lucide-react';
 import { useAuditLogs, useUsers } from '../../features/users-permissions/queries';
 import { formatDateTime } from '../../lib/format-date';
 import { auditActionLabel } from '../audit/audit-format';
+import { AuditChangeList } from '../audit/audit-change-list';
 
 /**
  * Who did what to one document, newest first (created, posted, cancelled,
@@ -46,6 +47,8 @@ function DocumentHistoryContent({ entityType, entityId }: { entityType: string; 
               <p className="text-xs text-muted-foreground">
                 {(log.userId && nameById.get(log.userId)) || t('history.system')} · {formatDateTime(log.createdAt)}
               </p>
+              {/* Gap #58: what changed, from what to what. */}
+              <AuditChangeList metadata={log.metadata} limit={8} className="mt-1" />
             </li>
           ))}
         </ol>

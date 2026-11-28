@@ -19,6 +19,7 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { FixedAssetsService } from '../application/services/fixed-assets.service';
+import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 const runDepreciationSchema = z.object({ through: z.string().date().optional() });
 
@@ -26,6 +27,7 @@ const runDepreciationSchema = z.object({ through: z.string().date().optional() }
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditChanges('accounting', 'fixed_asset', { table: 'fixed_assets' })
 @Controller('fixed-assets')
 export class FixedAssetsController {
   constructor(

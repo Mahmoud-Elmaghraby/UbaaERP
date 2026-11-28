@@ -18,7 +18,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'custom_field')
+@AuditChanges('settings', 'custom_field', { table: 'custom_field_definitions' })
 @Controller('custom-field-definitions')
 export class CustomFieldDefinitionsController {
   constructor(

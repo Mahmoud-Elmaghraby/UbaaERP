@@ -29,6 +29,7 @@ import { useBranchInfo } from '../../../../components/list/branch-column';
 import { ENTITY_ROUTES } from '../../../../lib/entity-routes';
 import { PURCH, PURCH_WRITE } from '../../../../lib/permissions';
 import { CREDIT_NOTES_LIST_PATH, FINANCIAL_DEBIT_NOTE_STATUS_VARIANT } from './financial-debit-note-status';
+import { DocumentHistory } from '../../../../components/document/document-history';
 
 /** One financial debit note: lines, totals, what it settled, and post / allocate / void. */
 export function FinancialDebitNotePage() {
@@ -288,7 +289,8 @@ export function FinancialDebitNotePage() {
           </>
         }
         side={
-          <TotalsPanel
+          <>
+            {<TotalsPanel
             title={t('purchases.financialDebitNotes.totals')}
             rows={[
               { label: t('purchases.financialDebitNotes.net'), value: formatMoney(note.netAmount.amountMinorUnits, currency) },
@@ -306,7 +308,9 @@ export function FinancialDebitNotePage() {
             ]}
             totalLabel={t('purchases.financialDebitNotes.total')}
             totalValue={formatMoney(note.totalAmount.amountMinorUnits, currency)}
-          />
+          />}
+            {note ? <DocumentHistory entityType="financial_debit_note" entityId={note.id} /> : null}
+          </>
         }
       />
     </div>

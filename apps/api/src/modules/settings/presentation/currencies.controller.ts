@@ -17,7 +17,7 @@ import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('settings.manage')
-@AuditChanges('settings', 'currency')
+@AuditChanges('settings', 'currency', { table: 'currencies', idParam: 'code', keyColumn: 'code' })
 @Controller('currencies')
 export class CurrenciesController {
   constructor(

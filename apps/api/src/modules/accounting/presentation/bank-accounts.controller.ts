@@ -23,6 +23,7 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { BankAccountsService } from '../application/services/bank-accounts.service';
 import { AccountingEventPublisher } from '../infrastructure/events/accounting-event-publisher';
 import { moneyToDto } from './money.mapper';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function toDto(bankAccount: BankAccount): BankAccountDto {
   return bankAccountSchema.parse({ ...bankAccount, openingBalance: moneyToDto(bankAccount.openingBalance) });
@@ -64,6 +65,7 @@ function registerToDto(register: BankAccountRegister): BankAccountRegisterDto {
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireAnyPermission('accounting.view', 'accounting.manage', 'accounting.periods')
 @RequireFeature(FEATURE_KEYS.ACCOUNTING)
+@AuditedByEvents('reconcile / unreconcile publish accounting.bank_account.line_reconciled / line_unreconciled')
 @Controller('bank-accounts')
 export class BankAccountsController {
   constructor(

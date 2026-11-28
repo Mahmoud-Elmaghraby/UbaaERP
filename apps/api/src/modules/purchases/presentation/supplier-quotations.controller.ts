@@ -25,6 +25,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { SupplierQuotationsService } from '../application/services/supplier-quotations.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
+import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function quotationToDto(quotation: SupplierQuotation): SupplierQuotationDto {
   return supplierQuotationSchema.parse(quotation);
@@ -40,6 +41,7 @@ function quotationWithLinesToDto(quotation: SupplierQuotationWithLines): Supplie
 /** Optional document-chain module — gated by PlanFeatureGuard (PURCHASES_SUPPLIER_QUOTATIONS). */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.PURCHASES_SUPPLIER_QUOTATIONS)
+@AuditedByEvents('every write publishes a purchases.supplier_quotation event')
 @Controller('supplier-quotations')
 export class SupplierQuotationsController {
   constructor(
