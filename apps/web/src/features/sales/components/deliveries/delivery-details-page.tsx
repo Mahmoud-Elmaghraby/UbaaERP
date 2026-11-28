@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
   toast,
+  useHasPermission,
 } from '@erp-platform/ui';
 import { CheckCircle2, FileQuestion, Undo2 } from 'lucide-react';
 
@@ -51,9 +52,11 @@ export function DeliveryDetailsPage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const { data: delivery, isLoading, isError } = useDelivery(id);
-  const { data: order } = useSalesOrder(delivery?.salesOrderId);
+  // A storekeeper with the delivery keys alone can't open orders, customers or invoices (gap #57).
+  const canViewSales = useHasPermission(SALES.view);
+  const { data: order } = useSalesOrder(canViewSales ? delivery?.salesOrderId : undefined);
   const { data: customer } = useCustomer(order?.customerId);
-  const { data: invoices } = useSalesInvoicesBySalesOrder(delivery?.salesOrderId);
+  const { data: invoices } = useSalesInvoicesBySalesOrder(canViewSales ? delivery?.salesOrderId : undefined);
   const { data: warehouses } = useWarehouses();
   const variantIndex = useVariantIndex();
   const confirmDelivery = useConfirmDelivery();
@@ -155,7 +158,7 @@ export function DeliveryDetailsPage() {
                       {t('sales.deliveries.cancel')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.deliveriesConfirm}>
                     <Button disabled={pending} onClick={() => void handleConfirm()}>
                       <CheckCircle2 />
                       {t('sales.deliveries.confirm')}
@@ -191,7 +194,7 @@ export function DeliveryDetailsPage() {
                         {customer.name}
                       </Link>
                     ) : (
-                      '—'
+                      (delivery.customerName ?? '—')
                     ),
                   },
                   {
@@ -201,7 +204,7 @@ export function DeliveryDetailsPage() {
                         {order.soNumber}
                       </Link>
                     ) : (
-                      '—'
+                      <span className="tabular">{delivery.salesOrderNumber ?? '—'}</span>
                     ),
                   },
                   {

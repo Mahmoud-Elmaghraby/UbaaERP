@@ -41,7 +41,7 @@ export class ReceivedChequesController {
   }
 
   @Post(':id/collect')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.paymentsPost)
   @HttpCode(HttpStatus.NO_CONTENT)
   async collect(
     @CurrentTenantSchema() schema: string,
@@ -53,7 +53,7 @@ export class ReceivedChequesController {
   }
 
   @Post(':id/bounce')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.paymentsPost)
   @HttpCode(HttpStatus.NO_CONTENT)
   async bounce(
     @CurrentTenantSchema() schema: string,

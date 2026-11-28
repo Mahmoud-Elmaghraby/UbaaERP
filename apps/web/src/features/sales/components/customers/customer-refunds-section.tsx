@@ -53,7 +53,7 @@ export function CustomerRefundAction({ customer }: { customer: CustomerDto }) {
   const [open, setOpen] = useState(false);
   if (!available || BigInt(available.amountMinorUnits) <= 0n) return null;
   return (
-    <Can permission={SALES.post}>
+    <Can permission={SALES.paymentsPost}>
       <Button variant="outline" onClick={() => setOpen(true)}>
         <HandCoins />
         {t('sales.customerRefunds.action')}

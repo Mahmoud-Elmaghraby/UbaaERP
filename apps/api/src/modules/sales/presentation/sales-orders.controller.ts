@@ -148,7 +148,7 @@ export class SalesOrdersController {
   }
 
   @Post(':id/confirm')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.ordersConfirm)
   async confirm(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

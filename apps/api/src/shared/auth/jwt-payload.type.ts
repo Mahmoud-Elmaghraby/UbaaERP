@@ -22,4 +22,10 @@ export interface JwtAccessPayload {
    * = every branch (an Owner, or a user given no branch). Enforced by BranchAccessInterceptor.
    */
   branchIds?: string[];
+  /**
+   * Migration 0146 (gap #61): present only for a user limited to their own sales records (no
+   * 'sales.view_all'); repId is their linked sales rep, null when none. Enforced by
+   * SalesScopeInterceptor. Like branchIds, a change needs a new login.
+   */
+  salesScope?: { repId: string | null };
 }

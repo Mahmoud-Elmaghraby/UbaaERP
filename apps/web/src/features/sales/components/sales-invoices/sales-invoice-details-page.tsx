@@ -253,7 +253,7 @@ export function SalesInvoiceDetailsPage() {
                       {t('sales.salesInvoices.cancel')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.invoicesPost}>
                     <Button
                       disabled={actions.isPending || creditBlocked || limitsBlocked}
                       title={creditBlocked ? t('sales.creditLimit.blockedHint') : limitsBlocked ? t('sales.limits.blockedHint') : undefined}

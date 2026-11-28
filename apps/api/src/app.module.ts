@@ -26,6 +26,7 @@ import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { TreasuryModule } from './modules/treasury/treasury.module';
 import { HrModule } from './modules/hr/hr.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { SalesScopeInterceptor } from './shared/sales-scope/sales-scope.interceptor';
 import { BranchAccessInterceptor } from './shared/branches/branch-access.interceptor';
 
 /**
@@ -87,6 +88,10 @@ import { BranchAccessInterceptor } from './shared/branches/branch-access.interce
   ],
   controllers: [HealthController],
   // Branch access (migration 0130) for every route; a no-op for users not limited to branches.
-  providers: [{ provide: APP_INTERCEPTOR, useClass: BranchAccessInterceptor }],
+  // Reps' own records (migration 0146); a no-op for users who see every sales record.
+  providers: [
+    { provide: APP_INTERCEPTOR, useClass: BranchAccessInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: SalesScopeInterceptor },
+  ],
 })
 export class AppModule {}

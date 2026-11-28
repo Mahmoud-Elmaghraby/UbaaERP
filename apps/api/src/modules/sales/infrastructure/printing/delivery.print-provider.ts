@@ -21,7 +21,7 @@ export class DeliveryPrintProvider implements PrintProvider {
   readonly documentType = 'delivery';
   readonly label = 'إذن تسليم';
   readonly paperSizes = ['a4'] as PrintProvider['paperSizes'];
-  readonly permissions = ['sales.view'];
+  readonly permissions = ['sales.view', 'sales.deliveries.view'];
 
   constructor(
     private readonly deliveries: DeliveriesService,

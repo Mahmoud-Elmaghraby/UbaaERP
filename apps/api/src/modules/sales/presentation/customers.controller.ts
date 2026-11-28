@@ -69,8 +69,8 @@ export class CustomersController {
     @CurrentUser() user: JwtAccessPayload,
     @Body(new ZodValidationPipe(customerImportRequestSchema)) body: CustomerImportRequestDto,
   ): Promise<CustomerImportResultDto> {
-    if (body.rows.some((row) => row.openingBalance?.trim()) && !user.permissions.includes(S.post)) {
-      throw new ForbiddenException(`Missing required permission(s): ${S.post}.`);
+    if (body.rows.some((row) => row.openingBalance?.trim()) && !user.permissions.includes(S.invoicesPost)) {
+      throw new ForbiddenException(`Missing required permission(s): ${S.invoicesPost}.`);
     }
     return this.importer.import(this.connections.getClient(schema), body, { schema, actorUserId: user.sub });
   }

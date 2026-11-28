@@ -2,6 +2,26 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-28: Sales role separation and reps' own records (#57, #61)
+- **#57, `sales.post` split in four** (every role that had it keeps all four):
+  - `sales.orders.confirm`: rep / sales supervisor;
+  - `sales.deliveries.confirm`: storekeeper;
+  - `sales.invoices.post`: invoices, returns, credit notes, opening balances, channel settlements (accountant);
+  - `sales.payments.post`: receipts, allocation, refunds, cheque collect / bounce (collector).
+- **Storekeeper view:** `sales.deliveries.view` shows delivery notes only (items, quantities, order number and customer name), with no invoices, prices or balances.
+- **#61, Odoo-style `sales.view_all`:** a user who does sales work without it sees only their own records:
+  - the customers of the sales rep linked to their user;
+  - documents on their rep, plus documents of their customers (collection follows the customer);
+  - with no linked rep, nothing.
+  - Every existing role with a sales or POS key got it. Owner is never limited.
+- **The rep's customers only:** the customer list, statements and balances are limited too. New customers and documents go on the rep's own rep; moving one to another rep is refused, and so is a bulk customer import.
+- **New role templates:** «مندوب (سجلاته بس)» without `view_all`, «محصّل» (receipts only). The storekeeper template gained the delivery keys.
+- **Competitors:**
+  - Odoo: Sales "User: Own Documents Only / All Documents" record rules; billing and inventory are separate groups.
+  - Daftra: per-document "own / all" permissions.
+  - Qoyod: visibility by location (branch) and per-action permissions; no own-records rule found.
+- **Known limit:** lists are still trimmed after the query, like branches; #59 moves both into SQL.
+
 ## 2026-11-24: HR reversals (#17, #18)
 - **Order of undoing:** Zoho's guarded order, with reversing documents instead of deletes:
   1. Void the salary payment.

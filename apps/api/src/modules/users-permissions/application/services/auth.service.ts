@@ -20,6 +20,7 @@ import { AuthenticationError } from '../errors';
 import { LoginLockoutService } from './login-lockout.service';
 import { OWNER_ROLE_ID } from '../../../../database/tenant/well-known-ids';
 import { USER_BRANCH_ACCESS_REPOSITORY, type UserBranchAccessRepository } from '../ports/user-branch-access.repository';
+import { resolveSalesScope } from '../../../../shared/sales-scope/sales-scope';
 
 const REFRESH_TOKEN_TTL_DAYS = Number(process.env.JWT_REFRESH_TTL_DAYS ?? 30);
 const REFRESH_TOKEN_BYTES = 48;
@@ -268,6 +269,7 @@ export class AuthService {
       this.branchAccess ? this.branchAccess.listBranchIdsForUser(db, userId) : Promise.resolve([] as string[]),
     ]);
     const permissions = role?.permissionKeys ?? [];
+    const salesScope = await resolveSalesScope(db, userId, permissions, roleId === OWNER_ROLE_ID);
 
     const payload: JwtAccessPayload = {
       sub: userId,
@@ -278,6 +280,7 @@ export class AuthService {
       disabledFeatures,
       // An Owner is never limited to branches.
       branchIds: roleId === OWNER_ROLE_ID ? [] : branchRows,
+      ...(salesScope ? { salesScope } : {}),
     };
     const accessToken = this.jwtService.sign(payload);
 

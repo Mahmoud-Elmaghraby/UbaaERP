@@ -84,8 +84,10 @@ describe('Audit trail and user management (integration, real Postgres)', () => {
     const keys = (await db.selectFrom('permissions').select('key').execute()).map((r) => r.key);
     expect(keys).not.toContain('sales.manage');
     expect(keys).not.toContain('purchases.manage');
+    // Migration 0146 split 'sales.post' in turn (gap #57) and added sales.view_all (gap #61).
+    expect(keys).not.toContain('sales.post');
     const owner = await new KyselyRoleRepository().findById(db, OWNER_ROLE_ID);
-    for (const key of ['sales.view', 'sales.create', 'sales.post', 'sales.cancel', 'sales.reports.view', 'sales.settings.manage', 'pos.use', 'purchases.view', 'purchases.post']) {
+    for (const key of ['sales.view', 'sales.create', 'sales.orders.confirm', 'sales.deliveries.view', 'sales.deliveries.confirm', 'sales.invoices.post', 'sales.payments.post', 'sales.view_all', 'sales.cancel', 'sales.reports.view', 'sales.settings.manage', 'pos.use', 'purchases.view', 'purchases.post']) {
       expect(owner?.permissionKeys).toContain(key);
     }
   });

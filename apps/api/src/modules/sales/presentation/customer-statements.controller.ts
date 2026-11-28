@@ -71,7 +71,7 @@ export class CustomerStatementsController {
   }
 
   @Put('customers/:id/opening-balance')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   setOpeningBalance(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

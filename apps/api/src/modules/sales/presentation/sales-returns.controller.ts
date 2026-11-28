@@ -101,7 +101,7 @@ export class SalesReturnsController {
    * includes the auto-generated credit note's id.
    */
   @Post(':id/confirm')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   async confirm(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

@@ -61,6 +61,7 @@ API modules (`apps/api/src/modules`):
 | Party statements | `shared/statements` (customer / supplier ledgers, aging, balances) | |
 | Printing | One `PrintProvider` per document type, registered in the central print service. `PrintProvider.feature` gates plan modules | `shared/printing` |
 | Branches | `resolveBranchId`, `branchOfSource`, `mainBranchId`; the global `BranchAccessInterceptor` (route → table map, list filters, 403 `BRANCH.ACCESS_DENIED`) | `shared/branches/` |
+| Reps' own records | `salesScope` in the JWT (no `sales.view_all` → limited to the linked rep); the global `SalesScopeInterceptor` (route → table map, owned request keys, list filters, 403 `SALES.SCOPE_DENIED`) | `shared/sales-scope/` |
 | Stock availability | `StockAvailabilityChecker` (per-item advisory lock + pending outbox quantities) | `shared/catalog/stock-availability-checker.ts` |
 | Taxes | the tax engine (rules, document line taxes, withholding) | `shared/taxes` |
 | Audit trail | `DomainAuditListener` (sales, purchases, inventory, accounting, settings, hr events); `@AuditChanges(module, entity)` on config controllers | users-permissions module |

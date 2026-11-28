@@ -14,7 +14,7 @@ import { CurrentUser } from '../../../shared/auth/current-user.decorator';
 import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { JwtAuthGuard } from '../../../shared/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../../shared/auth/permissions.guard';
-import { RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
+import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/require-permissions.decorator';
 import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
@@ -24,11 +24,11 @@ import { DeliveriesService } from '../application/services/deliveries.service';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 
-function deliveryToDto(delivery: Delivery): DeliveryDto {
+function deliveryToDto(delivery: Delivery & { salesOrderNumber?: string; customerName?: string }): DeliveryDto {
   return deliverySchema.parse(delivery);
 }
 
-export function deliveryWithLinesToDto(delivery: DeliveryWithLines): DeliveryWithLinesDto {
+export function deliveryWithLinesToDto(delivery: DeliveryWithLines & { salesOrderNumber?: string; customerName?: string }): DeliveryWithLinesDto {
   return deliveryWithLinesSchema.parse(delivery);
 }
 
@@ -44,7 +44,7 @@ export class DeliveriesController {
   ) {}
 
   @Get()
-  @RequirePermissions(S.view)
+  @RequireAnyPermission(S.view, S.deliveriesView)
   async list(
     @CurrentTenantSchema() schema: string,
     @Query('salesOrderId') salesOrderId?: string,
@@ -53,18 +53,20 @@ export class DeliveriesController {
     const deliveries = salesOrderId
       ? await this.service.listBySalesOrderId(db, salesOrderId)
       : await this.service.list(db);
-    return deliveries.map(deliveryToDto);
+    const heads = await this.service.orderHeads(db, deliveries.map((delivery) => delivery.salesOrderId));
+    return deliveries.map((delivery) => deliveryToDto({ ...delivery, ...heads.get(delivery.salesOrderId) }));
   }
 
   @Get(':id')
-  @RequirePermissions(S.view)
+  @RequireAnyPermission(S.view, S.deliveriesView)
   async getById(
     @CurrentTenantSchema() schema: string,
     @Param('id') id: string,
   ): Promise<DeliveryWithLinesDto> {
     const db = this.connections.getClient(schema);
     const delivery = await this.service.getById(db, id);
-    return deliveryWithLinesToDto(delivery);
+    const heads = await this.service.orderHeads(db, [delivery.salesOrderId]);
+    return deliveryWithLinesToDto({ ...delivery, ...heads.get(delivery.salesOrderId) });
   }
 
   @Post()
@@ -93,7 +95,7 @@ export class DeliveriesController {
    * 'sales.delivery.confirmed' on the Event Bus, on its own schedule.
    */
   @Post(':id/confirm')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.deliveriesConfirm)
   async confirm(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

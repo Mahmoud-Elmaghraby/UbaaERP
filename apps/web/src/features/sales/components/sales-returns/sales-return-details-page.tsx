@@ -159,7 +159,7 @@ export function SalesReturnDetailsPage() {
                       {t('sales.salesReturns.cancel')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.invoicesPost}>
                     <Button disabled={pending} onClick={() => void handleConfirm()}>
                       <CheckCircle2 />
                       {t('sales.salesReturns.confirm')}

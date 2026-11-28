@@ -156,7 +156,7 @@ export function FinancialCreditNotePage() {
                       {t('sales.financialCreditNotes.cancel')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.invoicesPost}>
                     <Button
                       disabled={action.isPending}
                       onClick={() =>
@@ -259,7 +259,7 @@ export function FinancialCreditNotePage() {
                 </table>
               )}
               {note.status === 'posted' && unallocated > 0n && openInvoices.length > 0 ? (
-                <Can permission={SALES.post}>
+                <Can permission={SALES.invoicesPost}>
                   <div className="flex flex-col gap-3 border-t px-5 py-4">
                     <p className="text-sm font-medium">
                       {t('sales.financialCreditNotes.allocateRemaining', { amount: formatMoney(unallocated.toString(), currency) })}

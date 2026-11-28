@@ -313,7 +313,7 @@ export function ChequesPage() {
             chequeNumber: cheque.chequeNumber,
           };
           return (
-            <Can permission={SALES.post}>
+            <Can permission={SALES.paymentsPost}>
               <div
                 className="flex justify-end gap-1.5"
                 onClick={(event) => event.stopPropagation()}

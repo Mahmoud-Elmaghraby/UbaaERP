@@ -163,7 +163,7 @@ export class SalesInvoicesController {
    * on its own schedule.
    */
   @Post(':id/post')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   async post(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

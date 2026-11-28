@@ -148,7 +148,7 @@ export class PaymentsReceivedController {
    * Bus, on its own schedule.
    */
   @Post(':id/post')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.paymentsPost)
   async post(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
@@ -168,7 +168,7 @@ export class PaymentsReceivedController {
    * PaymentsReceivedService.allocate() itself (CLAUDE.md §2.7).
    */
   @Post(':id/allocate')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.paymentsPost)
   async allocate(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

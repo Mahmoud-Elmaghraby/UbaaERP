@@ -58,7 +58,7 @@ export class CustomerRefundsController {
 
   @Post()
   @CheckDocumentDates('refundDate')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.paymentsPost)
   create(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

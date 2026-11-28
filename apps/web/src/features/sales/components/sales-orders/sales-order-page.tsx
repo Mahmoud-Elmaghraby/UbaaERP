@@ -273,7 +273,7 @@ export function SalesOrderPage() {
                         </Link>
                       </Button>
                     </Can>
-                    <Can permission={SALES.post}>
+                    <Can permission={SALES.ordersConfirm}>
                       <Button
                         disabled={busy || creditBlocked || limitsBlocked}
                         title={creditBlocked ? t('sales.creditLimit.blockedHint') : limitsBlocked ? t('sales.limits.blockedHint') : undefined}

@@ -57,6 +57,22 @@ export class DeliveriesService {
     return this.deliveries.listBySalesOrderId(db, salesOrderId);
   }
 
+  /**
+   * The order number and customer of each delivery's order — so a storekeeper with
+   * 'sales.deliveries.view' alone (gap #57) knows what goes to whom without opening orders.
+   */
+  async orderHeads(db: Kysely<TenantDatabase>, salesOrderIds: string[]): Promise<Map<string, { salesOrderNumber: string; customerName: string }>> {
+    const ids = [...new Set(salesOrderIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .selectFrom('sales_orders as o')
+      .innerJoin('customers as c', 'c.id', 'o.customer_id')
+      .select(['o.id', 'o.so_number', 'c.name'])
+      .where('o.id', 'in', ids)
+      .execute();
+    return new Map(rows.map((row) => [row.id, { salesOrderNumber: row.so_number, customerName: row.name }]));
+  }
+
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<DeliveryWithLines> {
     const delivery = await this.deliveries.findById(db, id);
     if (!delivery) throw entityNotFound('DELIVERY', id);

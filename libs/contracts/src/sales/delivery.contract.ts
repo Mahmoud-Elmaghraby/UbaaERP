@@ -35,6 +35,9 @@ export const deliverySchema = z.object({
   customFields: z.record(z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Read side only (gap #57): the order's number and customer, for a storekeeper who can't open orders. */
+  salesOrderNumber: z.string().optional(),
+  customerName: z.string().optional(),
 });
 export type DeliveryDto = z.infer<typeof deliverySchema>;
 

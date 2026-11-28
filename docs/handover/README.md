@@ -1,6 +1,6 @@
 # Ubaa ERP: project handover
 
-**As of 2026-11-28, repo HEAD `c002f50`, last tenant migration `0145_hr_reversals`.**
+**As of 2026-11-28, repo HEAD `c002f50`, last tenant migration `0146_sales_role_separation`.**
 
 Read this folder first in any new Claude account or session, or when a new developer joins. It replaces the Claude Project "ERPplatform" on the old account. That project's docs do not move to a new account, so everything that matters from them is written down here. The repo alone is enough to continue the work.
 
@@ -13,7 +13,7 @@ Read this folder first in any new Claude account or session, or when a new devel
 | 4 | [02-architecture-and-conventions.md](02-architecture-and-conventions.md) | How the code is built, and the shared pieces to reuse |
 | 5 | [03-modules-and-features.md](03-modules-and-features.md) | What each module does today |
 | 6 | [04-accounting-postings.md](04-accounting-postings.md) | Every automatic journal entry, and how corrections and reversals work |
-| 7 | [05-migrations.md](05-migrations.md) | All 144 tenant migrations, one line each |
+| 7 | [05-migrations.md](05-migrations.md) | All 145 tenant migrations, one line each |
 | 8 | [06-gap-tracker.md](06-gap-tracker.md) | The 111-finding pre-go-live audit, with the status of each finding |
 | 9 | [07-decisions-log.md](07-decisions-log.md) | The user's decisions, with dates |
 | 10 | [08-dev-ops-delivery.md](08-dev-ops-delivery.md) | Dev setup, demo server, desktop installer, cloud test harness, how changes reach the PC |
@@ -27,16 +27,16 @@ Read this folder first in any new Claude account or session, or when a new devel
 - **Product:** **Ubaa**, an Egyptian Arabic-first ERP.
   - Web: multi-tenant SaaS, schema per tenant.
   - Windows desktop: Electron with its own PostgreSQL, fully offline.
-- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0145 have not been released to them yet; an upgrade rehearsal with data is needed first.
+- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0146 have not been released to them yet; an upgrade rehearsal with data is needed first.
 - **Main prospect:** the candy and chocolate distributor **"العمدة"** (Alomda).
   - Quote TC-2026-001: 150,000 EGP. The user is reviewing the contract with a lawyer.
   - Demo: https://ubaa.tcronix.com, company `alomda`, login `owner@alomda.demo` / `Demo@2026`.
   - Target: stage A go-live. The plan said 2026-11-30, and the date is slipping.
 - **Current work:** wave A of the gap tracker, the fixes needed before go-live.
-  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18) and the stock branch bypass (#31).
+  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18), the stock branch bypass (#31) and sales role separation / reps' own records (#57, #61).
 
 ## The very next step
-Gap **#57 / #61: sales role separation and reps' "own records only".** (#31, the branch bypass on manual stock movements, was closed on 2026-11-28.)
+Gap **#58: audit trail gaps** (treasury, customer edits, price lists, prices). (#57 / #61, sales role separation and reps' own records, were closed on 2026-11-28, migration 0146.)
 
 How each step is done:
 1. Benchmark against Odoo / Daftra / Qoyod / Wafeq.

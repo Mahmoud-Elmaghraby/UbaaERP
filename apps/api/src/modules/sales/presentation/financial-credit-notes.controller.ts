@@ -93,7 +93,7 @@ export class FinancialCreditNotesController {
 
   /** No events.publish(): the service writes 'sales.financial_credit_note.posted' to the Outbox (§2.7). */
   @Post(':id/post')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   async post(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
@@ -103,7 +103,7 @@ export class FinancialCreditNotesController {
   }
 
   @Post(':id/allocate')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   async allocate(
     @CurrentTenantSchema() schema: string,
     @Param('id') id: string,

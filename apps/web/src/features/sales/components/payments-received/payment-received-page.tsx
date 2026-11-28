@@ -202,7 +202,7 @@ export function PaymentReceivedPage() {
               ) : null}
               {chequeInHand ? (
                 <>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.paymentsPost}>
                     <Button
                       variant="ghost"
                       className="text-danger hover:bg-danger-soft hover:text-danger"
@@ -212,7 +212,7 @@ export function PaymentReceivedPage() {
                       {t('cheques.actions.bounce')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.paymentsPost}>
                     <Button onClick={() => chequeActions.open('collect', chequeTarget)}>
                       <Landmark />
                       {t('cheques.actions.collect')}
@@ -239,7 +239,7 @@ export function PaymentReceivedPage() {
                       {t('sales.paymentsReceived.cancel')}
                     </Button>
                   </Can>
-                  <Can permission={SALES.post}>
+                  <Can permission={SALES.paymentsPost}>
                     <Button disabled={actions.isPending} onClick={() => void actions.post(payment.id)}>
                       <CheckCircle2 />
                       {t('sales.paymentsReceived.post')}
@@ -396,7 +396,7 @@ export function PaymentReceivedPage() {
                   title={t('sales.paymentsReceived.allocateRemainder')}
                   description={t('sales.paymentsReceived.allocateHint')}
                   actions={
-                    <Can permission={SALES.post}>
+                    <Can permission={SALES.paymentsPost}>
                       <Button
                         type="button"
                         disabled={allocate.isPending || allocationsTotal(drafts) === 0n}

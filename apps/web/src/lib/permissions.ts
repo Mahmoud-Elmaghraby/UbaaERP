@@ -22,7 +22,14 @@ export const INV = {
 export const SALES = {
   view: 'sales.view',
   create: 'sales.create',
-  post: 'sales.post',
+  /** Migration 0146 split the old 'sales.post' by who does the work (gap #57). */
+  ordersConfirm: 'sales.orders.confirm',
+  deliveriesConfirm: 'sales.deliveries.confirm',
+  invoicesPost: 'sales.invoices.post',
+  paymentsPost: 'sales.payments.post',
+  deliveriesView: 'sales.deliveries.view',
+  /** Without it the server shows only the user's own sales rep's records (gap #61). */
+  viewAll: 'sales.view_all',
   cancel: 'sales.cancel',
   reportsView: 'sales.reports.view',
   settingsManage: 'sales.settings.manage',
@@ -62,10 +69,10 @@ export const HR = {
 export const ANY_HR_PERMISSION: string[] = Object.values(HR);
 
 /** Any document action at all — the header area that holds the individual buttons. */
-export const SALES_WRITE: string[] = [SALES.create, SALES.post, SALES.cancel];
+export const SALES_WRITE: string[] = [SALES.create, SALES.ordersConfirm, SALES.deliveriesConfirm, SALES.invoicesPost, SALES.paymentsPost, SALES.cancel];
 export const PURCH_WRITE: string[] = [PURCH.create, PURCH.post, PURCH.cancel];
 /** Shows the module in the sidebar. */
-export const ANY_SALES_PERMISSION: string[] = [SALES.view, SALES.reportsView, SALES.settingsManage];
+export const ANY_SALES_PERMISSION: string[] = [SALES.view, SALES.reportsView, SALES.settingsManage, SALES.deliveriesView];
 export const ANY_PURCHASES_PERMISSION: string[] = [PURCH.view, PURCH.reportsView, PURCH.settingsManage];
 
 /** Any inventory permission at all — shows the Inventory section in the sidebar. */

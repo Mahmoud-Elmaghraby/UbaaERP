@@ -7,9 +7,7 @@ import { Badge, Button, Can, DataTable, PageHeader } from '@erp-platform/ui';
 import { Plus } from 'lucide-react';
 
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
-import { useCustomers } from '../../api/customers/queries';
 import { useDeliveries } from '../../api/deliveries/queries';
-import { useSalesOrders } from '../../api/sales-orders/queries';
 import { StatusTabs } from '../../../../components/list/status-tabs';
 import { formatDate } from '../../../../lib/format-date';
 import { DELIVERIES_PATH, DELIVERY_STATUS_VARIANT, deliveryStatusLabelKey } from './delivery-status';
@@ -31,24 +29,18 @@ export function DeliveriesPage() {
   const [params, setParams] = useSearchParams();
   const status = (params.get('status') as StatusTab | null) ?? 'all';
   const { data: deliveries, isLoading } = useDeliveries();
-  const { data: salesOrders } = useSalesOrders();
-  const { data: customers } = useCustomers();
   const { data: warehouses } = useWarehouses();
 
   const rows = useMemo<DeliveryRow[]>(() => {
-    const soById = new Map((salesOrders ?? []).map((so) => [so.id, so]));
-    const customerById = new Map((customers ?? []).map((c) => [c.id, c.name]));
     const warehouseById = new Map((warehouses ?? []).map((w) => [w.id, w.name]));
-    return (deliveries ?? []).map((delivery) => {
-      const order = soById.get(delivery.salesOrderId);
-      return {
-        ...delivery,
-        soNumber: order?.soNumber ?? '—',
-        customerName: (order && customerById.get(order.customerId)) ?? '—',
-        warehouseName: warehouseById.get(delivery.warehouseId) ?? '—',
-      };
-    });
-  }, [deliveries, salesOrders, customers, warehouses]);
+    // The API sends the order number and customer with each delivery, so a storekeeper who can't open orders sees them.
+    return (deliveries ?? []).map((delivery) => ({
+      ...delivery,
+      soNumber: delivery.salesOrderNumber ?? '—',
+      customerName: delivery.customerName ?? '—',
+      warehouseName: warehouseById.get(delivery.warehouseId) ?? '—',
+    }));
+  }, [deliveries, warehouses]);
 
   const counts = useMemo(() => {
     const result: Partial<Record<StatusTab, number>> = { all: rows.length };

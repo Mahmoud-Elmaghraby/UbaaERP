@@ -9,7 +9,15 @@
 export const SALES_PERMISSIONS = {
   view: 'sales.view',
   create: 'sales.create',
-  post: 'sales.post',
+  /** Migration 0146 split the old 'sales.post' by who does the work (gap #57). */
+  ordersConfirm: 'sales.orders.confirm',
+  deliveriesConfirm: 'sales.deliveries.confirm',
+  invoicesPost: 'sales.invoices.post',
+  paymentsPost: 'sales.payments.post',
+  /** Delivery notes only — a storekeeper without sales.view's invoices, prices and balances. */
+  deliveriesView: 'sales.deliveries.view',
+  /** Odoo's "All Documents": without it a user sees only their own sales rep's records (gap #61). */
+  viewAll: 'sales.view_all',
   cancel: 'sales.cancel',
   reportsView: 'sales.reports.view',
   settingsManage: 'sales.settings.manage',

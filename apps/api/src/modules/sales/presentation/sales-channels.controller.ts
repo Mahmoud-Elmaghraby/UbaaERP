@@ -100,7 +100,7 @@ export class SalesChannelsController {
   }
 
   @Patch('channel-settlements/:id/post')
-  @RequirePermissions(S.post)
+  @RequirePermissions(S.invoicesPost)
   postSettlement(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,

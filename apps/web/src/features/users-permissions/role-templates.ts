@@ -8,18 +8,25 @@ export interface RoleTemplate {
 }
 
 const INVENTORY_READ = ['inventory.products.view', 'inventory.stock.view'];
+/** The four keys migration 0146 split 'sales.post' into (gap #57). */
+const SALES_POSTING = ['sales.orders.confirm', 'sales.deliveries.confirm', 'sales.invoices.post', 'sales.payments.post'];
 
 export const ROLE_TEMPLATES: RoleTemplate[] = [
-  { key: 'cashier', permissionKeys: ['pos.use', ...INVENTORY_READ] },
+  { key: 'cashier', permissionKeys: ['pos.use', 'sales.view_all', ...INVENTORY_READ] },
   {
     key: 'storeSupervisor',
-    permissionKeys: ['pos.use', 'pos.supervise', 'sales.view', 'sales.create', 'sales.post', 'sales.override_credit_limit', 'sales.override_limits', 'sales.reports.view', ...INVENTORY_READ, 'inventory.reports.view'],
+    permissionKeys: ['pos.use', 'pos.supervise', 'sales.view', 'sales.view_all', 'sales.create', ...SALES_POSTING, 'sales.override_credit_limit', 'sales.override_limits', 'sales.reports.view', ...INVENTORY_READ, 'inventory.reports.view'],
   },
-  { key: 'salesperson', permissionKeys: ['sales.view', 'sales.create', ...INVENTORY_READ] },
+  // No 'sales.view_all': a rep sees only their own customers and documents (gap #61).
+  { key: 'salesperson', permissionKeys: ['sales.view', 'sales.create', 'sales.orders.confirm', ...INVENTORY_READ] },
+  // Receipts and cheques only — no invoice posting (gap #57).
+  { key: 'collector', permissionKeys: ['sales.view', 'sales.view_all', 'sales.payments.post'] },
   {
     key: 'storekeeper',
     permissionKeys: [
       ...INVENTORY_READ,
+      'sales.deliveries.view',
+      'sales.deliveries.confirm',
       'inventory.movements.manage',
       'inventory.transfers.manage',
       'inventory.counts.manage',
@@ -41,7 +48,9 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'treasury.manage',
       'treasury.vouchers.manage',
       'sales.view',
-      'sales.post',
+      'sales.view_all',
+      'sales.invoices.post',
+      'sales.payments.post',
       'sales.reports.view',
       'purchases.view',
       'purchases.post',
@@ -52,7 +61,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   },
   {
     key: 'viewer',
-    permissionKeys: ['sales.view', 'sales.reports.view', 'purchases.view', 'purchases.reports.view', 'treasury.view', ...INVENTORY_READ, 'inventory.reports.view', 'audit_logs.view'],
+    permissionKeys: ['sales.view', 'sales.view_all', 'sales.reports.view', 'purchases.view', 'purchases.reports.view', 'treasury.view', ...INVENTORY_READ, 'inventory.reports.view', 'audit_logs.view'],
   },
   { key: 'hrOfficer', permissionKeys: ['hr.employees.view', 'hr.employees.manage', 'hr.salaries.view', 'hr.salaries.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.leaves.view', 'hr.leaves.manage', 'hr.leaves.approve', 'hr.loans.view', 'hr.loans.manage', 'hr.payroll.view', 'hr.payroll.manage'] },
   // Everything except running the system itself (users, roles, settings).
