@@ -145,7 +145,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
 
     let payments = db
       .selectFrom('supplier_payments')
-      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason'])
+      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason', 'settlement_discount_amount'])
       .where('status', 'in', ['posted', 'voided']);
     if (ids) payments = payments.where('supplier_id', 'in', ids);
     for (const payment of await payments.execute()) {
@@ -161,7 +161,23 @@ export class SupplierLedgerSource implements PartyLedgerSource {
         dueDate: null,
         sequence: payment.created_at.toISOString(),
       });
-      // A voided payment (migration 0141) stays on the statement; we owe the amount again from the void date.
+      // Early-payment discount the supplier gave with the payment (migration 0151): settles like cash, no money moved.
+      const discount = BigInt(payment.settlement_discount_amount ?? '0');
+      if (discount !== 0n) {
+        entries.push({
+          partyId: payment.supplier_id,
+          currency: payment.amount_currency,
+          date: payment.payment_date ?? localIsoDate(payment.created_at),
+          kind: 'settlement_discount',
+          documentId: payment.id,
+          number: payment.payment_number,
+          reference: null,
+          amountMinor: -discount,
+          dueDate: null,
+          sequence: `${payment.created_at.toISOString()}~`,
+        });
+      }
+      // A voided payment (migration 0141) stays on the statement; we owe the amount (and its discount) again from the void date.
       if (payment.status === 'voided') {
         const voidDate = toIsoDay(payment.void_date ?? payment.created_at);
         entries.push({
@@ -172,7 +188,7 @@ export class SupplierLedgerSource implements PartyLedgerSource {
           documentId: payment.id,
           number: payment.payment_number,
           reference: payment.void_reason,
-          amountMinor: BigInt(payment.amount_amount),
+          amountMinor: BigInt(payment.amount_amount) + discount,
           dueDate: null,
           sequence: `${voidDate}T23:59:59`,
         });

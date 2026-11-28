@@ -31,11 +31,13 @@ import {
   type SupplierPayment,
   type SupplierPaymentAllocation,
   type SupplierPaymentWithAllocations,
+  supplierCashPart,
 } from '../../domain/supplier-payment.entity';
 import { BusinessRuleError, isPostgresForeignKeyViolation } from '../errors';
 import { assertDocumentDate, toIsoDay } from '../../../../shared/time/document-date-guard';
+import { assertMappingsConfigured } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
 
-type AllocationRequest = { purchaseInvoiceId: string; allocatedAmount: Money };
+type AllocationRequest = { purchaseInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
 function allocationsMetadata(allocations: SupplierPaymentAllocation[]) {
   return allocations.map((a) => ({
@@ -67,6 +69,17 @@ function allocationsMetadata(allocations: SupplierPaymentAllocation[]) {
  * credited to it (readPurchaseInvoiceBalances); and the allocations
  * can't exceed the amount available on this payment.
  */
+/**
+ * With Accounting on, a settlement discount needs its «خصم مكتسب» account now — not as a failed posting later
+ * (accounting_settings.purchase_allowances_account_id, 0143; migration 0151).
+ */
+async function assertDiscountAccount(db: Kysely<TenantDatabase>): Promise<void> {
+  const accounting = await db.selectFrom('tenant_feature_toggles').select('enabled').where('feature_key', '=', 'accounting').executeTakeFirst();
+  if (accounting?.enabled !== false) {
+    await assertMappingsConfigured(db, [{ column: 'purchase_allowances_account_id', label: 'خصم مكتسب' }]);
+  }
+}
+
 @Injectable()
 export class SupplierPaymentsService {
   constructor(
@@ -159,12 +172,21 @@ export class SupplierPaymentsService {
           },
         );
       }
+      const discount = allocation.settlementDiscount;
+      if (discount && !discount.isZero()) {
+        if (discount.currency !== currency || discount.isNegative() || discount.greaterThan(allocation.allocatedAmount)) {
+          throw new BusinessRuleError('A settlement discount must be between zero and the amount settled on its invoice.', {
+            code: 'SUPPLIER_PAYMENT.SETTLEMENT_DISCOUNT_INVALID',
+          });
+        }
+      }
       const running = requestedByInvoice.get(allocation.purchaseInvoiceId);
       requestedByInvoice.set(
         allocation.purchaseInvoiceId,
         running ? running.add(allocation.allocatedAmount) : allocation.allocatedAmount,
       );
-      totalRequested = totalRequested.add(allocation.allocatedAmount);
+      // The ceiling is cash: a settlement discount settles the invoice without money.
+      totalRequested = totalRequested.add(supplierCashPart(allocation));
     }
     if (totalRequested.greaterThan(ceiling)) {
       throw new BusinessRuleError(
@@ -240,6 +262,11 @@ export class SupplierPaymentsService {
 
     const allocationInputs = input.allocations ?? [];
     await this.validateAllocations(db, input.supplierId, input.amount.currency, input.amount, allocationInputs);
+    const settlementDiscount = allocationInputs.reduce(
+      (sum, a) => (a.settlementDiscount ? sum.add(a.settlementDiscount) : sum),
+      Money.zero(input.amount.currency),
+    );
+    if (!settlementDiscount.isZero()) await assertDiscountAccount(db);
     if (input.endorsedChequeId) {
       await this.assertEndorsable(db, input.endorsedChequeId, input.amount);
     } else if (input.paymentMethod === 'check' && (!input.cheque?.number?.trim() || !input.cheque.dueDate)) {
@@ -265,6 +292,7 @@ export class SupplierPaymentsService {
           paymentMethod: input.endorsedChequeId ? 'check' : input.paymentMethod,
           referenceNumber: input.referenceNumber ?? null,
           amount: input.amount,
+          settlementDiscount,
           treasuryId,
           notes: input.notes ?? null,
           customFields: input.customFields ?? {},
@@ -359,6 +387,11 @@ export class SupplierPaymentsService {
           treasuryId: updated.treasuryId,
           endorsedChequeId: updated.endorsedChequeId,
           amount: { amountMinorUnits: updated.amount.toMinorUnits().toString(), currency: updated.amount.currency },
+          // Migration 0151: Dr payables / Cr «خصم مكتسب», no cash.
+          settlementDiscount: {
+            amountMinorUnits: updated.settlementDiscount.toMinorUnits().toString(),
+            currency: updated.settlementDiscount.currency,
+          },
           allocations: allocationsMetadata(allocations),
         },
         occurredAt: new Date(),

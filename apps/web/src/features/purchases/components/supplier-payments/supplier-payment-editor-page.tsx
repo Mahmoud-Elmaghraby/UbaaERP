@@ -113,6 +113,8 @@ function SupplierPaymentEditor() {
   const [chequeErrors, setChequeErrors] = useState<ChequeDraftErrors>({});
   const [endorsedChequeId, setEndorsedChequeId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<AllocationDrafts>({});
+  // Early-payment discount the supplier gives per invoice («خصم مكتسب») — settles without cash (migration 0151).
+  const [discounts, setDiscounts] = useState<AllocationDrafts>({});
   const [error, setError] = useState<string | null>(null);
   const submitIntent = useRef<'draft' | 'post'>('draft');
   const preselected = useRef(false);
@@ -194,6 +196,7 @@ function SupplierPaymentEditor() {
     if (picked.amount.currency !== form.getValues('currency')) {
       form.setValue('currency', picked.amount.currency);
       setDrafts({});
+      setDiscounts({});
     }
   }
 
@@ -221,7 +224,7 @@ function SupplierPaymentEditor() {
       chequePayload = prepared.cheque;
     }
     setChequeErrors({});
-    const allocations = prepareAllocations(drafts, invoices, values.currency, amount);
+    const allocations = prepareAllocations(drafts, invoices, values.currency, amount, discounts);
     if (allocations === null) {
       setError(t('purchases.supplierPayments.allocationsOverError'));
       return;
@@ -242,7 +245,11 @@ function SupplierPaymentEditor() {
         customFields: values.customFields,
         allocations:
           allocations.length > 0
-            ? allocations.map((a) => ({ purchaseInvoiceId: a.invoiceId, allocatedAmount: a.allocatedAmount }))
+            ? allocations.map((a) => ({
+                purchaseInvoiceId: a.invoiceId,
+                allocatedAmount: a.allocatedAmount,
+                ...(a.settlementDiscount ? { settlementDiscount: a.settlementDiscount } : {}),
+              }))
             : undefined,
       });
       toast.success(t('purchases.supplierPayments.createSuccess'));
@@ -314,6 +321,7 @@ function SupplierPaymentEditor() {
                           onChange={(id) => {
                             field.onChange(id);
                             setDrafts({});
+                            setDiscounts({});
                           }}
                         />
                         <FormMessage />
@@ -366,6 +374,7 @@ function SupplierPaymentEditor() {
                             onChange={(code) => {
                               field.onChange(code);
                               setDrafts({});
+                              setDiscounts({});
                             }}
                           />
                         </FormControl>
@@ -452,6 +461,8 @@ function SupplierPaymentEditor() {
               >
                 {supplierId ? (
                   <OpenInvoicesAllocation
+                    discounts={discounts}
+                    onDiscountsChange={setDiscounts}
                     invoices={invoices}
                     isLoading={outstandingLoading}
                     currency={currency}

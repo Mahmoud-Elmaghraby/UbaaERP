@@ -15,7 +15,7 @@ import {
   PURCHASE_ORDER_LINE_REPOSITORY,
   type PurchaseOrderLineRepository,
 } from '../ports/purchase-order-line.repository';
-import type { PurchaseOrderLine, PurchaseOrderStatus } from '../../domain/purchase-order.entity';
+import { purchaseOrderNetUnitCosts, type PurchaseOrderLine, type PurchaseOrderStatus } from '../../domain/purchase-order.entity';
 import type {
   GoodsReceipt,
   GoodsReceiptWithLines,
@@ -161,6 +161,9 @@ export class GoodsReceiptsService {
 
     const poLines = await this.purchaseOrderLines.listByPurchaseOrderId(db, po.id);
     const poLineById = new Map(poLines.map((line) => [line.id, line]));
+    // A trade discount lowers the goods' cost (IAS 2): a line received at no typed cost enters stock at its order
+    // line's net unit cost — after its own discount and its share of the order's (gap #71).
+    const netUnitCost = purchaseOrderNetUnitCosts(po, poLines);
     for (const line of input.lines) {
       if (!poLineById.has(line.purchaseOrderLineId)) {
         throw new NotFoundError(
@@ -226,7 +229,7 @@ export class GoodsReceiptsService {
               purchaseOrderLineId: line.purchaseOrderLineId,
               productVariantId: poLine.productVariantId,
               quantityReceived: line.quantityReceived,
-              unitCost: line.unitCost ?? poLine.unitPrice,
+              unitCost: line.unitCost ?? netUnitCost.get(poLine.id) ?? poLine.unitPrice,
               notes: line.notes ?? null,
               lots: lotsByIndex[index]!,
               unitOfMeasureId: poLine.unitOfMeasureId,

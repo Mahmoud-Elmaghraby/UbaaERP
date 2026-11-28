@@ -18,6 +18,8 @@ export interface CreateSupplierPaymentRow {
   paymentMethod: SupplierPaymentMethod;
   referenceNumber: string | null;
   amount: Money;
+  /** Migration 0151: Σ of the allocations' settlement discounts. */
+  settlementDiscount?: Money;
   treasuryId: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;

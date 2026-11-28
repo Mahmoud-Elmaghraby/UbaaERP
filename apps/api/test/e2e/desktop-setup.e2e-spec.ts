@@ -13,10 +13,11 @@ describe('Desktop first-run setup (e2e)', () => {
   const saved = { mode: process.env.DEPLOY_MODE, schema: process.env.DESKTOP_TENANT_SCHEMA };
   const owner = { companyName: 'شركة الاختبار', ownerFullName: 'المدير', email: 'Owner@Desktop.test', password: 'Desk1Passw0rd' };
 
+  // Provisioning a fresh tenant runs every migration (150+): beyond the default 30 s while other suites run.
   beforeAll(async () => {
     tenant = await createTestTenant('desktop'); // no owner — like the installer
     app = await createE2eApp();
-  });
+  }, 180_000);
 
   afterAll(async () => {
     process.env.DEPLOY_MODE = saved.mode;

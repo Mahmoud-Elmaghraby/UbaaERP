@@ -44,7 +44,15 @@ import { useCreatePurchaseInvoice } from '../../api/purchase-invoices/queries';
 import {
   usePurchaseOrderInvoiceable,
   type InvoiceablePoLine,
+  type InvoiceableOrderDiscount,
 } from '../../hooks/purchase-invoices/use-purchase-order-invoiceable';
+import {
+  createEmptyDiscountDraft,
+  DiscountFields,
+  previewHeaderDiscount,
+  resolveDiscountInput,
+  type DiscountDraft,
+} from '../../../../components/document/discount-fields';
 import { ApiError } from '../../../../lib/api-client';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
 import { decimalToMinorUnits, formatAmount } from '../../../../lib/money';
@@ -59,6 +67,7 @@ import {
 } from '../../../../components/document/document-layout';
 import {
   DirectLinesEditor,
+  parseLineDiscount,
   newDirectLine,
   parseDirectLines,
   previewDirectLineAmount,
@@ -84,6 +93,16 @@ import { useDocumentPriceList } from '../../../sales/api/price-lists/use-documen
 import { PriceListSelect } from '../../../sales/components/price-lists/price-list-select';
 
 const PURCHASE_INVOICE_ENTITY_TYPE = 'purchase_invoice';
+
+/** The order's document discount on this invoice's rows (minor units after it) — as the server applies it (gap #71). */
+function orderDocumentDiscountPreview(subtotal: bigint, order: InvoiceableOrderDiscount | null): bigint {
+  if (!order?.discountType || subtotal <= 0n) return subtotal;
+  if (order.discountType === 'percentage') return subtotal - (subtotal * BigInt(Math.round((order.discountPercentage ?? 0) * 100))) / 10000n;
+  const fixed = BigInt(order.discountFixedAmount?.amountMinorUnits ?? '0');
+  const off = order.subtotalMinor > 0n ? (fixed * subtotal) / order.subtotalMinor : 0n;
+  const share = off > fixed ? fixed : off;
+  return subtotal - share < 0n ? 0n : subtotal - share;
+}
 
 /** Only rows with a positive quantityInvoiced are included (a partial invoice against a
  * purchase order is normal); an invalid quantity (non-numeric, <= 0, or exceeding what's
@@ -171,6 +190,8 @@ export function PurchaseInvoiceCreatePage() {
   const [drafts, setDrafts] = useState<PurchaseInvoiceLineDrafts>({});
   const location = useLocation();
   // Direct invoice from the low-stock list (Purchase Orders off): its items arrive as router state.
+  // Direct invoice: the document discount typed here (gap #71).
+  const [discountDraft, setDiscountDraft] = useState<DiscountDraft>(createEmptyDiscountDraft);
   const [directLines, setDirectLines] = useState<DirectLineDraft[]>(() => {
     const prefill = readPrefillLines(location.state);
     return prefill.length > 0 ? draftsFromPrefill(prefill) : [newDirectLine()];
@@ -188,11 +209,16 @@ export function PurchaseInvoiceCreatePage() {
   );
 
   const formSchema = useMemo(() => {
-    const staticSchema = createPurchaseInvoiceSchema.omit({
-      lines: true,
-      directLines: true,
-      customFields: true,
-    });
+    // The form starts the ids it doesn't use as '' (an order on a direct invoice, a supplier on an order's invoice):
+    // '' means "not given" here, not an invalid id — otherwise the save silently failed validation.
+    const optionalId = z.union([z.string().uuid(), z.literal('')]).optional();
+    const staticSchema = createPurchaseInvoiceSchema
+      .omit({
+        lines: true,
+        directLines: true,
+        customFields: true,
+      })
+      .extend({ purchaseOrderId: optionalId, supplierId: optionalId, warehouseId: optionalId });
     if (!definitions) return staticSchema;
     return staticSchema.extend({ customFields: buildCustomFieldsSchema(definitions) });
   }, [definitions]);
@@ -228,7 +254,7 @@ export function PurchaseInvoiceCreatePage() {
   const selectedPurchaseOrderId = form.watch('purchaseOrderId');
   const selectedSupplierId = form.watch('supplierId');
   const invoiceDate = form.watch('invoiceDate');
-  const { lines: invoiceableLines, isLoading: invoiceableLoading } = usePurchaseOrderInvoiceable(
+  const { lines: invoiceableLines, orderDiscount, isLoading: invoiceableLoading } = usePurchaseOrderInvoiceable(
     directMode ? null : selectedPurchaseOrderId,
   );
 
@@ -277,7 +303,20 @@ export function PurchaseInvoiceCreatePage() {
         taxRuleIds: lineTaxes.valueFor(line.purchaseOrderLineId, line.productVariantId),
       }));
   const filledCount = previewLines.filter((line) => line.amountMinor !== null).length;
-  const preview = useDocumentTaxPreview(previewLines, pricesIncludeTax);
+  // The document discount (gap #71): typed here on a direct invoice; the order's on an invoice of an order (the
+  // server applies it — a fixed amount for the share of the order invoiced). Spread over the lines for the preview.
+  const subtotalMinor = previewLines.reduce((sum, line) => sum + (line.amountMinor ? BigInt(line.amountMinor) : 0n), 0n);
+  const afterDocumentDiscount = directMode
+    ? previewHeaderDiscount(subtotalMinor, discountDraft, currency)
+    : orderDocumentDiscountPreview(subtotalMinor, orderDiscount);
+  const discountedPreviewLines =
+    subtotalMinor > 0n && afterDocumentDiscount !== subtotalMinor
+      ? previewLines.map((line) => ({
+          ...line,
+          amountMinor: line.amountMinor === null ? null : ((BigInt(line.amountMinor) * afterDocumentDiscount) / subtotalMinor).toString(),
+        }))
+      : previewLines;
+  const preview = useDocumentTaxPreview(discountedPreviewLines, pricesIncludeTax);
 
   async function onSubmit(headerValues: HeaderFormValues) {
     setLinesError(null);
@@ -298,7 +337,9 @@ export function PurchaseInvoiceCreatePage() {
         return;
       }
       const parsed = parseDirectLines(directLines, currency);
-      if (!parsed) {
+      const lineDiscounts = directLines.map((line) => parseLineDiscount(line.discount ?? '', currency));
+      const documentDiscount = resolveDiscountInput(discountDraft, currency);
+      if (!parsed || lineDiscounts.some((d) => d === null) || documentDiscount === 'invalid') {
         setLinesError(t('purchases.purchaseInvoices.linesError'));
         return;
       }
@@ -320,9 +361,11 @@ export function PurchaseInvoiceCreatePage() {
       }
       payload = {
         ...common,
+        ...documentDiscount,
         supplierId: headerValues.supplierId,
         directLines: parsed.map(({ quantity, ...rest }, index) => ({
           ...rest,
+          ...lineDiscounts[index]!,
           quantityInvoiced: quantity,
           lots: lotsByIndex[index],
           taxRuleIds: lineTaxes.valueFor(directLines[index]!.key, rest.productVariantId),
@@ -589,6 +632,7 @@ export function PurchaseInvoiceCreatePage() {
                       receiveLots={needsWarehouse}
                       taxes={lineTaxes}
                       pricer={pricer}
+                      discounts
                       priceHint={(line, setPrice) => (
                         <LastPurchasePrice
                           productVariantId={line.productVariantId}
@@ -613,6 +657,23 @@ export function PurchaseInvoiceCreatePage() {
                   )}
                   {linesError ? <p className="px-5 pb-4 text-sm text-destructive">{linesError}</p> : null}
                 </SectionCard>
+
+                {directMode ? (
+                  <SectionCard title={t('purchases.discounts.documentTitle')}>
+                    <DiscountFields value={discountDraft} onChange={setDiscountDraft} currency={currency} />
+                  </SectionCard>
+                ) : orderDiscount?.discountType ? (
+                  <SectionCard title={t('purchases.discounts.documentTitle')}>
+                    <p className="text-sm text-muted-foreground">
+                      {t('purchases.discounts.fromOrder', {
+                        discount:
+                          orderDiscount.discountType === 'percentage'
+                            ? `${orderDiscount.discountPercentage}%`
+                            : formatAmount(orderDiscount.discountFixedAmount?.amountMinorUnits ?? '0'),
+                      })}
+                    </p>
+                  </SectionCard>
+                ) : null}
 
                 <SectionCard>
                   <FormField
@@ -645,6 +706,9 @@ export function PurchaseInvoiceCreatePage() {
                     ? [{ label: t('purchases.purchaseInvoices.supplier'), value: supplier.name }]
                     : []),
                   { label: t('documents.linesCount'), value: filledCount },
+                  ...(afterDocumentDiscount !== subtotalMinor
+                    ? [{ label: t('purchases.discounts.documentTitle'), value: formatAmount((subtotalMinor - afterDocumentDiscount).toString()) }]
+                    : []),
                   ...taxTotalsRows(t, preview),
                 ]}
                 totalLabel={t('documents.estimatedTotal')}

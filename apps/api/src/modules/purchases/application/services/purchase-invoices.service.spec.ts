@@ -26,6 +26,7 @@ function setup(rate: string | null) {
     notes: null,
     customFields: {},
     pricesIncludeTax: false,
+    currency: 'USD',
     createdAt: new Date(),
     updatedAt: new Date(),
   };

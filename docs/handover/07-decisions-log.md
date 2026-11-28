@@ -2,6 +2,11 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-28: Purchase discounts (#71)
+- **Where:** on the purchase order **and** the purchase invoice, line and document level, percentage or fixed (like Odoo / Daftra; Wafeq only does line %). The invoice takes the order's discounts by default and can differ, as the supplier's invoice may.
+- **Accounting:** a trade discount lowers the goods' cost (IAS 2), so no separate account: stock, GRNI and price differences use the net. Benchmarked: Qoyod / Wafeq book an invoice-total discount to «خصم مكتسب» instead; we keep that account for the early-payment discount.
+- **Early-payment discount on supplier payments: yes**, like the customer side (0135): Dr AP / Cr «خصم مكتسب».
+
 ## 2026-11-28: Large data (#59, #60, #82, #83)
 - **Stored totals, like Odoo's amount_total.** Postgres triggers keep them from the lines, so they can't drift. The open balance is still computed live from allocations, never stored. An integrity-page check compares the stored totals with the lines.
 - **Lists:** all documents, newest first, 50 a page. Filters for date, status, branch, customer and rep, number search, totals for the whole filtered result, and an Excel export of it. Nothing hidden by a default date.

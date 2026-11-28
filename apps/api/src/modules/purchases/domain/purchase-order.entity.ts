@@ -1,4 +1,11 @@
 import { Money } from '@erp-platform/shared-kernel';
+import {
+  calculateDocumentTotal,
+  distributeDocumentTotalAcrossLines,
+  type Discountable,
+} from '../../../shared/pricing/document-discounts';
+
+export type { Discountable } from '../../../shared/pricing/document-discounts';
 
 /**
  * Purchase Order (master doc §10, step 3 — Purchases, Stage 4). The
@@ -13,7 +20,8 @@ export type PurchaseOrderStatus =
   | 'fully_received'
   | 'cancelled';
 
-export interface PurchaseOrderLine {
+/** A line carries its own discount; the order a document-level one (migration 0151, gap #71). */
+export interface PurchaseOrderLine extends Discountable {
   id: string;
   purchaseOrderId: string;
   productVariantId: string;
@@ -26,7 +34,9 @@ export interface PurchaseOrderLine {
   unitFactor: number;
 }
 
-export interface PurchaseOrder {
+export interface PurchaseOrder extends Discountable {
+  /** The lines' currency (migration 0151) — a document-level fixed discount is in it. */
+  currency: string | null;
   /** Migration 0130: the branch it belongs to. */
   branchId: string | null;
   id: string;
@@ -43,11 +53,13 @@ export interface PurchaseOrder {
 
 export interface PurchaseOrderWithLines extends PurchaseOrder {
   lines: PurchaseOrderLine[];
-  /** Derived, never stored — see migration 0032's class comment. */
+  /** Derived, never stored: Σ line nets (line discounts applied), before the document discount. */
+  subtotalAmount: Money;
+  /** Derived, never stored: after both discount levels — see migration 0032's class comment. */
   totalAmount: Money;
 }
 
-export interface CreatePurchaseOrderLineInput {
+export interface CreatePurchaseOrderLineInput extends Discountable {
   productVariantId: string;
   quantity: number;
   unitPrice: Money;
@@ -63,7 +75,7 @@ export interface CreatePurchaseOrderLineInput {
  * supplierId + lines directly (no RFQ involved). Enforced at runtime by
  * PurchaseOrdersService.create(), not by the type system.
  */
-export interface CreatePurchaseOrderInput {
+export interface CreatePurchaseOrderInput extends Discountable {
   /** Migration 0130: the branch (defaults from the warehouse, the source quotation, or the main branch). */
   branchId?: string | null;
   sourceQuotationId?: string | null;
@@ -75,7 +87,7 @@ export interface CreatePurchaseOrderInput {
 }
 
 /** Header + wholesale line replacement — only while still 'draft'. */
-export interface UpdatePurchaseOrderInput {
+export interface UpdatePurchaseOrderInput extends Discountable {
   expectedDeliveryDate?: string | null;
   notes?: string | null;
   customFields?: Record<string, unknown>;
@@ -92,12 +104,23 @@ export function assertSingleCurrency(lines: { unitPrice: Money }[]): void {
   }
 }
 
-export function calculatePurchaseOrderTotal(lines: { unitPrice: Money; quantity: number }[]): Money {
+/** subtotal (Σ line nets) and total (with the document discount) — the shared discount math (gap #71). */
+export function calculatePurchaseOrderTotal(
+  order: Discountable,
+  lines: ({ unitPrice: Money; quantity: number } & Discountable)[],
+): { subtotalAmount: Money; totalAmount: Money } {
   if (lines.length === 0) {
     throw new Error('Cannot compute a purchase order total with zero lines.');
   }
-  return lines.reduce(
-    (total, line) => total.add(line.unitPrice.multiplyByQuantity(line.quantity)),
-    Money.zero(lines[0].unitPrice.currency),
-  );
+  return calculateDocumentTotal(order, lines);
+}
+
+/**
+ * Each order line's net cost per unit of the line, after its own and its share of the document discount: what a
+ * goods receipt costs the goods at by default (a trade discount lowers the cost, IAS 2). Keyed by line id.
+ */
+export function purchaseOrderNetUnitCosts(order: Discountable, lines: PurchaseOrderLine[]): Map<string, Money> {
+  if (lines.length === 0) return new Map();
+  const shares = distributeDocumentTotalAcrossLines(order, lines);
+  return new Map(lines.map((line, index) => [line.id, shares[index]!.divideByQuantity(line.quantity)]));
 }

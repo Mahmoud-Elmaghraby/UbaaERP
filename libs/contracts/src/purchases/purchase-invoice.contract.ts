@@ -4,6 +4,7 @@ import { moneySchema, nonNegativeMoneySchema } from '../inventory/money.contract
 import { receiptLotSchema } from './goods-receipt.contract';
 import { documentTotalsSchema, lineTaxRuleIdsSchema, lineTaxSchema } from '../settings/tax-rule.contract';
 import { pageQuerySchema, pageSchema } from '../common/paging.contract';
+import { createDiscountableSchema, discountableSchema } from '../common/discount.contract';
 
 export const purchaseInvoiceStatusSchema = z.enum(['draft', 'posted', 'cancelled']);
 export type PurchaseInvoiceStatusDto = z.infer<typeof purchaseInvoiceStatusSchema>;
@@ -22,7 +23,9 @@ export const purchaseInvoiceLineSchema = z.object({
   taxes: z.array(lineTaxSchema),
   notes: z.string().nullable(),
   createdAt: z.coerce.date(),
-});
+})
+  /** Migration 0151 (gap #71): the line's own discount; netAmount is after both discount levels. */
+  .merge(discountableSchema);
 export type PurchaseInvoiceLineDto = z.infer<typeof purchaseInvoiceLineSchema>;
 
 export const purchaseInvoiceSchema = z.object({
@@ -42,12 +45,18 @@ export const purchaseInvoiceSchema = z.object({
   /** Migration 0144: set once the posted invoice was cancelled by a full return (#69). */
   voided: paymentVoidSchema.nullable().optional(),
   updatedAt: z.coerce.date(),
-});
+  /** Migration 0151: the lines' currency. */
+  currency: z.string().nullable().optional(),
+})
+  /** Migration 0151 (gap #71): the document-level discount, spread over the lines' nets. */
+  .merge(discountableSchema.partial());
 export type PurchaseInvoiceDto = z.infer<typeof purchaseInvoiceSchema>;
 
 export const purchaseInvoiceWithLinesSchema = purchaseInvoiceSchema.extend({
   lines: z.array(purchaseInvoiceLineSchema),
   ...documentTotalsSchema.shape,
+  /** Both discount levels in the prices' terms (gap #71). */
+  discountAmount: moneySchema,
 });
 export type PurchaseInvoiceWithLinesDto = z.infer<typeof purchaseInvoiceWithLinesSchema>;
 
@@ -60,7 +69,9 @@ export const createPurchaseInvoiceLineSchema = z.object({
   notes: z.string().nullable().optional(),
   /** Lots/serials — used only when the invoice also receives the goods (Goods Receipts disabled). */
   lots: z.array(receiptLotSchema).max(1000).optional(),
-});
+})
+  /** Omitted = the order line's discount (gap #71). */
+  .merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceLineDto = z.infer<typeof createPurchaseInvoiceLineSchema>;
 
 export const createPurchaseInvoiceDirectLineSchema = z.object({
@@ -72,7 +83,7 @@ export const createPurchaseInvoiceDirectLineSchema = z.object({
   taxRuleIds: lineTaxRuleIdsSchema,
   notes: z.string().nullable().optional(),
   lots: z.array(receiptLotSchema).max(1000).optional(),
-});
+}).merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceDirectLineDto = z.infer<typeof createPurchaseInvoiceDirectLineSchema>;
 
 /** Provide (purchaseOrderId + lines) OR (supplierId + directLines) — see PurchaseInvoicesService.create(). */
@@ -89,7 +100,9 @@ export const createPurchaseInvoiceSchema = z.object({
   pricesIncludeTax: z.boolean().optional(),
   notes: z.string().nullable().optional(),
   customFields: z.record(z.unknown()).optional(),
-});
+})
+  /** The document discount; omitted = the order's (gap #71). */
+  .merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceDto = z.infer<typeof createPurchaseInvoiceSchema>;
 
 /** A purchase invoice with supplier and money state (gap #83): what is paid, debited by returns, still owed. */

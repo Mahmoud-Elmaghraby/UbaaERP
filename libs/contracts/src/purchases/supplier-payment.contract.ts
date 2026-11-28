@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { moneySchema, positiveMoneySchema } from '../inventory/money.contract';
+import { moneySchema, positiveMoneySchema, nonNegativeMoneySchema } from '../inventory/money.contract';
 import { paymentMethodSchema, paymentVoidSchema } from '../sales/payment-received.contract';
 
 /** Supplier Payments — the Purchases mirror of Sales' Payments Received (migration 0090). */
@@ -10,7 +10,10 @@ export const supplierPaymentAllocationSchema = z.object({
   id: z.string().uuid(),
   supplierPaymentId: z.string().uuid(),
   purchaseInvoiceId: z.string().uuid(),
+  /** What the allocation settles on the invoice: cash + settlementDiscount. */
   allocatedAmount: moneySchema,
+  /** Migration 0151: the early-payment discount part («خصم مكتسب»). */
+  settlementDiscount: moneySchema.optional(),
   createdAt: z.coerce.date(),
 });
 export type SupplierPaymentAllocationDto = z.infer<typeof supplierPaymentAllocationSchema>;
@@ -26,6 +29,8 @@ export const supplierPaymentSchema = z.object({
   paymentMethod: paymentMethodSchema,
   referenceNumber: z.string().nullable(),
   amount: moneySchema,
+  /** Migration 0151: Σ of the allocations' settlement discounts. */
+  settlementDiscount: moneySchema.optional(),
   /** Bank account the payment was made from (null = cash, or the default bank account). */
   treasuryId: z.string().uuid().nullable(),
   /** Our own cheque (payment method 'check'); null otherwise. */
@@ -52,9 +57,15 @@ export const supplierPaymentWithAllocationsSchema = supplierPaymentSchema.extend
 });
 export type SupplierPaymentWithAllocationsDto = z.infer<typeof supplierPaymentWithAllocationsSchema>;
 
-export const createSupplierPaymentAllocationSchema = z.object({
+/** Allocating more of a posted payment: cash only. */
+export const allocateSupplierPaymentLineSchema = z.object({
   purchaseInvoiceId: z.string().uuid(),
   allocatedAmount: positiveMoneySchema,
+});
+
+/** On a new payment an allocation may include an early-payment discount (inside allocatedAmount, migration 0151). */
+export const createSupplierPaymentAllocationSchema = allocateSupplierPaymentLineSchema.extend({
+  settlementDiscount: nonNegativeMoneySchema.optional(),
 });
 export type CreateSupplierPaymentAllocationDto = z.infer<typeof createSupplierPaymentAllocationSchema>;
 
@@ -79,7 +90,7 @@ export const createSupplierPaymentSchema = z.object({
 export type CreateSupplierPaymentDto = z.infer<typeof createSupplierPaymentSchema>;
 
 export const allocateSupplierPaymentSchema = z.object({
-  allocations: z.array(createSupplierPaymentAllocationSchema).min(1),
+  allocations: z.array(allocateSupplierPaymentLineSchema).min(1),
 });
 export type AllocateSupplierPaymentDto = z.infer<typeof allocateSupplierPaymentSchema>;
 

@@ -78,6 +78,8 @@ const DEFAULT_CODES = {
   employee_advances_account_id: '117',
   salaries_expense_account_id: '521',
   salaries_payable_account_id: '214',
+  // «خصم مكتسب» — financial debit notes (0143) and supplier early-payment discounts (0151).
+  purchase_allowances_account_id: '53',
 } as const;
 
 export class KyselyAccountingSettingsRepository implements AccountingSettingsRepository {
@@ -119,6 +121,7 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
           retained_earnings_account_id: accountIdByCode.get(DEFAULT_CODES.retained_earnings_account_id) ?? null,
           notes_receivable_account_id: accountIdByCode.get(DEFAULT_CODES.notes_receivable_account_id) ?? null,
           notes_payable_account_id: accountIdByCode.get(DEFAULT_CODES.notes_payable_account_id) ?? null,
+          purchase_allowances_account_id: accountIdByCode.get(DEFAULT_CODES.purchase_allowances_account_id) ?? null,
           default_bank_account_id: accountIdByCode.get(DEFAULT_CODES.default_bank_account_id) ?? null,
           vat_output_account_id: accountIdByCode.get(DEFAULT_CODES.vat_output_account_id) ?? null,
           vat_input_account_id: accountIdByCode.get(DEFAULT_CODES.vat_input_account_id) ?? null,

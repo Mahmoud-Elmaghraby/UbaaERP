@@ -47,7 +47,8 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
 - **Returns and notes:**
   - Purchase returns, with an automatic purchase debit note.
   - **Financial debit notes** (0143, no return; price difference / rebate / damage). One «إشعارات الخصم» list shows both kinds.
-- **Supplier payments:** cash, bank or cheque, with allocations; an issued cheque can be cleared.
+- **Discounts (0151, #71):** line and document discount, percentage or fixed, on purchase orders and purchase invoices (direct invoices too). An order's discounts carry to its invoice unless the invoice says otherwise (a fixed one in proportion to what is invoiced). A goods receipt costs the goods at the order line's net unit cost, so a trade discount lowers stock cost (IAS 2); a 100% line works as free / bonus goods.
+- **Supplier payments:** cash, bank or cheque, with allocations; an issued cheque can be cleared. An allocation may include an **early-payment discount** («خصم مكتسب», 0151), on a new payment only.
   - **A posted payment can be voided** (0141). A cheque the bank already cleared can't be voided.
 - **Cancel a posted purchase invoice** (0144): it creates a full return of its own receipt plus a debit note. It is refused when the invoice was paid, has a debit note, is not direct, already had returns, carries landed costs, or its stock is gone.
 - **Controls:** supplier price lists, price history, an above-last-price check, an approval threshold, over-receipt tolerance.

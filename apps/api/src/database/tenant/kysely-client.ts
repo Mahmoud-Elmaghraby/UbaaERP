@@ -1191,6 +1191,8 @@ export interface SupplierPaymentsTable {
   void_reason: Generated<string | null>;
   voided_at: Generated<Date | null>;
   voided_by: Generated<string | null>;
+  /** Migration 0151 — settlement (early-payment) discount: Σ of its allocations' discounts. */
+  settlement_discount_amount: Generated<string>;
 }
 
 export interface SupplierPaymentAllocationsTable {
@@ -1200,6 +1202,8 @@ export interface SupplierPaymentAllocationsTable {
   allocated_amount_amount: string;
   allocated_amount_currency: string;
   created_at: Generated<Date>;
+  /** Migration 0151 — part of allocated_amount that is a settlement discount, not cash. */
+  settlement_discount_amount: Generated<string>;
 }
 
 export interface SalesReturnsTable {
@@ -1397,6 +1401,11 @@ export interface PurchaseOrdersTable {
   source_purchase_invoice_id: Generated<string | null>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  currency: Generated<string | null>;
+  /** Migration 0151 — purchase discounts (gap #71). */
+  discount_type: Generated<string | null>;
+  discount_percentage: Generated<string | null>;
+  discount_fixed_amount: Generated<string | null>;
 }
 
 export interface PurchaseOrderLinesTable {
@@ -1410,6 +1419,10 @@ export interface PurchaseOrderLinesTable {
   created_at: Generated<Date>;
   unit_of_measure_id: string | null;
   unit_factor: Generated<string>;
+  /** Migration 0151 — purchase discounts (gap #71). */
+  discount_type: Generated<string | null>;
+  discount_percentage: Generated<string | null>;
+  discount_fixed_amount: Generated<string | null>;
 }
 
 export interface GoodsReceiptsTable {
@@ -1545,6 +1558,11 @@ export interface PurchaseInvoicesTable {
   vat_total: Generated<string | null>;
   withholding_total: Generated<string | null>;
   grand_total: Generated<string | null>;
+  currency: Generated<string | null>;
+  /** Migration 0151 — purchase discounts (gap #71). */
+  discount_type: Generated<string | null>;
+  discount_percentage: Generated<string | null>;
+  discount_fixed_amount: Generated<string | null>;
 }
 
 export interface PurchaseInvoiceLinesTable {
@@ -1562,6 +1580,10 @@ export interface PurchaseInvoiceLinesTable {
   /** Migration 0092 — line net (null on older lines = unit price × quantity) and tax snapshot. */
   net_amount: string | null;
   taxes: Generated<unknown>;
+  /** Migration 0151 — purchase discounts (gap #71). */
+  discount_type: Generated<string | null>;
+  discount_percentage: Generated<string | null>;
+  discount_fixed_amount: Generated<string | null>;
 }
 
 /**

@@ -6,6 +6,8 @@ import type { SupplierPaymentAllocation } from '../../domain/supplier-payment.en
 export interface CreateSupplierPaymentAllocationRow {
   purchaseInvoiceId: string;
   allocatedAmount: Money;
+  /** Migration 0151: part of allocatedAmount that is a settlement discount. */
+  settlementDiscount?: Money;
 }
 
 export interface SupplierPaymentAllocationRepository {

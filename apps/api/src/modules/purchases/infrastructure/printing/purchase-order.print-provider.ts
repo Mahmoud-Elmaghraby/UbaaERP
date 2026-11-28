@@ -1,3 +1,4 @@
+import { calculateLineNetAmount } from '../../../../shared/pricing/document-discounts';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
@@ -48,10 +49,15 @@ export class PurchaseOrderPrintProvider implements PrintProvider {
           quantity: line.quantity,
           unit: labels.unit(line.unitOfMeasureId, line.productVariantId),
           unitPrice: moneyDto(line.unitPrice),
-          amount: moneyDto(line.unitPrice.multiplyByQuantity(line.quantity)),
+          // After the line's own discount (gap #71); the document discount is its own totals row.
+          amount: moneyDto(calculateLineNetAmount(line)),
         };
       }),
-      totals: amountTotalsDto(order.totalAmount),
+      totals: {
+        ...amountTotalsDto(order.totalAmount),
+        netAmount: moneyDto(order.subtotalAmount),
+        discountAmount: order.subtotalAmount.subtract(order.totalAmount).isPositive() ? moneyDto(order.subtotalAmount.subtract(order.totalAmount)) : null,
+      },
       notes: order.notes,
     };
   }

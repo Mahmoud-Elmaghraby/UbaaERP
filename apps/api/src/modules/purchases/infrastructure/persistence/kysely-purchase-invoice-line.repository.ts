@@ -8,6 +8,7 @@ import type {
 } from '../../application/ports/purchase-invoice-line.repository';
 import type { PurchaseInvoiceLine } from '../../domain/purchase-invoice.entity';
 import { parseSnapshot } from '../../../../shared/taxes/line-tax-snapshot';
+import { discountFromRow, discountToRow } from '../../../../shared/pricing/document-discounts';
 
 function toDomain(row: Selectable<PurchaseInvoiceLinesTable>): PurchaseInvoiceLine {
   const unitPrice = Money.fromMinorUnits(BigInt(row.unit_price_amount), row.unit_price_currency);
@@ -28,6 +29,7 @@ function toDomain(row: Selectable<PurchaseInvoiceLinesTable>): PurchaseInvoiceLi
     unitOfMeasureId: row.unit_of_measure_id,
     unitFactor: Number(row.unit_factor),
     createdAt: row.created_at,
+    ...discountFromRow(row, row.unit_price_currency),
   };
 }
 
@@ -65,6 +67,7 @@ export class KyselyPurchaseInvoiceLineRepository implements PurchaseInvoiceLineR
         notes: input.notes ?? null,
         net_amount: input.netAmount.toMinorUnits().toString(),
         taxes: JSON.stringify(input.taxes),
+        ...discountToRow(input),
       })
       .returningAll()
       .executeTakeFirstOrThrow();

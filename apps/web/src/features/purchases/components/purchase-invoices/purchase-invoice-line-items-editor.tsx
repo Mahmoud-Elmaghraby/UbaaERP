@@ -46,7 +46,14 @@ export function previewPoLineAmount(
       return null;
     }
   }
-  return multiplyMinorUnits(priceMinor, draft.quantityInvoiced.trim());
+  const gross = BigInt(multiplyMinorUnits(priceMinor, draft.quantityInvoiced.trim()));
+  // The order line's discount carries to the invoice (gap #71): a percentage as it is, a fixed amount for the share invoiced.
+  if (line.discountType === 'percentage') return (gross - (gross * BigInt(Math.round((line.discountPercentage ?? 0) * 100))) / 10000n).toString();
+  if (line.discountType === 'fixed' && line.discountFixedAmount && line.ordered > 0) {
+    const off = BigInt(Math.round(Number(line.discountFixedAmount.amountMinorUnits) * Math.min(1, quantity / line.ordered)));
+    return (gross - off < 0n ? 0n : gross - off).toString();
+  }
+  return gross.toString();
 }
 
 /**

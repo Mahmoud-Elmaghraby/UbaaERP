@@ -77,7 +77,11 @@ export class PurchaseInvoicePrintProvider implements PrintProvider {
           taxes: lineTaxesDto(line.taxes, currency),
         };
       }),
-      totals: documentTotalsDto(invoice, { paid }),
+      totals: {
+        ...documentTotalsDto(invoice, { paid }),
+        // Both discount levels (gap #71); the lines' amounts are already after them.
+        discountAmount: invoice.discountAmount.isPositive() ? moneyDto(invoice.discountAmount) : null,
+      },
       notes: invoice.notes,
     };
   }

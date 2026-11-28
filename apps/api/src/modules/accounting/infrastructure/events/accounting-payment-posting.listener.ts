@@ -45,6 +45,11 @@ export interface SupplierPaymentPostedMetadata {
   /** A customer cheque endorsed over to the supplier (migration 0112) — paid out of أوراق قبض. */
   endorsedChequeId?: string | null;
   amount: { amountMinorUnits: string; currency: string };
+  /**
+   * Migration 0151: early-payment discount the supplier gave — settles the payable like the cash does, but nothing
+   * leaves the treasury (Dr payables / Cr «خصم مكتسب», purchase_allowances_account_id).
+   */
+  settlementDiscount?: { amountMinorUnits: string; currency: string } | null;
   allocations?: { allocationId?: string; purchaseInvoiceId: string; allocatedAmount: { amountMinorUnits: string; currency: string } }[];
 }
 
@@ -170,7 +175,7 @@ export class AccountingPaymentPostingListener {
       this.logger.warn(`Received 'purchases.supplier_payment.posted' with no amount — ignoring.`);
       return;
     }
-    if (metadata.amount.amountMinorUnits === '0') return;
+    if (metadata.amount.amountMinorUnits === '0' && (metadata.settlementDiscount?.amountMinorUnits ?? '0') === '0') return;
 
     const db = this.connections.getClient(payload.schema);
     const settings = await this.accountingSettings.get(db);
@@ -208,17 +213,28 @@ export class AccountingPaymentPostingListener {
           : { accountId: fx, debitAmountMinorUnits: (-fxDiff).toString(), creditAmountMinorUnits: '0' },
       );
     }
+    const discountMinorUnits = await this.settlementDiscountInLedger(db, metadata.settlementDiscount, entryDate);
+    const discountLines =
+      discountMinorUnits !== '0'
+        ? [
+            { accountId: payable, debitAmountMinorUnits: discountMinorUnits, creditAmountMinorUnits: '0' },
+            { accountId: required(settings.purchaseAllowancesAccountId, 'خصم مكتسب'), debitAmountMinorUnits: '0', creditAmountMinorUnits: discountMinorUnits },
+          ]
+        : [];
+    const cashLines =
+      amountMinorUnits !== '0'
+        ? [
+            { accountId: payable, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
+            { accountId: treasury, debitAmountMinorUnits: '0', creditAmountMinorUnits: creditMinorUnits },
+          ]
+        : [];
     const number = metadata.paymentNumber ?? payload.entityId;
     await this.journalEntries.createAuto(db, {
       entryDate,
       description: wasConverted
         ? `سداد لمورد — ${number} (${metadata.amount.currency} → ${tenantCurrency})`
         : `سداد لمورد — ${number}`,
-      lines: [
-        { accountId: payable, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
-        { accountId: treasury, debitAmountMinorUnits: '0', creditAmountMinorUnits: creditMinorUnits },
-        ...fxLines,
-      ],
+      lines: [...cashLines, ...fxLines, ...discountLines],
       sourceReferenceType: 'supplier_payment',
       sourceReferenceId: payload.entityId,
     });

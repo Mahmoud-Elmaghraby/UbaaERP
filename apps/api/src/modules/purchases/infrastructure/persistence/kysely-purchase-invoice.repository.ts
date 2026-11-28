@@ -9,6 +9,7 @@ import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../../domain/purcha
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
+import { discountFromRow, discountToRow } from '../../../../shared/pricing/document-discounts';
 function toDomain(row: Selectable<PurchaseInvoicesTable>): PurchaseInvoice {
   return {
     id: row.id,
@@ -27,6 +28,8 @@ function toDomain(row: Selectable<PurchaseInvoicesTable>): PurchaseInvoice {
       : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    currency: row.currency,
+    ...discountFromRow(row, row.currency),
   };
 }
 
@@ -78,6 +81,8 @@ export class KyselyPurchaseInvoiceRepository implements PurchaseInvoiceRepositor
         notes: input.notes,
         custom_fields: JSON.stringify(input.customFields ?? {}),
         prices_include_tax: input.pricesIncludeTax ?? false,
+        currency: input.currency,
+        ...discountToRow(input),
       })
       .returningAll()
       .executeTakeFirstOrThrow();

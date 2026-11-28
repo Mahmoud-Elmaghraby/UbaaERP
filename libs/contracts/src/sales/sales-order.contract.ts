@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { createDiscountableSchema, discountableSchema } from '../common/discount.contract';
 
 export const salesOrderStatusSchema = z.enum([
   'draft',
@@ -10,22 +11,7 @@ export const salesOrderStatusSchema = z.enum([
 ]);
 export type SalesOrderStatusDto = z.infer<typeof salesOrderStatusSchema>;
 
-/** POS feature Stage 2 (claude/sales-pos-research.md) — a discount is either a percentage (0-100) or a fixed Money amount, never both. */
-export const discountTypeSchema = z.enum(['percentage', 'fixed']);
-export type DiscountTypeDto = z.infer<typeof discountTypeSchema>;
-
-const discountableSchema = z.object({
-  discountType: discountTypeSchema.nullable(),
-  discountPercentage: z.number().min(0).max(100).nullable(),
-  discountFixedAmount: moneySchema.nullable(),
-});
-
-/** Exported for pos-sale.contract.ts (POS feature Stage 3) — checkout's header/line discount fields reuse this exact shape rather than redefining it. */
-export const createDiscountableSchema = z.object({
-  discountType: discountTypeSchema.nullable().optional(),
-  discountPercentage: z.number().min(0).max(100).nullable().optional(),
-  discountFixedAmount: moneySchema.nullable().optional(),
-});
+// Discount schemas moved to common/discount.contract.ts (shared with purchases, gap #71).
 
 export const salesOrderLineSchema = z
   .object({

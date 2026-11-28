@@ -1,8 +1,11 @@
+import type { Discountable } from '../../../../shared/pricing/document-discounts';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
 
-export interface CreatePurchaseInvoiceRow {
+export interface CreatePurchaseInvoiceRow extends Discountable {
+  /** The lines' currency (migration 0151). */
+  currency: string;
   /** Migration 0130: the branch; derived from its warehouse / treasury / parent document when omitted. */
   branchId?: string | null;
   invoiceNumber: string;

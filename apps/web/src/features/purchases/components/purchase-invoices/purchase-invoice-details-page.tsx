@@ -41,6 +41,7 @@ import { formatAmount } from '../../../../lib/money';
 import { formatDate } from '../../../../lib/format-date';
 import { LineTaxesNote } from '../../../../components/taxes/line-taxes-note';
 import { taxTotalsRowsFromDto } from '../../../../components/taxes/tax-totals';
+import { lineDiscountText } from '../../../../components/document/direct-lines-editor';
 import { PURCHASE_INVOICE_STATUS_VARIANT, purchaseInvoiceStatusLabelKey } from './purchase-invoice-status';
 import { PURCHASE_INVOICES_PATH } from './purchase-invoices-tab';
 import { usePurchaseInvoiceActions } from './use-purchase-invoice-actions';
@@ -75,6 +76,7 @@ export function PurchaseInvoiceDetailsPage() {
   const settlement = supplierInvoices?.find((row) => row.purchaseInvoiceId === invoice?.id);
   const fullyPaid = settlement ? BigInt(settlement.outstandingAmount.amountMinorUnits) <= 0n : false;
 
+  const hasLineDiscounts = (invoice?.lines ?? []).some((line) => line.discountType);
   const quantityTotal = useMemo(
     () => (invoice?.lines ?? []).reduce((sum, line) => sum + line.quantityInvoiced, 0),
     [invoice],
@@ -325,6 +327,7 @@ export function PurchaseInvoiceDetailsPage() {
                     <TableHead>{t('purchases.purchaseInvoices.lineProduct')}</TableHead>
                     <TableHead className="text-end">{t('documents.quantity')}</TableHead>
                     <TableHead className="text-end">{t('documents.unitPrice')}</TableHead>
+                    {hasLineDiscounts ? <TableHead className="text-end">{t('documents.lineDiscount')}</TableHead> : null}
                     <TableHead className="text-end">{t('documents.lineTotal')}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -347,6 +350,9 @@ export function PurchaseInvoiceDetailsPage() {
                         <TableCell className="text-end">
                           {formatAmount(line.unitPrice.amountMinorUnits)}
                         </TableCell>
+                        {hasLineDiscounts ? (
+                          <TableCell className="text-end tabular-nums text-muted-foreground">{lineDiscountText(line) || '—'}</TableCell>
+                        ) : null}
                         <TableCell className="text-end font-semibold">
                           {formatAmount(line.netAmount.amountMinorUnits)}
                           <LineTaxesNote taxes={line.taxes} />
@@ -356,7 +362,7 @@ export function PurchaseInvoiceDetailsPage() {
                   })}
                   {invoice.lines.length === 0 ? (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                      <TableCell colSpan={hasLineDiscounts ? 6 : 5} className="h-24 text-center text-muted-foreground">
                         {t('documents.emptyLines')}
                       </TableCell>
                     </TableRow>
@@ -376,6 +382,10 @@ export function PurchaseInvoiceDetailsPage() {
               rows={[
                 { label: t('documents.linesCount'), value: invoice.lines.length },
                 { label: t('documents.quantityTotal'), value: quantityTotal },
+                // Both discount levels (gap #71); the net below is after them.
+                ...(invoice.discountAmount && invoice.discountAmount.amountMinorUnits !== '0'
+                  ? [{ label: t('purchases.discounts.total'), value: formatAmount(invoice.discountAmount.amountMinorUnits) }]
+                  : []),
                 ...taxTotalsRowsFromDto(t, invoice),
                 ...(settlement
                   ? [

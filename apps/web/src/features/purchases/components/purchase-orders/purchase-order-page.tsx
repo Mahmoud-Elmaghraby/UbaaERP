@@ -33,6 +33,15 @@ import { ApiError } from '../../../../lib/api-client';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
 import { formatDate } from '../../../../lib/format-date';
 import { formatMoney, multiplyMinorUnits } from '../../../../lib/money';
+import { lineDiscountText } from '../../../../components/document/direct-lines-editor';
+
+/** A line's amount after its own discount (gap #71), in minor units. */
+function lineNetMinor(line: { unitPrice: { amountMinorUnits: string }; quantity: number; discountType: string | null; discountPercentage: number | null; discountFixedAmount: { amountMinorUnits: string } | null }): string {
+  const gross = BigInt(multiplyMinorUnits(line.unitPrice.amountMinorUnits, line.quantity));
+  if (line.discountType === 'percentage') return (gross - (gross * BigInt(Math.round((line.discountPercentage ?? 0) * 100))) / 10000n).toString();
+  if (line.discountType === 'fixed') return (gross - BigInt(line.discountFixedAmount?.amountMinorUnits ?? '0')).toString();
+  return gross.toString();
+}
 import { useTenantSettings } from '../../../settings/queries';
 import { WhatsAppShareButton } from '../../../../components/document/whatsapp-share';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
@@ -140,6 +149,8 @@ export function PurchaseOrderPage() {
       toast.error(err instanceof ApiError ? err.message : t('common.error'));
     }
   }
+
+  const hasLineDiscounts = order.lines.some((line) => line.discountType);
 
   // quotation → order → receipts → invoices, each step opening the real document.
   const steps: ChainStep[] = [];
@@ -334,6 +345,7 @@ export function PurchaseOrderPage() {
                     <TableHead>{t('purchases.purchaseOrders.lineProduct')}</TableHead>
                     <TableHead className="text-end">{t('documents.quantity')}</TableHead>
                     <TableHead className="text-end">{t('documents.unitPrice')}</TableHead>
+                    {hasLineDiscounts ? <TableHead className="text-end">{t('documents.lineDiscount')}</TableHead> : null}
                     <TableHead className="text-end">{t('documents.lineTotal')}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -358,15 +370,18 @@ export function PurchaseOrderPage() {
                         <TableCell className={AMOUNT_CELL}>
                           <Amount value={line.unitPrice.amountMinorUnits} hideCurrency />
                         </TableCell>
+                        {hasLineDiscounts ? (
+                          <TableCell className="text-end tabular-nums text-muted-foreground">{lineDiscountText(line) || '—'}</TableCell>
+                        ) : null}
                         <TableCell className={`${AMOUNT_CELL} font-semibold`}>
-                          <Amount value={multiplyMinorUnits(line.unitPrice.amountMinorUnits, line.quantity)} hideCurrency />
+                          <Amount value={lineNetMinor(line)} hideCurrency />
                         </TableCell>
                       </TableRow>
                     );
                   })}
                   {order.lines.length === 0 ? (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                      <TableCell colSpan={hasLineDiscounts ? 6 : 5} className="h-24 text-center text-muted-foreground">
                         {t('documents.emptyLines')}
                       </TableCell>
                     </TableRow>
@@ -384,7 +399,18 @@ export function PurchaseOrderPage() {
           <>
             <TotalsPanel
               title={t('documents.summary')}
-              rows={[{ label: t('documents.linesCount'), value: order.lines.length }]}
+              rows={[
+                { label: t('documents.linesCount'), value: order.lines.length },
+                ...(order.subtotalAmount.amountMinorUnits !== order.totalAmount.amountMinorUnits
+                  ? [
+                      { label: t('purchases.discounts.subtotal'), value: <Amount value={order.subtotalAmount.amountMinorUnits} hideCurrency /> },
+                      {
+                        label: t('purchases.discounts.documentTitle'),
+                        value: <Amount value={(BigInt(order.subtotalAmount.amountMinorUnits) - BigInt(order.totalAmount.amountMinorUnits)).toString()} hideCurrency />,
+                      },
+                    ]
+                  : []),
+              ]}
               totalLabel={t('documents.total')}
               totalValue={<Amount value={order.totalAmount.amountMinorUnits} hideCurrency />}
               currency={order.totalAmount.currency}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { PurchaseOrdersTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
+import { discountFromRow, discountToRow } from '../../../../shared/pricing/document-discounts';
 import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
@@ -34,6 +35,8 @@ function toDomain(row: Selectable<PurchaseOrdersTable>): PurchaseOrder {
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    currency: row.currency,
+    ...discountFromRow(row, row.currency),
   };
 }
 
@@ -71,6 +74,8 @@ export class KyselyPurchaseOrderRepository implements PurchaseOrderRepository {
         expected_delivery_date: input.expectedDeliveryDate,
         notes: input.notes,
         custom_fields: JSON.stringify(input.customFields ?? {}),
+        currency: input.currency,
+        ...discountToRow(input),
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -88,6 +93,8 @@ export class KyselyPurchaseOrderRepository implements PurchaseOrderRepository {
         ...(input.expectedDeliveryDate !== undefined ? { expected_delivery_date: input.expectedDeliveryDate } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),
+        ...(input.currency !== undefined ? { currency: input.currency } : {}),
+        ...(input.discount !== undefined ? discountToRow(input.discount) : {}),
         updated_at: new Date(),
       })
       .where('id', '=', id)

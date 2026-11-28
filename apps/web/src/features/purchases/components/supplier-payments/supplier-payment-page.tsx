@@ -365,6 +365,9 @@ export function SupplierPaymentPage() {
               rows={[
                 { label: t('documents.allocation.allocatedTotal'), value: <Amount value={allocatedMinor.toString()} hideCurrency zeroAsDash /> },
                 { label: t('purchases.supplierPayments.unallocatedAmount'), value: <Amount value={unallocated.toString()} hideCurrency zeroAsDash /> },
+                ...(payment.settlementDiscount && payment.settlementDiscount.amountMinorUnits !== '0'
+                  ? [{ label: t('purchases.discounts.settlementDiscount'), value: <Amount value={payment.settlementDiscount.amountMinorUnits} hideCurrency /> }]
+                  : []),
               ]}
               totalLabel={t('purchases.supplierPayments.amount')}
               totalValue={<Amount value={payment.amount.amountMinorUnits} hideCurrency />}

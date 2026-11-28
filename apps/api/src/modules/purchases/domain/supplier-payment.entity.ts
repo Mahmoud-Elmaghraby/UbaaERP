@@ -13,7 +13,10 @@ export interface SupplierPaymentAllocation {
   id: string;
   supplierPaymentId: string;
   purchaseInvoiceId: string;
+  /** What the allocation settles on the invoice: cash + settlementDiscount. */
   allocatedAmount: Money;
+  /** Migration 0151: the part of it that is an early-payment discount («خصم مكتسب»), not cash. */
+  settlementDiscount: Money;
   createdAt: Date;
 }
 
@@ -28,6 +31,8 @@ export interface SupplierPayment {
   paymentMethod: SupplierPaymentMethod;
   referenceNumber: string | null;
   amount: Money;
+  /** Migration 0151: Σ of the allocations' settlement discounts (0 = none). */
+  settlementDiscount: Money;
   /** Bank account the payment was made from; null = cash / default bank. */
   treasuryId: string | null;
   notes: string | null;
@@ -44,13 +49,15 @@ export interface SupplierPayment {
 
 export interface SupplierPaymentWithAllocations extends SupplierPayment {
   allocations: SupplierPaymentAllocation[];
-  /** Derived, never stored: amount - sum(allocations). */
+  /** Derived, never stored: amount − Σ cash parts (allocated − settlement discount). */
   unallocatedAmount: Money;
 }
 
 export interface CreateSupplierPaymentAllocationInput {
   purchaseInvoiceId: string;
   allocatedAmount: Money;
+  /** Early-payment discount inside allocatedAmount (draft payments only, like receipts — 0135). */
+  settlementDiscount?: Money;
 }
 
 /** allocations is optional and may cover only part of `amount` (the rest stays as an advance to the supplier). */
@@ -82,9 +89,15 @@ export interface SupplierOutstandingInvoice {
   outstandingAmount: Money;
 }
 
+/** The cash left to allocate: amount − Σ cash parts — a settlement discount settles without money. */
 export function calculateSupplierPaymentUnallocated(
   amount: Money,
-  allocations: { allocatedAmount: Money }[],
+  allocations: { allocatedAmount: Money; settlementDiscount?: Money }[],
 ): Money {
-  return allocations.reduce((remaining, allocation) => remaining.subtract(allocation.allocatedAmount), amount);
+  return allocations.reduce((remaining, allocation) => remaining.subtract(supplierCashPart(allocation)), amount);
+}
+
+/** The cash part of an allocation (allocated − settlement discount). */
+export function supplierCashPart(allocation: { allocatedAmount: Money; settlementDiscount?: Money }): Money {
+  return allocation.settlementDiscount ? allocation.allocatedAmount.subtract(allocation.settlementDiscount) : allocation.allocatedAmount;
 }

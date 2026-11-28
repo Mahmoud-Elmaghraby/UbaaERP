@@ -4,6 +4,7 @@ import { Money } from '@erp-platform/shared-kernel';
 import type { PurchaseOrderLinesTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { PurchaseOrderLineRepository } from '../../application/ports/purchase-order-line.repository';
 import type { PurchaseOrderLine, CreatePurchaseOrderLineInput } from '../../domain/purchase-order.entity';
+import { discountFromRow, discountToRow } from '../../../../shared/pricing/document-discounts';
 
 function toDomain(row: Selectable<PurchaseOrderLinesTable>): PurchaseOrderLine {
   return {
@@ -16,6 +17,7 @@ function toDomain(row: Selectable<PurchaseOrderLinesTable>): PurchaseOrderLine {
     unitOfMeasureId: row.unit_of_measure_id,
     unitFactor: Number(row.unit_factor),
     createdAt: row.created_at,
+    ...discountFromRow(row, row.unit_price_currency),
   };
 }
 
@@ -47,6 +49,7 @@ export class KyselyPurchaseOrderLineRepository implements PurchaseOrderLineRepos
         unit_price_amount: input.unitPrice.toMinorUnits().toString(),
         unit_price_currency: input.unitPrice.currency,
         notes: input.notes ?? null,
+        ...discountToRow(input),
       })
       .returningAll()
       .executeTakeFirstOrThrow();

@@ -1,3 +1,5 @@
+import type { Money } from '@erp-platform/shared-kernel';
+import { normalizeDiscount } from '../../../../shared/pricing/document-discounts';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
@@ -21,6 +23,7 @@ import {
 import {
   assertSingleCurrency,
   calculatePurchaseOrderTotal,
+  type Discountable,
   type PurchaseOrder,
   type PurchaseOrderLine,
   type PurchaseOrderWithLines,
@@ -91,7 +94,28 @@ export class PurchaseOrdersService {
     const order = await this.orders.findById(db, id);
     if (!order) throw entityNotFound('PURCHASE_ORDER', id);
     const lines = await this.lines.listByPurchaseOrderId(db, id);
-    return { ...order, lines, totalAmount: calculatePurchaseOrderTotal(lines) };
+    return { ...order, lines, ...calculatePurchaseOrderTotal(order, lines) };
+  }
+
+  /**
+   * The order's totals with its discounts — a discount that doesn't fit (a fixed one above what it discounts, in
+   * another currency) is a 400, not a 500 (gap #71).
+   */
+  private totalsOrThrow(order: Discountable, lines: ({ unitPrice: Money; quantity: number } & Discountable)[]) {
+    const currency = lines[0]?.unitPrice.currency;
+    const fixed = [order, ...lines].map((d) => d.discountFixedAmount).filter((m): m is Money => Boolean(m));
+    if (fixed.some((amount) => amount.currency !== currency)) {
+      throw new BusinessRuleError('A fixed discount must be in the order\'s currency.', {
+        code: 'PURCHASE_ORDER.DISCOUNT_CURRENCY_MISMATCH',
+        params: { currency: currency ?? '' },
+      });
+    }
+    try {
+      return calculatePurchaseOrderTotal(order, lines);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BusinessRuleError(message, { code: 'PURCHASE_ORDER.INVALID_DISCOUNT', params: { reason: message } });
+    }
   }
 
   /**
@@ -170,6 +194,9 @@ export class PurchaseOrdersService {
       lines[0]!.unitPrice.currency,
       'PURCHASE_ORDER.MULTI_CURRENCY_DISABLED',
     );
+    // From a quotation the order carries no discount of its own (the quotation's prices are the agreed ones).
+    const discount = input.sourceQuotationId ? {} : normalizeDiscount(input);
+    this.totalsOrThrow(discount, lines);
 
     // withTransaction: PurchaseInvoicesService's direct-invoicing path calls
     // this with its own open trx (Kysely throws on Transaction.transaction()).
@@ -186,6 +213,8 @@ export class PurchaseOrdersService {
           expectedDeliveryDate: input.expectedDeliveryDate ?? null,
           notes: input.notes ?? null,
           customFields: input.customFields ?? {},
+          currency: lines[0]!.unitPrice.currency,
+          ...discount,
         });
 
         const createdLines = [];
@@ -193,7 +222,7 @@ export class PurchaseOrdersService {
           createdLines.push(await this.lines.create(trx, order.id, line));
         }
 
-        return { ...order, lines: createdLines, totalAmount: calculatePurchaseOrderTotal(createdLines) };
+        return { ...order, lines: createdLines, ...calculatePurchaseOrderTotal(order, createdLines) };
       });
     } catch (err) {
       if (err instanceof Error && err.message.includes('No numbering sequence configured')) {
@@ -296,10 +325,18 @@ export class PurchaseOrdersService {
       await lockRowsForUpdate(trx, 'purchase_orders', [id]);
       const current = await this.orders.findById(trx, id);
       if (!current || current.status !== 'draft') throw statusChanged('PURCHASE_ORDER', id);
+      // The document discount is replaced when any of its fields is sent; otherwise it stays.
+      const discount = input.discountType !== undefined || input.discountPercentage !== undefined || input.discountFixedAmount !== undefined
+        ? normalizeDiscount(input)
+        : current;
+      const effectiveLines = newLines ?? (await this.lines.listByPurchaseOrderId(trx, id));
+      this.totalsOrThrow(discount, effectiveLines);
       const updated = await this.orders.update(trx, id, {
         expectedDeliveryDate: input.expectedDeliveryDate,
         notes: input.notes,
         customFields: input.customFields,
+        currency: effectiveLines[0]?.unitPrice.currency,
+        discount: { discountType: discount.discountType ?? null, discountPercentage: discount.discountPercentage ?? null, discountFixedAmount: discount.discountFixedAmount ?? null },
       });
       if (!updated) throw entityNotFound('PURCHASE_ORDER', id);
 
@@ -310,7 +347,7 @@ export class PurchaseOrdersService {
         for (const line of newLines) lines.push(await this.lines.create(trx, id, line));
       }
 
-      return { ...updated, lines, totalAmount: calculatePurchaseOrderTotal(lines) };
+      return { ...updated, lines, ...calculatePurchaseOrderTotal(updated, lines) };
     });
   }
 

@@ -1,4 +1,9 @@
 import { Money } from '@erp-platform/shared-kernel';
+import {
+  calculateDocumentTotal,
+  distributeDocumentTotalAcrossLines,
+  type Discountable,
+} from '../../../shared/pricing/document-discounts';
 
 /**
  * Sales Order (master doc §10, step 4 — Sales, Stage 3). The formal
@@ -22,14 +27,7 @@ export type SalesOrderStatus =
   | 'fully_delivered'
   | 'cancelled';
 
-export type DiscountType = 'percentage' | 'fixed';
-
-/** Shared shape for both a sales order header and one of its lines — enough for applyDiscount()/calculateLineNetAmount() to work generically. */
-export interface Discountable {
-  discountType?: DiscountType | null;
-  discountPercentage?: number | null;
-  discountFixedAmount?: Money | null;
-}
+export type { DiscountType, Discountable } from '../../../shared/pricing/document-discounts';
 
 export interface SalesOrderLine extends Discountable {
   id: string;
@@ -118,47 +116,12 @@ export function assertSingleCurrency(lines: { unitPrice: Money }[]): void {
   }
 }
 
-/**
- * Applies at most one discount (percentage or fixed) to `amount`. Pure
- * and generic — used for both a line's own discount (against its gross
- * line amount) and a sales order's header discount (against the sum of
- * already-line-discounted amounts, i.e. subtotalAmount).
- */
-function applyDiscount(amount: Money, discount: Discountable): Money {
-  if (!discount.discountType) return amount;
-
-  if (discount.discountType === 'percentage') {
-    if (discount.discountPercentage == null) {
-      throw new Error('discountPercentage is required when discountType is "percentage".');
-    }
-    const discountAmount = amount.multiplyByQuantity(discount.discountPercentage / 100);
-    return amount.subtract(discountAmount);
-  }
-
-  if (!discount.discountFixedAmount) {
-    throw new Error('discountFixedAmount is required when discountType is "fixed".');
-  }
-  if (discount.discountFixedAmount.greaterThan(amount)) {
-    throw new Error(
-      `A fixed discount of ${discount.discountFixedAmount.toDecimalString()} cannot exceed the ` +
-        `${amount.toDecimalString()} it discounts.`,
-    );
-  }
-  return amount.subtract(discount.discountFixedAmount);
-}
-
-/** One line's net amount: gross (unitPrice × quantity) with that line's own discount, if any, applied. */
-export function calculateLineNetAmount(line: { unitPrice: Money; quantity: number } & Discountable): Money {
-  const gross = line.unitPrice.multiplyByQuantity(line.quantity);
-  return applyDiscount(gross, line);
-}
+export { calculateLineNetAmount } from '../../../shared/pricing/document-discounts';
 
 /**
- * subtotalAmount = sum of every line's net amount (each line's own
- * discount already applied). totalAmount = subtotalAmount with the
- * header-level discount (if any) applied on top. This is the one place
- * both discount levels compose — see SalesOrderWithLines' own comment
- * for what each derived field means.
+ * subtotalAmount = sum of every line's net amount (each line's own discount already applied). totalAmount =
+ * subtotalAmount with the header-level discount (if any) applied on top. The math is shared with purchases
+ * (shared/pricing/document-discounts.ts, gap #71).
  */
 export function calculateSalesOrderTotal(
   order: Discountable,
@@ -167,12 +130,7 @@ export function calculateSalesOrderTotal(
   if (lines.length === 0) {
     throw new Error('Cannot compute a sales order total with zero lines.');
   }
-  const subtotalAmount = lines.reduce(
-    (total, line) => total.add(calculateLineNetAmount(line)),
-    Money.zero(lines[0].unitPrice.currency),
-  );
-  const totalAmount = applyDiscount(subtotalAmount, order);
-  return { subtotalAmount, totalAmount };
+  return calculateDocumentTotal(order, lines);
 }
 
 /**
@@ -213,35 +171,5 @@ export function distributeOrderTotalAcrossLines(
   if (lines.length === 0) {
     throw new Error('Cannot distribute a sales order total with zero lines.');
   }
-  const { subtotalAmount, totalAmount } = calculateSalesOrderTotal(order, lines);
-  const currency = subtotalAmount.currency;
-  const subtotalMinor = subtotalAmount.toMinorUnits();
-  const totalMinor = totalAmount.toMinorUnits();
-
-  if (subtotalMinor === 0n) {
-    // Every line nets to zero — applyDiscount() never lets a discount push a total
-    // negative, so totalMinor must be 0n here too. Nothing to distribute.
-    return lines.map(() => Money.zero(currency));
-  }
-
-  const shares = lines.map((line) => {
-    const lineNetMinor = calculateLineNetAmount(line).toMinorUnits();
-    const product = lineNetMinor * totalMinor;
-    return { floor: product / subtotalMinor, remainder: product % subtotalMinor };
-  });
-
-  let leftover = totalMinor - shares.reduce((sum, share) => sum + share.floor, 0n);
-
-  const byRemainderDesc = shares
-    .map((share, index) => ({ index, remainder: share.remainder }))
-    .sort((a, b) => (b.remainder > a.remainder ? 1 : b.remainder < a.remainder ? -1 : a.index - b.index));
-
-  const extra = new Array<bigint>(lines.length).fill(0n);
-  for (const { index } of byRemainderDesc) {
-    if (leftover <= 0n) break;
-    extra[index] = 1n;
-    leftover -= 1n;
-  }
-
-  return shares.map((share, i) => Money.fromMinorUnits(share.floor + extra[i], currency));
+  return distributeDocumentTotalAcrossLines(order, lines);
 }

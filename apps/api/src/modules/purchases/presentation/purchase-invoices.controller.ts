@@ -22,7 +22,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { PurchaseInvoiceVoidService } from '../application/services/purchase-invoice-void.service';
 import { PurchaseInvoicesService } from '../application/services/purchase-invoices.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
-import { moneyFromDto, moneyToDto } from './money.mapper';
+import { moneyFromDto, moneyToDto, discountFromDto, discountToDto } from './money.mapper';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
@@ -32,18 +32,19 @@ import { PurchaseInvoiceRegisterService, type PurchaseInvoiceRegisterFilters } f
 import { LIST_PAGE_DEFAULT_SIZE, purchaseInvoiceRegisterQuerySchema, type PurchaseInvoiceRegisterPageDto, type PurchaseInvoiceRegisterQueryDto, type PurchaseInvoiceRegisterRowDto } from '@erp-platform/contracts';
 
 function invoiceToDto(invoice: PurchaseInvoice): PurchaseInvoiceDto {
-  return purchaseInvoiceSchema.parse(invoice);
+  return purchaseInvoiceSchema.parse(discountToDto(invoice));
 }
 
 function invoiceWithLinesToDto(invoice: PurchaseInvoiceWithLines): PurchaseInvoiceWithLinesDto {
   return purchaseInvoiceWithLinesSchema.parse({
-    ...invoice,
+    ...discountToDto(invoice),
     lines: invoice.lines.map((line) => ({
-      ...line,
+      ...discountToDto(line),
       unitPrice: moneyToDto(line.unitPrice),
       netAmount: moneyToDto(line.netAmount),
     })),
     ...totalsToDto(invoice),
+    discountAmount: moneyToDto(invoice.discountAmount),
   });
 }
 
@@ -137,13 +138,13 @@ export class PurchaseInvoicesController {
     const invoice = await this.service.create(
       db,
       {
-        ...body,
+        ...discountFromDto(body),
         lines: body.lines?.map((line) => ({
-          ...line,
+          ...discountFromDto(line),
           unitPrice: line.unitPrice ? moneyFromDto(line.unitPrice) : undefined,
         })),
         directLines: body.directLines?.map((line) => ({
-          ...line,
+          ...discountFromDto(line),
           unitPrice: moneyFromDto(line.unitPrice),
         })),
       },

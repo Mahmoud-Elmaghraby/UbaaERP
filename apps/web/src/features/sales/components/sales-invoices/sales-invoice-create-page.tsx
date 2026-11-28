@@ -194,11 +194,16 @@ export function SalesInvoiceCreatePage() {
   );
 
   const formSchema = useMemo(() => {
-    const staticSchema = createSalesInvoiceSchema.omit({
-      lines: true,
-      directLines: true,
-      customFields: true,
-    });
+    // The form starts the ids it doesn't use as '' (an order on a direct invoice, a customer on an order's invoice):
+    // '' means "not given" here, not an invalid id — otherwise the save silently failed validation.
+    const optionalId = z.union([z.string().uuid(), z.literal('')]).optional();
+    const staticSchema = createSalesInvoiceSchema
+      .omit({
+        lines: true,
+        directLines: true,
+        customFields: true,
+      })
+      .extend({ salesOrderId: optionalId, customerId: optionalId, warehouseId: optionalId });
     if (!definitions) return staticSchema;
     return staticSchema.extend({ customFields: buildCustomFieldsSchema(definitions) });
   }, [definitions]);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
-import { createDiscountableSchema, salesOrderWithLinesSchema } from './sales-order.contract';
+import { salesOrderWithLinesSchema } from './sales-order.contract';
+import { createDiscountableSchema } from '../common/discount.contract';
 import { paymentMethodSchema, paymentReceivedWithAllocationsSchema } from './payment-received.contract';
 import { deliveryWithLinesSchema } from './delivery.contract';
 import { salesInvoiceWithLinesSchema } from './sales-invoice.contract';

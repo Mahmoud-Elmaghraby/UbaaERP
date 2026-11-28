@@ -12,7 +12,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 | Status | Count |
 |---|---|
-| Done | 42 |
+| Done | 43 |
 | Partly done | 2 (#19, #103) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
 | Open | 59 |
@@ -97,7 +97,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 68 | Platform | low | C | 2FA opt-in only, no policy for privileged roles | open |
 | 69 | Purchases | high | A | Posted purchase invoices / supplier payments can't be reversed | **done** 0141 + 0144 |
 | 70 | Purchases | high | A | No standalone debit note | **done** 0143 |
-| 71 | Purchases | high | A | No line or header discount on POs / invoices | open |
+| 71 | Purchases | high | A | No line or header discount on POs / invoices | **done** 0151: line + document discount (% or fixed) on purchase orders and purchase invoices (an order's discounts carry to its invoice, a fixed one in proportion); the goods receipt costs at the net (IAS 2); supplier early-payment discount on payments → «خصم مكتسب» |
 | 72 | Purchases | high | A | Returns only against one GRN, no lot choice, no return action on the invoice | open |
 | 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | open |
 | 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | open |
@@ -144,7 +144,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 2. ~~#57 / #61~~ (done 2026-11-28)
 3. ~~#58~~ (done 2026-11-28)
 4. ~~#59 / #60 / #82 / #83~~ (done 2026-11-28, 0148–0150)
-5. #71–74
+5. #71–74 (~~#71~~ done 2026-11-28, 0151; #74's list was done with #59/#83 — confirm and close; then #73, #72)
 6. #85
 7. #88
 8. #97, #101–104

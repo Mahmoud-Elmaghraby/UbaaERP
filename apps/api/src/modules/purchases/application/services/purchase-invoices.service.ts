@@ -22,6 +22,8 @@ import { Money } from '@erp-platform/shared-kernel';
 import {
   assertSingleCurrency,
   calculatePurchaseInvoiceTotals,
+  purchaseInvoiceDiscountAmount,
+  orderDiscountForInvoice,
   type PurchaseInvoice,
   type PurchaseInvoiceLine,
   type PurchaseInvoiceWithLines,
@@ -38,6 +40,14 @@ import { FeatureAvailabilityService } from '../../../../shared/plans/feature-ava
 import { FEATURE_KEYS } from '../../../../shared/plans/feature-catalog';
 import { assertCurrencyAllowedForTenant } from '../../../../shared/plans/currency-gate';
 import { PurchaseOrdersService } from './purchase-orders.service';
+import {
+  distributeDocumentTotalAcrossLines,
+  hasDiscountFields,
+  noDiscount,
+  normalizeDiscount,
+  prorateDiscount,
+  type Discountable,
+} from '../../../../shared/pricing/document-discounts';
 import { GoodsReceiptsService, assertSameCurrencyAsOrder } from './goods-receipts.service';
 import { findQuantityExcess, inLineUnit, toBaseQuantity } from './quantity-limits';
 import { computePurchasePriceDifferences } from './purchase-price-differences';
@@ -190,7 +200,7 @@ export class PurchaseInvoicesService {
     const invoice = await this.invoices.findById(db, id);
     if (!invoice) throw entityNotFound('PURCHASE_INVOICE', id);
     const lines = await this.lines.listByPurchaseInvoiceId(db, id);
-    return { ...invoice, lines, ...calculatePurchaseInvoiceTotals(lines) };
+    return { ...invoice, lines, ...calculatePurchaseInvoiceTotals(lines), discountAmount: purchaseInvoiceDiscountAmount(invoice, lines) };
   }
 
   async create(
@@ -220,13 +230,15 @@ export class PurchaseInvoicesService {
       }
     }
 
-    interface ResolvedInvoiceLine {
+    interface ResolvedInvoiceLine extends Discountable {
       purchaseOrderLineId: string;
       quantityInvoiced: number;
       unitPrice: Money;
       taxRuleIds?: string[];
       notes: string | null | undefined;
     }
+    // The invoice's document discount (gap #71), settled below once the lines are known.
+    let documentDiscount: Discountable = noDiscount();
 
     let result: PurchaseInvoiceWithLines;
     try {
@@ -264,7 +276,9 @@ export class PurchaseInvoicesService {
                 unitPrice: line.unitPrice,
                 notes: line.notes ?? null,
                 unitOfMeasureId: line.unitOfMeasureId ?? null,
+                ...normalizeDiscount(line),
               })),
+              ...normalizeDiscount(input),
               customFields: {},
             },
             schema,
@@ -285,7 +299,9 @@ export class PurchaseInvoicesService {
             unitPrice: line.unitPrice,
             taxRuleIds: input.directLines![index]?.taxRuleIds,
             notes: undefined,
+            ...normalizeDiscount(line),
           }));
+          documentDiscount = normalizeDiscount(order);
         } else {
           const po = await this.purchaseOrderRepo.findById(trx, input.purchaseOrderId!);
           if (!po) throw entityNotFound('PURCHASE_ORDER', input.purchaseOrderId);
@@ -331,13 +347,21 @@ export class PurchaseInvoicesService {
           for (const line of input.lines!) {
             if (line.lots?.length) lotsByPoLineId.set(line.purchaseOrderLineId, line.lots);
           }
-          resolvedLines = input.lines!.map((line) => ({
-            purchaseOrderLineId: line.purchaseOrderLineId,
-            quantityInvoiced: line.quantityInvoiced,
-            unitPrice: line.unitPrice ?? poLineById.get(line.purchaseOrderLineId)!.unitPrice,
-            taxRuleIds: line.taxRuleIds,
-            notes: line.notes,
-          }));
+          resolvedLines = input.lines!.map((line) => {
+            const poLine = poLineById.get(line.purchaseOrderLineId)!;
+            return {
+              purchaseOrderLineId: line.purchaseOrderLineId,
+              quantityInvoiced: line.quantityInvoiced,
+              unitPrice: line.unitPrice ?? poLine.unitPrice,
+              taxRuleIds: line.taxRuleIds,
+              notes: line.notes,
+              // Given = the supplier's invoice; omitted = the order line's (a fixed one for the quantity invoiced).
+              ...(hasDiscountFields(line) ? normalizeDiscount(line) : prorateDiscount(poLine, line.quantityInvoiced / poLine.quantity)),
+            };
+          });
+          documentDiscount = hasDiscountFields(input)
+            ? normalizeDiscount(input)
+            : orderDiscountForInvoice(po, poLines, resolvedLines);
         }
 
         try {
@@ -372,6 +396,8 @@ export class PurchaseInvoicesService {
 
         // Taxes first: an auto-received line enters stock at its net cost (below).
         const poLineById = new Map(poLines.map((line) => [line.id, line]));
+        // Each line's share after both discount levels (gap #71): what taxes, stock cost and the ledger use.
+        const lineShares = discountedShares(documentDiscount, resolvedLines, invoiceCurrency);
 
         const pricesIncludeTax = input.pricesIncludeTax ?? false;
         const supplier = await trx
@@ -383,9 +409,9 @@ export class PurchaseInvoicesService {
           scope: 'purchases',
           partyWithholdingRuleId: supplier?.withholding_tax_rule_id ?? null,
           pricesIncludeTax,
-          lines: resolvedLines.map((line) => ({
+          lines: resolvedLines.map((line, index) => ({
             productVariantId: poLineById.get(line.purchaseOrderLineId)!.productVariantId,
-            amountMinor: line.unitPrice.multiplyByQuantity(line.quantityInvoiced).toMinorUnits(),
+            amountMinor: lineShares[index]!.toMinorUnits(),
             taxRuleIds: line.taxRuleIds,
           })),
         });
@@ -469,6 +495,8 @@ export class PurchaseInvoicesService {
           notes: input.notes ?? null,
           customFields: input.customFields ?? {},
           pricesIncludeTax,
+          currency: invoiceCurrency,
+          ...documentDiscount,
         });
 
         // Direct invoicing: the order exists only for this invoice — it goes with it (cancel()/delete()).
@@ -487,6 +515,9 @@ export class PurchaseInvoicesService {
               netAmount: Money.fromMinorUnits(taxes.net, line.unitPrice.currency),
               taxes: toSnapshot(taxes.taxes),
               notes: line.notes ?? null,
+              discountType: line.discountType ?? null,
+              discountPercentage: line.discountPercentage ?? null,
+              discountFixedAmount: line.discountFixedAmount ?? null,
               unitOfMeasureId: poLine.unitOfMeasureId,
               unitFactor: poLine.unitFactor,
             }),
@@ -500,7 +531,12 @@ export class PurchaseInvoicesService {
           await this.goodsReceiptsService.create(trx, { ...autoReceipt, sourcePurchaseInvoiceId: invoice.id });
         }
 
-        return { ...invoice, lines: createdLines, ...calculatePurchaseInvoiceTotals(createdLines) };
+        return {
+          ...invoice,
+          lines: createdLines,
+          ...calculatePurchaseInvoiceTotals(createdLines),
+          discountAmount: purchaseInvoiceDiscountAmount(invoice, createdLines),
+        };
       });
     } catch (err) {
       if (isPostgresForeignKeyViolation(err)) {
@@ -625,7 +661,7 @@ export class PurchaseInvoicesService {
         occurredAt: new Date(),
       });
 
-      return { ...updated, lines, ...totals };
+      return { ...updated, lines, ...totals, discountAmount: purchaseInvoiceDiscountAmount(updated, lines) };
     });
   }
 
@@ -863,3 +899,33 @@ export class PurchaseInvoicesService {
 
 /** A purchase order an invoice can still be raised / posted against. */
 const INVOICEABLE_ORDER_STATUSES: readonly PurchaseOrderStatus[] = ['confirmed', 'partially_received', 'fully_received'];
+
+// ---- Discounts (migration 0151, gap #71) ----
+
+/**
+ * Each invoice line's share after its own and the document discount, in input order. A discount that doesn't fit
+ * (a fixed one above what it discounts, in another currency) is a 400 (PURCHASE_INVOICE.INVALID_DISCOUNT).
+ */
+function discountedShares(
+  documentDiscount: Discountable,
+  lines: ({ unitPrice: Money; quantityInvoiced: number } & Discountable)[],
+  currency: string,
+): Money[] {
+  const fixed = [documentDiscount, ...lines].map((d) => d.discountFixedAmount).filter((m): m is Money => Boolean(m));
+  if (fixed.some((amount) => amount.currency !== currency)) {
+    throw new BusinessRuleError("A fixed discount must be in the invoice's currency.", {
+      code: 'PURCHASE_INVOICE.DISCOUNT_CURRENCY_MISMATCH',
+      params: { currency },
+    });
+  }
+  try {
+    return distributeDocumentTotalAcrossLines(
+      documentDiscount,
+      lines.map((line) => ({ ...line, quantity: line.quantityInvoiced })),
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new BusinessRuleError(message, { code: 'PURCHASE_INVOICE.INVALID_DISCOUNT', params: { reason: message } });
+  }
+}
+

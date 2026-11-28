@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { createDiscountableSchema, discountableSchema } from '../common/discount.contract';
 
 export const purchaseOrderStatusSchema = z.enum([
   'draft',
@@ -20,7 +21,9 @@ export const purchaseOrderLineSchema = z.object({
   unitPrice: moneySchema,
   notes: z.string().nullable(),
   createdAt: z.coerce.date(),
-});
+})
+  /** Migration 0151 (gap #71): the line's own discount. */
+  .merge(discountableSchema);
 export type PurchaseOrderLineDto = z.infer<typeof purchaseOrderLineSchema>;
 
 export const purchaseOrderSchema = z.object({
@@ -38,11 +41,18 @@ export const purchaseOrderSchema = z.object({
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59). */
   supplierName: z.string().optional(),
-});
+  /** Migration 0151: the lines' currency (needed for a document-level fixed discount). */
+  currency: z.string().nullable().optional(),
+})
+  /** Migration 0151 (gap #71): the document-level discount, on the sum of the lines' nets. */
+  .merge(discountableSchema.partial());
 export type PurchaseOrderDto = z.infer<typeof purchaseOrderSchema>;
 
 export const purchaseOrderWithLinesSchema = purchaseOrderSchema.extend({
   lines: z.array(purchaseOrderLineSchema),
+  /** Σ line nets (line discounts applied), before the document discount (gap #71). */
+  subtotalAmount: moneySchema,
+  /** After both discount levels — what is owed before taxes. */
   totalAmount: moneySchema,
 });
 export type PurchaseOrderWithLinesDto = z.infer<typeof purchaseOrderWithLinesSchema>;
@@ -54,7 +64,7 @@ export const createPurchaseOrderLineSchema = z.object({
   quantity: z.number().positive(),
   unitPrice: moneySchema,
   notes: z.string().nullable().optional(),
-});
+}).merge(createDiscountableSchema);
 export type CreatePurchaseOrderLineDto = z.infer<typeof createPurchaseOrderLineSchema>;
 
 export const createPurchaseOrderSchema = z.object({
@@ -64,7 +74,7 @@ export const createPurchaseOrderSchema = z.object({
   expectedDeliveryDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   customFields: z.record(z.unknown()).optional(),
-});
+}).merge(createDiscountableSchema);
 export type CreatePurchaseOrderDto = z.infer<typeof createPurchaseOrderSchema>;
 
 export const updatePurchaseOrderSchema = z.object({
@@ -72,5 +82,5 @@ export const updatePurchaseOrderSchema = z.object({
   notes: z.string().nullable().optional(),
   customFields: z.record(z.unknown()).optional(),
   lines: z.array(createPurchaseOrderLineSchema).min(1).optional(),
-});
+}).merge(createDiscountableSchema);
 export type UpdatePurchaseOrderDto = z.infer<typeof updatePurchaseOrderSchema>;

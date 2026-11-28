@@ -44,18 +44,19 @@ import { listScopeOf } from '../../../shared/list-scope/list-scope';
 import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { PurchaseOrdersService } from '../application/services/purchase-orders.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
-import { moneyFromDto, moneyToDto } from './money.mapper';
+import { discountFromDto, discountToDto, moneyFromDto, moneyToDto } from './money.mapper';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
 import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function orderToDto(order: PurchaseOrder): PurchaseOrderDto {
-  return purchaseOrderSchema.parse(order);
+  return purchaseOrderSchema.parse(discountToDto(order));
 }
 
 function orderWithLinesToDto(order: PurchaseOrderWithLines): PurchaseOrderWithLinesDto {
   return purchaseOrderWithLinesSchema.parse({
-    ...order,
-    lines: order.lines.map((line) => ({ ...line, unitPrice: moneyToDto(line.unitPrice) })),
+    ...discountToDto(order),
+    lines: order.lines.map((line) => ({ ...discountToDto(line), unitPrice: moneyToDto(line.unitPrice) })),
+    subtotalAmount: moneyToDto(order.subtotalAmount),
     totalAmount: moneyToDto(order.totalAmount),
   });
 }
@@ -145,8 +146,8 @@ export class PurchaseOrdersController {
     const order = await this.service.create(
       db,
       {
-        ...body,
-        lines: body.lines?.map((line) => ({ ...line, unitPrice: moneyFromDto(line.unitPrice) })),
+        ...discountFromDto(body),
+        lines: body.lines?.map((line) => ({ ...discountFromDto(line), unitPrice: moneyFromDto(line.unitPrice) })),
       },
       schema,
     );
@@ -167,8 +168,8 @@ export class PurchaseOrdersController {
       db,
       id,
       {
-        ...body,
-        lines: body.lines?.map((line) => ({ ...line, unitPrice: moneyFromDto(line.unitPrice) })),
+        ...discountFromDto(body),
+        lines: body.lines?.map((line) => ({ ...discountFromDto(line), unitPrice: moneyFromDto(line.unitPrice) })),
       },
       schema,
     );

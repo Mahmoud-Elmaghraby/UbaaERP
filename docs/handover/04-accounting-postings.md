@@ -29,7 +29,7 @@ Accounting books **only** from outbox events (`@OnOutboxEvent(..., { requiresFea
 | `purchases.purchase_return.confirmed` → inventory event `purchase_return` | Dr GRNI / Cr inventory | inventory |
 | `purchases.purchase_debit_note.issued` (from a return) | the mirror of the invoice: Dr AP / Cr GRNI + input VAT | auto-posting |
 | `purchases.financial_debit_note.posted` / `.voided` | Dr AP (+ withholding) / Cr purchase allowances «خصم مكتسب» (mapping `purchase_allowances_account_id`, default account 53) + input VAT. The void is the mirror | financial-note |
-| `purchases.supplier_payment.posted` / `.allocated` / `.voided` | Dr AP / Cr treasury or notes payable (cheque), plus FX. The void is the mirror | payment |
+| `purchases.supplier_payment.posted` / `.allocated` / `.voided` | Dr AP / Cr treasury or notes payable (cheque), plus FX; an early-payment discount (0151) adds Dr AP / Cr «خصم مكتسب» (`purchase_allowances_account_id`). The void is the mirror | payment |
 | `purchases.cheque.cleared` | Dr notes payable / Cr bank | payment |
 | `purchases.supplier.opening_balance_set` | Dr opening-balance equity / Cr AP | opening-balance |
 | Inventory valuation kinds: `adjustment_gain/loss`, `opening`, `landed_cost_inventory/cogs`, counts | Dr/Cr inventory against the reason / adjustment account, the opening balances, or landed-cost clearing | inventory |

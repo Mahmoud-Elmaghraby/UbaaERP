@@ -53,7 +53,11 @@ export async function lastPurchasePrices(
       'l.product_variant_id as variantId',
       'l.unit_price_currency as currency',
       'o.po_number as number',
-      sql<string>`l.unit_price_amount * l.quantity`.as('net'),
+      // After the line's own discount (0151, gap #71); the order's document discount is left to the invoice.
+      sql<string>`CASE l.discount_type
+        WHEN 'percentage' THEN ROUND(l.unit_price_amount * l.quantity * (1 - l.discount_percentage / 100))
+        WHEN 'fixed' THEN l.unit_price_amount * l.quantity - l.discount_fixed_amount
+        ELSE l.unit_price_amount * l.quantity END`.as('net'),
       sql<string>`l.quantity * l.unit_factor`.as('baseQty'),
     ])
     .distinctOn(['l.product_variant_id', 'l.unit_price_currency'])

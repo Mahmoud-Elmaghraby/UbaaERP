@@ -2,9 +2,11 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 import type { ListScope } from '../../../../shared/list-scope/list-scope';
-import type { PurchaseOrder, PurchaseOrderStatus } from '../../domain/purchase-order.entity';
+import type { Discountable, PurchaseOrder, PurchaseOrderStatus } from '../../domain/purchase-order.entity';
 
-export interface CreatePurchaseOrderRow {
+export interface CreatePurchaseOrderRow extends Discountable {
+  /** The lines' currency (migration 0151). */
+  currency: string;
   /** Migration 0130: the branch; derived from its warehouse / treasury / parent document when omitted. */
   branchId?: string | null;
   poNumber: string;
@@ -16,6 +18,9 @@ export interface CreatePurchaseOrderRow {
 }
 
 export interface UpdatePurchaseOrderRow {
+  /** The document discount — replaced as a whole when given (gap #71). */
+  discount?: Discountable;
+  currency?: string;
   expectedDeliveryDate?: string | null;
   notes?: string | null;
   customFields?: Record<string, unknown>;

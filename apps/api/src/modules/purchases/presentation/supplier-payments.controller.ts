@@ -61,14 +61,19 @@ import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function paymentToDto(payment: SupplierPayment): SupplierPaymentDto {
-  return supplierPaymentSchema.parse({ ...payment, amount: moneyToDto(payment.amount) });
+  return supplierPaymentSchema.parse({ ...payment, amount: moneyToDto(payment.amount), settlementDiscount: moneyToDto(payment.settlementDiscount) });
 }
 
 function paymentWithAllocationsToDto(payment: SupplierPaymentWithAllocations): SupplierPaymentWithAllocationsDto {
   return supplierPaymentWithAllocationsSchema.parse({
     ...payment,
     amount: moneyToDto(payment.amount),
-    allocations: payment.allocations.map((a) => ({ ...a, allocatedAmount: moneyToDto(a.allocatedAmount) })),
+    settlementDiscount: moneyToDto(payment.settlementDiscount),
+    allocations: payment.allocations.map((a) => ({
+      ...a,
+      allocatedAmount: moneyToDto(a.allocatedAmount),
+      settlementDiscount: moneyToDto(a.settlementDiscount),
+    })),
     unallocatedAmount: moneyToDto(payment.unallocatedAmount),
   });
 }
@@ -200,7 +205,11 @@ export class SupplierPaymentsController {
     const payment = await this.service.create(db, {
       ...body,
       amount: moneyFromDto(body.amount),
-      allocations: body.allocations?.map((a) => ({ ...a, allocatedAmount: moneyFromDto(a.allocatedAmount) })),
+      allocations: body.allocations?.map((a) => ({
+        ...a,
+        allocatedAmount: moneyFromDto(a.allocatedAmount),
+        settlementDiscount: a.settlementDiscount ? moneyFromDto(a.settlementDiscount) : undefined,
+      })),
     });
     this.events.publish('supplier_payment', 'created', { schema, entityId: payment.id, actorUserId: user.sub });
     return paymentWithAllocationsToDto(payment);

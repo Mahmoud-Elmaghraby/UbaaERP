@@ -1,6 +1,15 @@
 import { Money } from '@erp-platform/shared-kernel';
 import { documentTotals, type DocumentTotals, type LineTaxSnapshot } from '../../../shared/taxes/line-tax-snapshot';
 import type { ReceiptLot } from './goods-receipt.entity';
+import {
+  calculateDocumentTotal,
+  calculateLineNetAmount,
+  distributeDocumentTotalAcrossLines,
+  normalizeDiscount,
+  prorateDiscount,
+  type Discountable,
+} from '../../../shared/pricing/document-discounts';
+import type { PurchaseOrderLine } from './purchase-order.entity';
 
 /**
  * Purchase Invoice (master doc §10, step 3 — Purchases, Stage 7). This
@@ -11,7 +20,8 @@ import type { ReceiptLot } from './goods-receipt.entity';
  */
 export type PurchaseInvoiceStatus = 'draft' | 'posted' | 'cancelled';
 
-export interface PurchaseInvoiceLine {
+/** Migration 0151 (gap #71): a line's own discount; its net_amount is after both discount levels. */
+export interface PurchaseInvoiceLine extends Discountable {
   id: string;
   purchaseInvoiceId: string;
   purchaseOrderLineId: string;
@@ -29,7 +39,10 @@ export interface PurchaseInvoiceLine {
   unitFactor: number;
 }
 
-export interface PurchaseInvoice {
+/** Migration 0151: the document-level discount, spread over the lines' nets. */
+export interface PurchaseInvoice extends Discountable {
+  /** The lines' currency (migration 0151) — a document-level fixed discount is in it. */
+  currency: string | null;
   /** Migration 0130: the branch it belongs to. */
   branchId: string | null;
   id: string;
@@ -52,10 +65,13 @@ export interface PurchaseInvoice {
 /** Totals are derived from the lines, never stored — see migration 0038's class comment. */
 export interface PurchaseInvoiceWithLines extends PurchaseInvoice, DocumentTotals {
   lines: PurchaseInvoiceLine[];
+  /** Derived (gap #71): both discount levels, in the prices' terms (Σ unit price × quantity − Σ the lines' shares). */
+  discountAmount: Money;
 }
 
 /** productVariantId is always derived server-side from purchaseOrderLineId. unitPrice defaults to that PO line's price when omitted. */
-export interface CreatePurchaseInvoiceLineInput {
+/** Discount fields omitted = the order line's discount (a fixed one in proportion to the quantity invoiced). */
+export interface CreatePurchaseInvoiceLineInput extends Discountable {
   purchaseOrderLineId: string;
   quantityInvoiced: number;
   unitPrice?: Money;
@@ -76,7 +92,7 @@ export interface CreatePurchaseInvoiceLineInput {
  * to derive productVariantId/unitPrice from — both are given directly,
  * same shape as CreatePurchaseOrderLineInput.
  */
-export interface CreatePurchaseInvoiceDirectLineInput {
+export interface CreatePurchaseInvoiceDirectLineInput extends Discountable {
   productVariantId: string;
   quantityInvoiced: number;
   unitPrice: Money;
@@ -88,7 +104,8 @@ export interface CreatePurchaseInvoiceDirectLineInput {
   unitOfMeasureId?: string | null;
 }
 
-export interface CreatePurchaseInvoiceInput {
+/** Document discount fields omitted = the order's (a fixed one in proportion to the share of the order invoiced). */
+export interface CreatePurchaseInvoiceInput extends Discountable {
   /** Provide this (with `lines`), OR `supplierId` + `directLines` — not both. */
   purchaseOrderId?: string;
   lines?: CreatePurchaseInvoiceLineInput[];
@@ -121,6 +138,15 @@ export function assertSingleCurrency(lines: { unitPrice: Money }[]): void {
   }
 }
 
+/** Both discount levels of an invoice, in the prices' terms: Σ unit price × quantity − Σ the lines' shares. */
+export function purchaseInvoiceDiscountAmount(invoice: Discountable, lines: readonly PurchaseInvoiceLine[]): Money {
+  if (lines.length === 0) throw new Error('Cannot compute a purchase invoice discount with zero lines.');
+  const priced = lines.map((line) => ({ ...line, quantity: line.quantityInvoiced }));
+  const gross = priced.reduce((sum, line) => sum.add(line.unitPrice.multiplyByQuantity(line.quantity)), Money.zero(lines[0]!.unitPrice.currency));
+  const shares = distributeDocumentTotalAcrossLines(invoice, priced).reduce((sum, share) => sum.add(share), Money.zero(gross.currency));
+  return gross.subtract(shares);
+}
+
 /** Net, taxes and total of an invoice from its stored lines. */
 export function calculatePurchaseInvoiceTotals(
   lines: readonly Pick<PurchaseInvoiceLine, 'netAmount' | 'taxes'>[],
@@ -132,4 +158,23 @@ export function calculatePurchaseInvoiceTotals(
 /** What we owe the supplier: net + table tax + VAT − the withholding we keep for the tax authority. */
 export function calculatePurchaseInvoiceTotal(lines: readonly Pick<PurchaseInvoiceLine, 'netAmount' | 'taxes'>[]): Money {
   return calculatePurchaseInvoiceTotals(lines).totalAmount;
+}
+
+/**
+ * The order's document discount for this invoice: a percentage as it is; a fixed amount for the share of the order's
+ * subtotal (line nets) these invoice lines make up — so invoicing an order in parts discounts it once in total.
+ */
+export function orderDiscountForInvoice(
+  order: Discountable,
+  orderLines: PurchaseOrderLine[],
+  invoiceLines: ({ unitPrice: Money; quantityInvoiced: number } & Discountable)[],
+): Discountable {
+  const normalized = normalizeDiscount(order);
+  if (normalized.discountType !== 'fixed' || orderLines.length === 0 || invoiceLines.length === 0) return normalized;
+  const orderSubtotal = calculateDocumentTotal({}, orderLines).subtotalAmount.toMinorUnits();
+  if (orderSubtotal === 0n) return normalized;
+  const invoiced = invoiceLines
+    .map((line) => calculateLineNetAmount({ ...line, quantity: line.quantityInvoiced }).toMinorUnits())
+    .reduce((sum, minor) => sum + minor, 0n);
+  return prorateDiscount(normalized, Number(invoiced) / Number(orderSubtotal));
 }

@@ -61,11 +61,22 @@ import { QuantityWithUnit } from '../../../../components/product/unit-select';
 import { DocumentBody, DocumentHeaderBar, SectionCard, TotalsPanel } from '../../../../components/document/document-layout';
 import {
   DirectLinesEditor,
+  lineDiscountText,
   newDirectLine,
   parseDirectLines,
+  parseLineDiscount,
   previewDirectLineAmount,
   type DirectLineDraft,
 } from '../../../../components/document/direct-lines-editor';
+import {
+  createEmptyDiscountDraft,
+  DiscountFields,
+  discountDraftFromDto,
+  previewHeaderDiscount,
+  resolveDiscountInput,
+  type DiscountDraft,
+} from '../../../../components/document/discount-fields';
+import type { CreatePurchaseOrderLineDto } from '@erp-platform/contracts';
 import { PURCHASE_ORDERS_PATH, purchaseOrderStatusLabelKey } from './purchase-order-status';
 import { useNewDocumentDefaults } from '../../../../components/document/use-new-document-defaults';
 
@@ -90,7 +101,21 @@ function linesFromOrder(order: PurchaseOrderWithLinesDto): DirectLineDraft[] {
     quantity: String(line.quantity),
     unitPrice: minorUnitsToDecimalString(line.unitPrice.amountMinorUnits),
     notes: line.notes ?? '',
+    discount: lineDiscountText(line),
   }));
+}
+
+/** Lines with their own discounts (gap #71), or null when a row or a discount is invalid. */
+function prepareLines(lines: DirectLineDraft[], currency: string): CreatePurchaseOrderLineDto[] | null {
+  const parsed = parseDirectLines(lines, currency);
+  if (!parsed) return null;
+  const result: CreatePurchaseOrderLineDto[] = [];
+  for (const [index, line] of parsed.entries()) {
+    const discount = parseLineDiscount(lines[index]!.discount ?? '', currency);
+    if (!discount) return null;
+    result.push({ ...line, ...discount });
+  }
+  return result;
 }
 
 /**
@@ -132,6 +157,10 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
     return prefill.length > 0 ? draftsFromPrefill(prefill) : [newDirectLine()];
   });
   const [linesError, setLinesError] = useState<string | null>(null);
+  // The order's document discount (gap #71), on the lines' nets.
+  const [discountDraft, setDiscountDraft] = useState<DiscountDraft>(() =>
+    order ? discountDraftFromDto({ discountType: order.discountType ?? null, discountPercentage: order.discountPercentage ?? null, discountFixedAmount: order.discountFixedAmount ?? null }) : createEmptyDiscountDraft(),
+  );
 
   const formSchema = useMemo(() => {
     const staticSchema = createPurchaseOrderSchema.pick({ expectedDeliveryDate: true, notes: true }).extend({
@@ -183,7 +212,8 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
   const quotationAmounts = (quotation?.lines ?? []).map((l) => multiplyMinorUnits(l.unitPrice.amountMinorUnits, String(l.quantity)));
   const amounts = fromQuotation ? quotationAmounts : manualAmounts;
   const filledCount = amounts.filter((a) => a !== null).length;
-  const total = amounts.reduce<bigint>((sum, a) => sum + (a ? BigInt(a) : 0n), 0n);
+  const subtotal = amounts.reduce<bigint>((sum, a) => sum + (a ? BigInt(a) : 0n), 0n);
+  const total = fromQuotation ? subtotal : previewHeaderDiscount(subtotal, discountDraft, currency);
   const totalCurrency = fromQuotation ? (quotation?.lines[0]?.unitPrice.currency ?? currency) : currency;
 
   const saving = createOrder.isPending || updateOrder.isPending;
@@ -208,14 +238,19 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
           form.setError('supplierId', { message: t('purchases.purchaseOrders.supplierRequired') });
           return;
         }
-        const prepared = parseDirectLines(lines, currency);
+        const prepared = prepareLines(lines, currency);
         if (!prepared) {
           setLinesError(t('purchases.purchaseOrders.linesError'));
           return;
         }
+        const discount = resolveDiscountInput(discountDraft, currency);
+        if (discount === 'invalid') {
+          setLinesError(t('purchases.discounts.invalid'));
+          return;
+        }
         saved = order
-          ? await updateOrder.mutateAsync({ id: order.id, input: { ...header, lines: prepared } })
-          : await createOrder.mutateAsync({ ...header, supplierId: values.supplierId, lines: prepared });
+          ? await updateOrder.mutateAsync({ id: order.id, input: { ...header, ...discount, lines: prepared } })
+          : await createOrder.mutateAsync({ ...header, ...discount, supplierId: values.supplierId, lines: prepared });
       }
       toast.success(t(order ? 'purchases.purchaseOrders.updateSuccess' : 'purchases.purchaseOrders.createSuccess'));
       navigate(`${PURCHASE_ORDERS_PATH}/${saved.id}`, { replace: true });
@@ -386,6 +421,7 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
                         priceKind="purchase"
                         currency={currency}
                         pricer={pricer}
+                        discounts
                         priceHint={(line, setPrice) => (
                           <LastPurchasePrice
                             productVariantId={line.productVariantId}
@@ -401,6 +437,12 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
                   </>
                 )}
               </SectionCard>
+
+              {!fromQuotation ? (
+                <SectionCard title={t('purchases.discounts.documentTitle')}>
+                  <DiscountFields value={discountDraft} onChange={setDiscountDraft} currency={currency} />
+                </SectionCard>
+              ) : null}
 
               <SectionCard>
                 <FormField
@@ -430,6 +472,12 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
               rows={[
                 ...(supplier ? [{ label: t('purchases.purchaseOrders.supplier'), value: supplier.name }] : []),
                 { label: t('documents.linesCount'), value: filledCount },
+                ...(total !== subtotal
+                  ? [
+                      { label: t('purchases.discounts.subtotal'), value: <Amount value={subtotal.toString()} hideCurrency /> },
+                      { label: t('purchases.discounts.documentTitle'), value: <Amount value={(subtotal - total).toString()} hideCurrency /> },
+                    ]
+                  : []),
               ]}
               totalLabel={t('documents.estimatedTotal')}
               totalValue={<Amount value={total.toString()} hideCurrency />}

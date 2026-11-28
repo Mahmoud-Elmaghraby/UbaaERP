@@ -15,6 +15,18 @@ export interface InvoiceablePoLine {
   invoiced: number;
   remaining: number;
   unitPrice: MoneyDto;
+  /** The order line's own discount (gap #71) — the server applies it unless the invoice says otherwise. */
+  discountType: 'percentage' | 'fixed' | null;
+  discountPercentage: number | null;
+  discountFixedAmount: MoneyDto | null;
+}
+
+/** The order's document discount and the subtotal it applies to (minor units), for the invoice preview. */
+export interface InvoiceableOrderDiscount {
+  discountType: 'percentage' | 'fixed' | null;
+  discountPercentage: number | null;
+  discountFixedAmount: MoneyDto | null;
+  subtotalMinor: bigint;
 }
 
 /**
@@ -69,9 +81,25 @@ export function usePurchaseOrderInvoiceable(purchaseOrderId: string | null | und
         invoiced,
         remaining: line.quantity - invoiced,
         unitPrice: line.unitPrice,
+        discountType: line.discountType ?? null,
+        discountPercentage: line.discountPercentage ?? null,
+        discountFixedAmount: line.discountFixedAmount ?? null,
       };
     });
   }, [order, invoiceDetailQueries]);
 
-  return { lines, isLoading };
+  const orderDiscount = useMemo<InvoiceableOrderDiscount | null>(
+    () =>
+      order
+        ? {
+            discountType: order.discountType ?? null,
+            discountPercentage: order.discountPercentage ?? null,
+            discountFixedAmount: order.discountFixedAmount ?? null,
+            subtotalMinor: BigInt(order.subtotalAmount.amountMinorUnits),
+          }
+        : null,
+    [order],
+  );
+
+  return { lines, orderDiscount, isLoading };
 }

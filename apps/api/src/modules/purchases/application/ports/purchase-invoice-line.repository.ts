@@ -3,8 +3,9 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { PurchaseInvoiceLine } from '../../domain/purchase-invoice.entity';
+import type { Discountable } from '../../../../shared/pricing/document-discounts';
 
-export interface CreatePurchaseInvoiceLineRow {
+export interface CreatePurchaseInvoiceLineRow extends Discountable {
   purchaseOrderLineId: string;
   productVariantId: string;
   quantityInvoiced: number;
