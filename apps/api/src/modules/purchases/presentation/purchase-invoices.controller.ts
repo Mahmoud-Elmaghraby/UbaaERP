@@ -27,6 +27,9 @@ import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { PurchaseInvoiceRegisterService, type PurchaseInvoiceRegisterFilters } from '../application/services/purchase-invoice-register.service';
+import { LIST_PAGE_DEFAULT_SIZE, purchaseInvoiceRegisterQuerySchema, type PurchaseInvoiceRegisterPageDto, type PurchaseInvoiceRegisterQueryDto, type PurchaseInvoiceRegisterRowDto } from '@erp-platform/contracts';
 
 function invoiceToDto(invoice: PurchaseInvoice): PurchaseInvoiceDto {
   return purchaseInvoiceSchema.parse(invoice);
@@ -58,7 +61,35 @@ export class PurchaseInvoicesController {
     private readonly connections: TenantConnectionManager,
     private readonly events: PurchasesEventPublisher,
     private readonly voids: PurchaseInvoiceVoidService,
+    private readonly register: PurchaseInvoiceRegisterService,
   ) {}
+
+  /**
+   * Purchase invoices with supplier and money state (gap #83). With `limit`: one page of the whole filtered result,
+   * its count and money totals (the invoices list). Without: the plain list. Branch limits are applied in the query.
+   */
+  @Get('register')
+  @RequirePermissions(PU.view)
+  async invoiceRegister(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(purchaseInvoiceRegisterQuerySchema)) query: PurchaseInvoiceRegisterQueryDto,
+  ): Promise<PurchaseInvoiceRegisterRowDto[] | PurchaseInvoiceRegisterPageDto> {
+    const db = this.connections.getClient(schema);
+    const filters: PurchaseInvoiceRegisterFilters = {
+      supplierId: query.supplierId,
+      status: query.status,
+      openOnly: query.openOnly === 'true',
+      fromDate: query.fromDate,
+      toDate: query.toDate,
+      branchId: query.branchId,
+      q: query.q || undefined,
+      sort: query.sort,
+      scope: await listScopeOf(db, user),
+    };
+    if (query.limit === undefined && query.offset === undefined) return this.register.invoices(db, filters);
+    return this.register.invoicePage(db, filters, { limit: query.limit ?? LIST_PAGE_DEFAULT_SIZE, offset: query.offset ?? 0 });
+  }
 
   @Get()
   @RequirePermissions(PU.view)

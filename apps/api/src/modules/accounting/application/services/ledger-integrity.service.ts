@@ -6,6 +6,7 @@ import { companyCurrency, LedgerCheckRegistry, type LedgerCheckRow } from '../..
 import { AccountingSettingsService } from './accounting-settings.service';
 import { resolveTreasuryAccount } from './treasury-account-resolver';
 import { inventoryAccountsInUse, receivableAccountsInUse } from './posting-accounts';
+import { documentTotalMismatches } from '../../../../shared/integrity/document-totals-check';
 
 const MAX_LISTED = 15;
 
@@ -98,7 +99,8 @@ export class LedgerIntegrityService {
       if (!group.accountId && group.subledgerMinor === 0n) continue;
       rows.push(await this.row(db, group));
     }
-    return { currency, generatedAt: new Date().toISOString(), rows };
+    // Gap #82: stored document totals that no longer match their lines (migration 0148).
+    return { currency, generatedAt: new Date().toISOString(), rows, documentTotalMismatches: await documentTotalMismatches(db) };
   }
 
   private async row(db: Kysely<TenantDatabase>, group: Group): Promise<LedgerIntegrityRowDto> {

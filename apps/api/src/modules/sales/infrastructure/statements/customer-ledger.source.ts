@@ -8,8 +8,6 @@ import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays, openingBalanceEntry } from '../../../../shared/statements/account-statement';
 import type { PartyInfo, PartyLedgerSource, PartyLedgerSourceEntry } from '../../../../shared/statements/party-statements';
 import { journalPartyEntries } from '../../../../shared/statements/journal-party-entries';
-import { calculateSalesInvoiceTotal } from '../../domain/sales-invoice.entity';
-import { calculateSalesCreditNoteTotals } from '../../domain/sales-credit-note.entity';
 
 export const CUSTOMER_OPENING_BALANCE_EVENT = 'sales.customer.opening_balance_set';
 
@@ -86,36 +84,27 @@ export class CustomerLedgerSource implements PartyLedgerSource {
     let invoices = db
       .selectFrom('sales_invoices as si')
       .innerJoin('sales_orders as so', 'so.id', 'si.sales_order_id')
-      .select(['si.id', 'si.invoice_number', 'si.invoice_date', 'si.due_date', 'si.created_at', 'so.customer_id'])
-      .where('si.status', '=', 'posted');
+      .select(['si.id', 'si.invoice_number', 'si.invoice_date', 'si.due_date', 'si.created_at', 'so.customer_id', 'si.grand_total', 'si.total_currency'])
+      .where('si.status', '=', 'posted')
+      // Stored totals (migration 0148): no line reading, no id list (gap #82). No lines = no total = not a debt.
+      .where('si.grand_total', 'is not', null);
     if (customerId) invoices = invoices.where('so.customer_id', '=', customerId);
-    const invoiceRows = await invoices.execute();
-    if (invoiceRows.length > 0) {
-      const lines = await db
-        .selectFrom('sales_invoice_lines')
-        .select(['sales_invoice_id', 'unit_price_amount', 'unit_price_currency', 'quantity_invoiced as quantity', 'net_amount', 'taxes'])
-        .where('sales_invoice_id', 'in', invoiceRows.map((i) => i.id))
-        .execute();
-      const linesByInvoice = groupBy(lines, (l) => l.sales_invoice_id);
-      for (const invoice of invoiceRows) {
-        const invoiceLines = linesByInvoice.get(invoice.id);
-        if (!invoiceLines?.length) continue;
-        const total = calculateSalesInvoiceTotal(invoiceLines.map(lineForTotals));
-        const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
-        const termDays = terms.get(invoice.customer_id);
-        entries.push({
-          partyId: invoice.customer_id,
-          currency: total.currency,
-          date,
-          kind: 'sales_invoice',
-          documentId: invoice.id,
-          number: invoice.invoice_number,
-          reference: null,
-          amountMinor: total.toMinorUnits(),
-          dueDate: invoice.due_date ?? (termDays ? addDays(date, termDays) : null),
-          sequence: invoice.created_at.toISOString(),
-        });
-      }
+    for (const invoice of await invoices.execute()) {
+      const total = Money.fromMinorUnits(BigInt(invoice.grand_total!), invoice.total_currency!);
+      const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
+      const termDays = terms.get(invoice.customer_id);
+      entries.push({
+        partyId: invoice.customer_id,
+        currency: total.currency,
+        date,
+        kind: 'sales_invoice',
+        documentId: invoice.id,
+        number: invoice.invoice_number,
+        reference: null,
+        amountMinor: total.toMinorUnits(),
+        dueDate: invoice.due_date ?? (termDays ? addDays(date, termDays) : null),
+        sequence: invoice.created_at.toISOString(),
+      });
     }
 
     // Credit notes (issued on creation — there is no draft state).
@@ -123,33 +112,23 @@ export class CustomerLedgerSource implements PartyLedgerSource {
     let creditNotes = db
       .selectFrom('sales_credit_notes as cn')
       .leftJoin('sales_returns as sr', 'sr.id', 'cn.sales_return_id')
-      .select(['cn.id', 'cn.credit_note_number', 'cn.customer_id', 'cn.created_at', 'sr.return_date']);
+      .select(['cn.id', 'cn.credit_note_number', 'cn.customer_id', 'cn.created_at', 'sr.return_date', 'cn.grand_total', 'cn.total_currency'])
+      .where('cn.grand_total', 'is not', null);
     if (customerId) creditNotes = creditNotes.where('cn.customer_id', '=', customerId);
-    const creditNoteRows = await creditNotes.execute();
-    if (creditNoteRows.length > 0) {
-      const lines = await db
-        .selectFrom('sales_credit_note_lines')
-        .select(['sales_credit_note_id', 'unit_price_amount', 'unit_price_currency', 'quantity', 'net_amount', 'taxes'])
-        .where('sales_credit_note_id', 'in', creditNoteRows.map((c) => c.id))
-        .execute();
-      const linesByNote = groupBy(lines, (l) => l.sales_credit_note_id);
-      for (const note of creditNoteRows) {
-        const noteLines = linesByNote.get(note.id);
-        if (!noteLines?.length) continue;
-        const total = calculateSalesCreditNoteTotals(noteLines.map(lineForTotals)).totalAmount;
-        entries.push({
-          partyId: note.customer_id,
-          currency: total.currency,
-          date: note.return_date ?? localIsoDate(note.created_at),
-          kind: 'sales_credit_note',
-          documentId: note.id,
-          number: note.credit_note_number,
-          reference: null,
-          amountMinor: -total.toMinorUnits(),
-          dueDate: null,
-          sequence: note.created_at.toISOString(),
-        });
-      }
+    for (const note of await creditNotes.execute()) {
+      const total = Money.fromMinorUnits(BigInt(note.grand_total!), note.total_currency!);
+      entries.push({
+        partyId: note.customer_id,
+        currency: total.currency,
+        date: note.return_date ?? localIsoDate(note.created_at),
+        kind: 'sales_credit_note',
+        documentId: note.id,
+        number: note.credit_note_number,
+        reference: null,
+        amountMinor: -total.toMinorUnits(),
+        dueDate: null,
+        sequence: note.created_at.toISOString(),
+      });
     }
 
     // Posted receipts.

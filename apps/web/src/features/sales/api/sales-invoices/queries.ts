@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateSalesInvoiceDto, SalesInvoiceDto, SalesInvoiceRegisterRowDto, SalesInvoiceWithLinesDto } from '@erp-platform/contracts';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CreateSalesInvoiceDto, SalesInvoiceDto, SalesInvoiceRegisterPageDto, SalesInvoiceRegisterRowDto, SalesInvoiceWithLinesDto } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 
@@ -96,4 +96,43 @@ export function useSalesInvoiceRegister(filters: InvoiceRegisterFilters = {}, en
     },
     enabled,
   });
+}
+
+/** The invoices list's filters (server-side, gap #83). */
+export interface InvoiceRegisterPageFilters {
+  status?: string;
+  openOnly?: boolean;
+  fromDate?: string;
+  toDate?: string;
+  salesRepId?: string;
+  withoutRep?: boolean;
+  branchId?: string;
+  customerId?: string;
+  q?: string;
+  sort?: 'newest' | 'oldest' | 'total_desc' | 'outstanding_desc';
+}
+
+function registerPagePath(filters: InvoiceRegisterPageFilters, limit: number, offset: number): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '' && value !== false) query.set(key, String(value));
+  }
+  query.set('limit', String(limit));
+  query.set('offset', String(offset));
+  return `/sales-invoices/register?${query.toString()}`;
+}
+
+/** One page of the register with the whole result's count, totals and status counts. */
+export function useSalesInvoiceRegisterPage(filters: InvoiceRegisterPageFilters, page: { limit: number; offset: number }, enabled = true) {
+  return useQuery({
+    queryKey: ['sales-invoices', 'register-page', filters, page],
+    queryFn: () => apiGet<SalesInvoiceRegisterPageDto>(registerPagePath(filters, page.limit, page.offset)),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** One page, outside React Query (the Excel export walks every page). */
+export function fetchSalesInvoiceRegisterPage(filters: InvoiceRegisterPageFilters, limit: number, offset: number): Promise<SalesInvoiceRegisterPageDto> {
+  return apiGet<SalesInvoiceRegisterPageDto>(registerPagePath(filters, limit, offset));
 }

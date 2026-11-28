@@ -12,10 +12,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 | Status | Count |
 |---|---|
-| Done | 38 |
-| Partly done | 1 (#19) |
+| Done | 41 |
+| Partly done | 2 (#19, #59) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 63 |
+| Open | 59 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -85,8 +85,8 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 56 | Platform | crit | A | Switching a module off silently drops postings | **done** |
 | 57 | Platform | high | A | Sales permissions can't separate warehouse / rep / accountant / collector | **done** 0146 |
 | 58 | Platform | high | A | Audit trail misses treasury, customer edits, price lists, prices | **done** 0147 |
-| 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | open |
-| 60 | Platform | high | A | Home page downloads every invoice to count drafts | open |
+| 59 | Platform | high | A | Branch list filter breaks past about 65k rows; lists unbounded | **partly done** 0149: the sales / purchase invoice lists page and filter by branch and own records in SQL; the other lists follow in phase 3 |
+| 60 | Platform | high | A | Home page downloads every invoice to count drafts | **done**: counts from one-row pages; low stock filtered on the server |
 | 61 | Platform | high | A | No "own records only" scope for reps | **done** 0146 |
 | 62 | Platform | med | B | No attachments on cheques, deliveries, receipts, vouchers, GRNs, transfers | open |
 | 63 | Platform | med | B | Ctrl+K finds screens only, not records | open |
@@ -108,8 +108,8 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 79 | Purchases | med | B | No supplier refund receipt | open |
 | 80 | Purchases | low | C | Inactive suppliers still usable | open |
 | 81 | Purchases | low | C | Branch-limited users see all issued cheques | open |
-| 82 | Sales | crit | A | Balances / aging / orders send all ids in one IN(...); break past 65,535 | open |
-| 83 | Sales | high | A | Invoice list shows only the newest 2,000; no date filter | open |
+| 82 | Sales | crit | A | Balances / aging / orders send all ids in one IN(...); break past 65,535 | **done** 0148: stored totals; balances, statements, both invoice registers and purchase balances are SQL with no id lists (array parameters where a list remains) |
+| 83 | Sales | high | A | Invoice list shows only the newest 2,000; no date filter | **done**: sales and purchase invoice lists are server-paged with date / status / branch / rep filters, search, totals of the whole result, Excel export |
 | 84 | Sales | high | A | Invoicing by ordered, not delivered, quantity | **done** |
 | 85 | Sales | high | A | FEFO lots never written back to the delivery | open |
 | 86 | Sales | high | A | No financial (non-stock) credit note | **done** 0142 |

@@ -16,6 +16,8 @@ export interface StockLevelFilters {
   productVariantId?: string;
   /** Every variant of one product. */
   productId?: string;
+  /** Only levels at or under their reorder point (low stock). */
+  belowReorderPoint?: boolean;
 }
 
 // `filters` is typed as `object` (not `Record<string, ...>`) on purpose: StockLevelFilters/

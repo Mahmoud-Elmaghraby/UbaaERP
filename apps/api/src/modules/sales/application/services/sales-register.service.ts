@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
-import type { CustomerAccountSummaryDto, PaymentReceivedRegisterRowDto, SalesInvoiceRegisterRowDto } from '@erp-platform/contracts';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
+import type { CustomerAccountSummaryDto, PaymentReceivedRegisterRowDto, SalesInvoiceRegisterPageDto, SalesInvoiceRegisterRowDto } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays } from '../../../../shared/statements/account-statement';
-import { calculateSalesInvoiceTotal } from '../../domain/sales-invoice.entity';
-import { calculateSalesCreditNoteTotals } from '../../domain/sales-credit-note.entity';
 import { earliestUnpaidDueDate } from '../../domain/sales-invoice-installments';
-import { CustomerLedgerSource, groupBy, lineForTotals } from '../../infrastructure/statements/customer-ledger.source';
+import { CustomerLedgerSource, groupBy } from '../../infrastructure/statements/customer-ledger.source';
+import { branchCondition, ownRecordsCondition, type ListScope } from '../../../../shared/list-scope/list-scope';
 
 export interface InvoiceRegisterFilters {
   customerId?: string;
@@ -16,120 +15,204 @@ export interface InvoiceRegisterFilters {
   openOnly?: boolean;
   fromDate?: string;
   toDate?: string;
-  /** Only these orders' invoices (all of an order's invoices, so credit notes spread the same way). */
+  /** Only these orders' invoices. */
   salesOrderIds?: string[];
   /** Invoices of this sales rep (migration 0110). */
   salesRepId?: string;
+  /** Invoices on no rep. */
+  withoutRep?: boolean;
+  branchId?: string;
+  /** Invoice number or customer name contains… */
+  q?: string;
+  sort?: 'newest' | 'oldest' | 'total_desc' | 'outstanding_desc';
+  /** Branch and own-records limits, applied in SQL (gap #59). */
+  scope?: ListScope;
 }
 
 const MAX_ROWS = 2000;
 
+type RegisterRow = {
+  id: string;
+  branch_id: string | null;
+  invoice_number: string;
+  sales_rep_id: string | null;
+  sales_rep_name: string | null;
+  status: string;
+  invoice_date: string | null;
+  due_date: string | null;
+  sales_order_id: string;
+  created_at: Date;
+  customer_id: string;
+  customer_name: string;
+  payment_terms_days: number | null;
+  currency: string | null;
+  total: string;
+  paid: string;
+  credited: string;
+  outstanding: string;
+};
+
+const ORDER_BY: Record<NonNullable<InvoiceRegisterFilters['sort']>, string> = {
+  newest: 'created_at DESC, id DESC',
+  oldest: 'created_at ASC, id ASC',
+  total_desc: 'total::bigint DESC, created_at DESC, id DESC',
+  outstanding_desc: 'outstanding::bigint DESC, created_at DESC, id DESC',
+};
+
+/** A LIKE pattern matching `text` anywhere, with LIKE's own wildcards taken literally. */
+function containsPattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+}
+
 /**
- * Read model for sales screens: invoices with customer and money state (paid,
- * credited, outstanding, overdue) and a customer's account summary. Computed
- * on read from the documents — the same sources as the customer statement.
+ * Read model for sales screens: invoices with customer and money state (paid, credited, outstanding, overdue) and a
+ * customer's account summary — the same sources as the customer statement.
+ *
+ * The invoice register is one SQL query over stored totals (migration 0148), so filtering, "open only", paging and
+ * the totals of the whole result are exact however many invoices there are (gaps #82 / #83). An invoice's open
+ * amount: total − posted receipts allocated − posted financial credit notes allocated − its share of its order's
+ * return credit notes, which settle the order's posted invoices oldest first (a window over all of them, whatever
+ * the filter).
  */
 @Injectable()
 export class SalesRegisterService {
   constructor(private readonly ledger: CustomerLedgerSource) {}
 
-  async invoices(db: Kysely<TenantDatabase>, filters: InvoiceRegisterFilters = {}): Promise<SalesInvoiceRegisterRowDto[]> {
-    let query = db
-      .selectFrom('sales_invoices as si')
-      .innerJoin('sales_orders as so', 'so.id', 'si.sales_order_id')
-      .innerJoin('customers as c', 'c.id', 'so.customer_id')
-      .leftJoin('sales_reps as rep', 'rep.id', 'si.sales_rep_id')
-      .select([
-        'si.id',
-        'si.branch_id',
-        'si.invoice_number',
-        'si.sales_rep_id',
-        'rep.name as sales_rep_name',
-        'si.status',
-        'si.invoice_date',
-        'si.due_date',
-        'si.sales_order_id',
-        'si.created_at',
-        'so.customer_id',
-        'c.name as customer_name',
-        'c.payment_terms_days',
-      ]);
-    if (filters.customerId) query = query.where('so.customer_id', '=', filters.customerId);
-    if (filters.status) query = query.where('si.status', '=', filters.status);
-    if (filters.salesRepId) query = query.where('si.sales_rep_id', '=', filters.salesRepId);
-    if (filters.openOnly) query = query.where('si.status', '=', 'posted');
-    if (filters.fromDate) query = query.where(sql<string>`COALESCE(si.invoice_date, si.created_at::date)`, '>=', filters.fromDate);
-    if (filters.toDate) query = query.where(sql<string>`COALESCE(si.invoice_date, si.created_at::date)`, '<=', filters.toDate);
-    if (filters.salesOrderIds) {
-      if (filters.salesOrderIds.length === 0) return [];
-      query = query.where('si.sales_order_id', 'in', filters.salesOrderIds);
+  /** The filtered invoices with their money state, as a subquery (the columns of RegisterRow). */
+  private registerSql(filters: InvoiceRegisterFilters) {
+    const scope = filters.scope ?? { branchIds: null, mainBranchId: null };
+    const where: RawBuilder<boolean>[] = [branchCondition(scope, 'si.branch_id'), ownRecordsCondition(scope, 'si.sales_rep_id', 'c.sales_rep_id')];
+    if (filters.customerId) where.push(sql<boolean>`so.customer_id = ${filters.customerId}::uuid`);
+    if (filters.status) where.push(sql<boolean>`si.status = ${filters.status}`);
+    if (filters.salesRepId) where.push(sql<boolean>`si.sales_rep_id = ${filters.salesRepId}::uuid`);
+    if (filters.withoutRep) where.push(sql<boolean>`si.sales_rep_id IS NULL`);
+    if (filters.branchId) where.push(branchCondition({ branchIds: [filters.branchId], mainBranchId: scope.mainBranchId }, 'si.branch_id'));
+    if (filters.openOnly) where.push(sql<boolean>`si.status = 'posted'`);
+    if (filters.fromDate) where.push(sql<boolean>`COALESCE(si.invoice_date, si.created_at::date) >= ${filters.fromDate}::date`);
+    if (filters.toDate) where.push(sql<boolean>`COALESCE(si.invoice_date, si.created_at::date) <= ${filters.toDate}::date`);
+    if (filters.salesOrderIds) where.push(sql<boolean>`si.sales_order_id = ANY(${filters.salesOrderIds}::uuid[])`);
+    if (filters.q) {
+      const like = containsPattern(filters.q);
+      where.push(sql<boolean>`(si.invoice_number ILIKE ${like} OR c.name ILIKE ${like})`);
     }
-    const rows = await query.orderBy('si.created_at', 'desc').limit(MAX_ROWS).execute();
+    const paid = (invoice: string) => sql`COALESCE((SELECT SUM(pa.allocated_amount_amount) FROM payment_allocations pa
+        JOIN payments_received p ON p.id = pa.payment_received_id
+        WHERE p.status = 'posted' AND pa.sales_invoice_id = ${sql.raw(invoice)}), 0)`;
+    const noteCredit = (invoice: string) => sql`COALESCE((SELECT SUM(a.amount) FROM financial_credit_note_allocations a
+        JOIN financial_credit_notes n ON n.id = a.financial_credit_note_id
+        WHERE n.status = 'posted' AND a.sales_invoice_id = ${sql.raw(invoice)}), 0)`;
+    return sql<RegisterRow>`
+      WITH base AS (
+        SELECT si.id, si.branch_id, si.invoice_number, si.sales_rep_id, rep.name AS sales_rep_name, si.status,
+               si.invoice_date, si.due_date, si.sales_order_id, si.created_at, so.customer_id, c.name AS customer_name,
+               c.payment_terms_days, si.total_currency AS currency, COALESCE(si.grand_total, 0) AS total,
+               ${paid('si.id')} AS paid,
+               CASE WHEN si.status = 'posted' THEN ${noteCredit('si.id')} ELSE 0 END AS note_credit
+        FROM sales_invoices si
+        JOIN sales_orders so ON so.id = si.sales_order_id
+        JOIN customers c ON c.id = so.customer_id
+        LEFT JOIN sales_reps rep ON rep.id = si.sales_rep_id
+        WHERE ${sql.join(where, sql` AND `)}
+      ),
+      order_credit AS (
+        SELECT d.sales_order_id, SUM(cn.grand_total) AS credit
+        FROM sales_credit_notes cn
+        JOIN sales_returns r ON r.id = cn.sales_return_id
+        JOIN deliveries d ON d.id = r.delivery_id
+        WHERE cn.grand_total IS NOT NULL AND d.sales_order_id IN (SELECT sales_order_id FROM base WHERE status = 'posted')
+        GROUP BY d.sales_order_id
+      ),
+      posted AS (
+        SELECT si.id, si.sales_order_id, si.created_at,
+               GREATEST(COALESCE(si.grand_total, 0) - ${paid('si.id')} - ${noteCredit('si.id')}, 0) AS remaining
+        FROM sales_invoices si
+        WHERE si.status = 'posted' AND si.sales_order_id IN (SELECT sales_order_id FROM order_credit)
+      ),
+      spread AS (
+        SELECT p.id,
+               GREATEST(0, LEAST(p.remaining, oc.credit - COALESCE(SUM(p.remaining) OVER (
+                 PARTITION BY p.sales_order_id ORDER BY p.created_at, p.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))) AS return_credit
+        FROM posted p JOIN order_credit oc ON oc.sales_order_id = p.sales_order_id
+      )
+      SELECT b.id, b.branch_id, b.invoice_number, b.sales_rep_id, b.sales_rep_name, b.status, b.invoice_date, b.due_date,
+             b.sales_order_id, b.created_at, b.customer_id, b.customer_name, b.payment_terms_days, b.currency,
+             b.total::text AS total, b.paid::text AS paid,
+             (b.note_credit + COALESCE(s.return_credit, 0))::text AS credited,
+             (CASE WHEN b.status = 'posted' THEN GREATEST(b.total - b.paid - b.note_credit - COALESCE(s.return_credit, 0), 0) ELSE 0 END)::text AS outstanding
+      FROM base b LEFT JOIN spread s ON s.id = b.id`;
+  }
+
+  /** The filtered register, "open only" applied on the computed open amount. */
+  private filteredSql(filters: InvoiceRegisterFilters) {
+    return sql<RegisterRow>`SELECT * FROM (${this.registerSql(filters)}) r WHERE ${filters.openOnly ? sql`r.outstanding::bigint > 0` : sql`TRUE`}`;
+  }
+
+  /** The plain list (pickers, a customer's invoices, installment checks): newest first, at most 2,000. */
+  async invoices(db: Kysely<TenantDatabase>, filters: InvoiceRegisterFilters = {}): Promise<SalesInvoiceRegisterRowDto[]> {
+    if (filters.salesOrderIds && filters.salesOrderIds.length === 0) return [];
+    const rows = await sql<RegisterRow>`
+      SELECT * FROM (${this.filteredSql(filters)}) f
+      ORDER BY ${sql.raw(ORDER_BY[filters.sort ?? 'newest'])}
+      LIMIT ${MAX_ROWS}`.execute(db);
+    return this.toRows(db, rows.rows);
+  }
+
+  /** One page of the register (gap #83), with the size and money totals of the whole filtered result. */
+  async invoicePage(
+    db: Kysely<TenantDatabase>,
+    filters: InvoiceRegisterFilters,
+    page: { limit: number; offset: number },
+  ): Promise<SalesInvoiceRegisterPageDto> {
+    const filtered = this.filteredSql(filters);
+    const unfiltered = this.registerSql({ ...filters, status: undefined, openOnly: false });
+    const [rows, totals, counts] = await Promise.all([
+      sql<RegisterRow>`
+        SELECT * FROM (${filtered}) f
+        ORDER BY ${sql.raw(ORDER_BY[filters.sort ?? 'newest'])}
+        LIMIT ${page.limit} OFFSET ${page.offset}`.execute(db),
+      sql<{ currency: string | null; count: string; total: string; outstanding: string }>`
+        SELECT currency, COUNT(*)::text AS count, SUM(total::bigint)::text AS total, SUM(outstanding::bigint)::text AS outstanding
+        FROM (${filtered}) f GROUP BY currency ORDER BY COUNT(*) DESC`.execute(db),
+      sql<{ all: string; draft: string; posted: string; cancelled: string; unpaid: string }>`
+        SELECT COUNT(*)::text AS "all", COUNT(*) FILTER (WHERE status = 'draft')::text AS draft,
+               COUNT(*) FILTER (WHERE status = 'posted')::text AS posted, COUNT(*) FILTER (WHERE status = 'cancelled')::text AS cancelled,
+               COUNT(*) FILTER (WHERE status = 'posted' AND outstanding::bigint > 0)::text AS unpaid
+        FROM (${unfiltered}) u`.execute(db),
+    ]);
+    const c = counts.rows[0]!;
+    return {
+      statusCounts: { all: Number(c.all), draft: Number(c.draft), posted: Number(c.posted), cancelled: Number(c.cancelled), unpaid: Number(c.unpaid) },
+      items: await this.toRows(db, rows.rows),
+      total: totals.rows.reduce((sum, row) => sum + Number(row.count), 0),
+      limit: page.limit,
+      offset: page.offset,
+      totals: totals.rows
+        .filter((row) => row.currency !== null)
+        .map((row) => ({ currency: row.currency!, count: Number(row.count), totalMinorUnits: row.total, outstandingMinorUnits: row.outstanding })),
+    };
+  }
+
+  /** Register rows → DTOs, with due dates from installment schedules (only the rows at hand). */
+  private async toRows(db: Kysely<TenantDatabase>, rows: RegisterRow[]): Promise<SalesInvoiceRegisterRowDto[]> {
     if (rows.length === 0) return [];
-    const ids = rows.map((r) => r.id);
-
-    const lines = await db
-      .selectFrom('sales_invoice_lines')
-      .select(['sales_invoice_id', 'unit_price_amount', 'unit_price_currency', 'quantity_invoiced as quantity', 'net_amount', 'taxes'])
-      .where('sales_invoice_id', 'in', ids)
-      .execute();
-    const linesByInvoice = groupBy(lines, (l) => l.sales_invoice_id);
-
-    const paidRows = await db
-      .selectFrom('payment_allocations as pa')
-      .innerJoin('payments_received as p', 'p.id', 'pa.payment_received_id')
-      .select(['pa.sales_invoice_id', sql<string>`SUM(pa.allocated_amount_amount)`.as('paid')])
-      .where('p.status', '=', 'posted')
-      .where('pa.sales_invoice_id', 'in', ids)
-      .groupBy('pa.sales_invoice_id')
-      .execute();
-    const paid = new Map(paidRows.map((r) => [r.sales_invoice_id, BigInt(String(r.paid).split('.')[0]!)]));
-    // Migration 0142: what posted financial credit notes settled on each invoice.
-    const noteRows = await db
-      .selectFrom('financial_credit_note_allocations as a')
-      .innerJoin('financial_credit_notes as n', 'n.id', 'a.financial_credit_note_id')
-      .select(['a.sales_invoice_id', sql<string>`SUM(a.amount)`.as('credited')])
-      .where('n.status', '=', 'posted')
-      .where('a.sales_invoice_id', 'in', ids)
-      .groupBy('a.sales_invoice_id')
-      .execute();
-    const noteCredited = new Map(noteRows.map((r) => [r.sales_invoice_id, BigInt(String(r.credited).split('.')[0]!)]));
-
-    // Installment schedules (migration 0111): the due date is the earliest unpaid installment's.
     const installmentRows = await db
       .selectFrom('sales_invoice_installments')
       .select(['sales_invoice_id', 'due_date', 'amount_amount'])
-      .where('sales_invoice_id', 'in', ids)
+      .where(sql<boolean>`sales_invoice_id = ANY(${rows.map((r) => r.id)}::uuid[])`)
       .orderBy('sequence')
       .execute();
     const installmentsByInvoice = groupBy(installmentRows, (r) => r.sales_invoice_id);
-
-    const credited = await this.creditsByOrder(db, [...new Set(rows.map((r) => r.sales_order_id))]);
     const today = localIsoDate();
-
-    // Credit notes are per order: spread over that order's posted invoices, oldest first.
-    const creditLeft = new Map(credited);
-    const ordered = [...rows].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
-    const result = new Map<string, SalesInvoiceRegisterRowDto>();
-    for (const row of ordered) {
-      const invoiceLines = linesByInvoice.get(row.id) ?? [];
-      const total = invoiceLines.length ? calculateSalesInvoiceTotal(invoiceLines.map(lineForTotals)) : null;
-      const totalMinor = total?.toMinorUnits() ?? 0n;
-      const paidMinor = paid.get(row.id) ?? 0n;
-      let creditedMinor = row.status === 'posted' ? (noteCredited.get(row.id) ?? 0n) : 0n;
-      if (row.status === 'posted') {
-        const available = creditLeft.get(row.sales_order_id) ?? 0n;
-        const returnCredit = [available, totalMinor - paidMinor - creditedMinor].reduce((a, b) => (a < b ? a : b));
-        creditedMinor += returnCredit > 0n ? returnCredit : 0n;
-        creditLeft.set(row.sales_order_id, available - (returnCredit > 0n ? returnCredit : 0n));
-      }
-      const outstanding = row.status === 'posted' ? totalMinor - paidMinor - creditedMinor : 0n;
+    return rows.map((row) => {
+      const paidMinor = BigInt(row.paid);
+      const creditedMinor = BigInt(row.credited);
+      const outstanding = BigInt(row.outstanding);
       const date = row.invoice_date ?? localIsoDate(row.created_at);
       const schedule = (installmentsByInvoice.get(row.id) ?? []).map((i) => ({ dueDate: i.due_date, amountMinor: BigInt(i.amount_amount) }));
       const termsDueDate = row.due_date ?? (row.payment_terms_days ? addDays(date, row.payment_terms_days) : row.status === 'posted' ? date : null);
       const dueDate = schedule.length ? (earliestUnpaidDueDate(schedule, paidMinor + creditedMinor) ?? schedule.at(-1)!.dueDate) : termsDueDate;
       const overdueDays = outstanding > 0n && dueDate && dueDate < today ? Math.round((Date.parse(today) - Date.parse(dueDate)) / 86_400_000) : 0;
-      result.set(row.id, {
+      return {
         id: row.id,
         branchId: row.branch_id,
         invoiceNumber: row.invoice_number,
@@ -141,18 +224,16 @@ export class SalesRegisterService {
         salesRepId: row.sales_rep_id,
         salesRepName: row.sales_rep_name,
         salesOrderId: row.sales_order_id,
-        currency: total?.currency ?? '',
-        totalMinorUnits: totalMinor.toString(),
-        paidMinorUnits: paidMinor.toString(),
-        creditedMinorUnits: creditedMinor.toString(),
-        outstandingMinorUnits: (outstanding < 0n ? 0n : outstanding).toString(),
+        currency: row.currency ?? '',
+        totalMinorUnits: row.total,
+        paidMinorUnits: row.paid,
+        creditedMinorUnits: row.credited,
+        outstandingMinorUnits: row.outstanding,
         overdueDays,
         installmentsCount: schedule.length,
         createdAt: row.created_at,
-      });
-    }
-    const list = rows.map((r) => result.get(r.id)!);
-    return filters.openOnly ? list.filter((r) => BigInt(r.outstandingMinorUnits) > 0n) : list;
+      };
+    });
   }
 
   /** Payments with customer name and allocated / unallocated amounts (optionally only those applied to one invoice). */
@@ -295,32 +376,5 @@ export class SalesRegisterService {
       lastPaymentDate: lastOf('payment_received'),
       salesThisYearMinorUnits: sales.toString(),
     };
-  }
-
-  /** Credit notes per sales order (through return → delivery → order). */
-  private async creditsByOrder(db: Kysely<TenantDatabase>, orderIds: string[]): Promise<Map<string, bigint>> {
-    if (orderIds.length === 0) return new Map();
-    const notes = await db
-      .selectFrom('sales_credit_notes as cn')
-      .innerJoin('sales_returns as r', 'r.id', 'cn.sales_return_id')
-      .innerJoin('deliveries as d', 'd.id', 'r.delivery_id')
-      .select(['cn.id', 'd.sales_order_id'])
-      .where('d.sales_order_id', 'in', orderIds)
-      .execute();
-    if (notes.length === 0) return new Map();
-    const lines = await db
-      .selectFrom('sales_credit_note_lines')
-      .select(['sales_credit_note_id', 'unit_price_amount', 'unit_price_currency', 'quantity', 'net_amount', 'taxes'])
-      .where('sales_credit_note_id', 'in', notes.map((n) => n.id))
-      .execute();
-    const byNote = groupBy(lines, (l) => l.sales_credit_note_id);
-    const result = new Map<string, bigint>();
-    for (const note of notes) {
-      const noteLines = byNote.get(note.id);
-      if (!noteLines?.length) continue;
-      const total = calculateSalesCreditNoteTotals(noteLines.map(lineForTotals)).totalAmount.toMinorUnits();
-      result.set(note.sales_order_id, (result.get(note.sales_order_id) ?? 0n) + total);
-    }
-    return result;
   }
 }

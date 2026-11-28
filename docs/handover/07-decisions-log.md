@@ -2,6 +2,11 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-28: Large data (#59, #60, #82, #83)
+- **Stored totals, like Odoo's amount_total.** Postgres triggers keep them from the lines, so they can't drift. The open balance is still computed live from allocations, never stored. An integrity-page check compares the stored totals with the lines.
+- **Lists:** all documents, newest first, 50 a page. Filters for date, status, branch, customer and rep, number search, totals for the whole filtered result, and an Excel export of it. Nothing hidden by a default date.
+- **Scope:** every large list plus server-side customer / supplier pickers, in three phases.
+
 ## 2026-11-28: Audit trail (#58)
 - **Depth:** like Odoo field tracking: each changed field, from → to, with references named as they were at the time (the rep, the group, the account…). Child rows (price-list items, installments, allocations, payroll lines, unit prices, barcodes) are recorded as added / removed / changed. A creation keeps the new record's fields, a deletion the deleted record's fields; an edit that changed nothing records nothing.
 - **Coverage:** every write route of the API. A test fails on any new route that is neither audited nor exempted with a reason.

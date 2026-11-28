@@ -4,12 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { Can, Skeleton, cn, useHasFeature } from '@erp-platform/ui';
 import { CheckCircle2, ChevronLeft } from 'lucide-react';
 
-import { useSalesInvoices } from '../../features/sales/api/sales-invoices/queries';
-import { usePurchaseInvoices } from '../../features/purchases/api/purchase-invoices/queries';
-import { useJournalEntries } from '../../features/accounting/api/journal-entries/queries';
+import { useSalesInvoiceRegisterPage } from '../../features/sales/api/sales-invoices/queries';
+import { usePurchaseInvoiceRegisterPage } from '../../features/purchases/api/purchase-invoices/queries';
+import { useJournalEntriesPage } from '../../features/accounting/api/journal-entries/queries';
 import { useStockLevels } from '../../features/inventory/api/stock/queries';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { INV, PURCH, SALES } from '../../lib/permissions';
+
+/** One row and the total: a count without downloading the list. */
+const COUNT_ONLY = { limit: 1, offset: 0 };
 
 type Tone = 'warning' | 'info' | 'danger';
 
@@ -61,8 +64,9 @@ function AttentionRow({
 
 function DraftSalesInvoices() {
   const { t } = useTranslation();
-  const { data, isLoading } = useSalesInvoices();
-  const count = (data ?? []).filter((i) => i.status === 'draft').length;
+  // A one-row page: the server counts (gap #60), nothing is downloaded.
+  const { data, isLoading } = useSalesInvoiceRegisterPage({ status: 'draft' }, COUNT_ONLY);
+  const count = data?.total ?? 0;
   return (
     <AttentionRow
       to="/sales/sales-invoices"
@@ -76,8 +80,8 @@ function DraftSalesInvoices() {
 
 function DraftPurchaseInvoices() {
   const { t } = useTranslation();
-  const { data, isLoading } = usePurchaseInvoices();
-  const count = (data ?? []).filter((i) => i.status === 'draft').length;
+  const { data, isLoading } = usePurchaseInvoiceRegisterPage({ status: 'draft' }, COUNT_ONLY);
+  const count = data?.total ?? 0;
   return (
     <AttentionRow
       to="/purchases/purchase-invoices"
@@ -91,12 +95,12 @@ function DraftPurchaseInvoices() {
 
 function DraftJournalEntries() {
   const { t } = useTranslation();
-  const { data, isLoading } = useJournalEntries({ status: 'draft' });
+  const { data, isLoading } = useJournalEntriesPage({ status: 'draft' }, COUNT_ONLY);
   return (
     <AttentionRow
       to="/accounting/journal-entries"
       title={t('home.attention.draftJournalEntries')}
-      count={(data ?? []).length}
+      count={data?.total ?? 0}
       isLoading={isLoading}
       tone="warning"
     />
@@ -105,10 +109,9 @@ function DraftJournalEntries() {
 
 function LowStock() {
   const { t } = useTranslation();
-  const { data, isLoading } = useStockLevels();
-  const count = (data ?? []).filter(
-    (level) => level.reorderPoint !== null && level.quantityOnHand <= level.reorderPoint,
-  ).length;
+  // Only the low levels come back (filtered on the server).
+  const { data, isLoading } = useStockLevels({ belowReorderPoint: true });
+  const count = (data ?? []).length;
   return (
     <AttentionRow
       to="/inventory/stock"

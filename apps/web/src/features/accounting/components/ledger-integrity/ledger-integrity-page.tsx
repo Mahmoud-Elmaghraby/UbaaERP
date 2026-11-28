@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import type { LedgerIntegrityRowDto } from "@erp-platform/contracts";
+import type { DocumentTotalMismatchDto, LedgerIntegrityRowDto } from "@erp-platform/contracts";
 import {
   Badge,
   Button,
@@ -104,6 +104,8 @@ export function LedgerIntegrityPage() {
           <p className="text-xs text-muted-foreground">
             {t("accounting.integrity.footnote")}
           </p>
+          {/* Gap #82: stored document totals checked against their lines (migration 0148). */}
+          <DocumentTotalsCheck mismatches={data?.documentTotalMismatches ?? []} currency={data!.currency} />
         </>
       )}
     </div>
@@ -233,5 +235,53 @@ function IntegrityRow({
         </TableRow>
       ) : null}
     </>
+  );
+}
+
+const DOCUMENT_ROUTES: Record<DocumentTotalMismatchDto["documentType"], string> = {
+  sales_invoice: "/sales/sales-invoices",
+  sales_credit_note: "/sales/sales-credit-notes",
+  purchase_invoice: "/purchases/purchase-invoices",
+  purchase_debit_note: "/purchases/debit-notes",
+};
+
+/** Every invoice / credit / debit note's stored total equals its lines — or the ones that don't. */
+function DocumentTotalsCheck({ mismatches, currency }: { mismatches: DocumentTotalMismatchDto[]; currency: string }) {
+  const { t } = useTranslation();
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-card">
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
+        {mismatches.length === 0 ? (
+          <CheckCircle2 className="h-4 w-4 text-success" />
+        ) : (
+          <TriangleAlert className="h-4 w-4 text-danger" />
+        )}
+        {t("accounting.integrity.documentTotals.title")}
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        {mismatches.length === 0
+          ? t("accounting.integrity.documentTotals.allGood")
+          : t("accounting.integrity.documentTotals.someOff", { count: mismatches.length })}
+      </p>
+      {mismatches.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-1 text-sm">
+          {mismatches.map((m) => (
+            <li key={m.documentId} className="flex flex-wrap items-baseline gap-2">
+              <Link to={`${DOCUMENT_ROUTES[m.documentType]}/${m.documentId}`} className="text-primary hover:underline">
+                {t(`audit.entities.${m.documentType}`)} {m.number ?? ""}
+              </Link>
+              <span className="text-muted-foreground">
+                {t("accounting.integrity.documentTotals.stored")}:{" "}
+                <Amount value={m.storedMinorUnits} currency={currency} />
+              </span>
+              <span className="text-muted-foreground">
+                {t("accounting.integrity.documentTotals.expected")}:{" "}
+                <Amount value={m.expectedMinorUnits} currency={currency} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

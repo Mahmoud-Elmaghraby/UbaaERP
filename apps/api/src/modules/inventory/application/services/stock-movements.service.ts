@@ -125,7 +125,7 @@ export class StockMovementsService {
 
   listStockLevels(
     db: Kysely<TenantDatabase>,
-    filter?: { warehouseId?: string; locationId?: string; productVariantId?: string; productId?: string },
+    filter?: { warehouseId?: string; locationId?: string; productVariantId?: string; productId?: string; belowReorderPoint?: boolean },
   ): Promise<StockLevel[]> {
     return this.stockLevels.list(db, filter);
   }

@@ -633,6 +633,13 @@ export interface SalesInvoicesTable {
   sales_rep_id: Generated<string | null>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0148: stored totals, kept by a trigger on the line table (minor units; NULL with no lines). */
+  total_currency: Generated<string | null>;
+  net_total: Generated<string | null>;
+  table_tax_total: Generated<string | null>;
+  vat_total: Generated<string | null>;
+  withholding_total: Generated<string | null>;
+  grand_total: Generated<string | null>;
 }
 
 /** Migration 0110 — sales representatives. */
@@ -1236,6 +1243,13 @@ export interface SalesCreditNotesTable {
   updated_at: Generated<Date>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0148: stored totals, kept by a trigger on the line table (minor units; NULL with no lines). */
+  total_currency: Generated<string | null>;
+  net_total: Generated<string | null>;
+  table_tax_total: Generated<string | null>;
+  vat_total: Generated<string | null>;
+  withholding_total: Generated<string | null>;
+  grand_total: Generated<string | null>;
 }
 
 export interface SalesCreditNoteLinesTable {
@@ -1455,6 +1469,13 @@ export interface PurchaseDebitNotesTable {
   created_at: Generated<Date>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0148: stored totals, kept by a trigger on the line table (minor units; NULL with no lines). */
+  total_currency: Generated<string | null>;
+  net_total: Generated<string | null>;
+  table_tax_total: Generated<string | null>;
+  vat_total: Generated<string | null>;
+  withholding_total: Generated<string | null>;
+  grand_total: Generated<string | null>;
 }
 
 export interface PurchaseDebitNoteLinesTable {
@@ -1517,6 +1538,13 @@ export interface PurchaseInvoicesTable {
   void_reason: Generated<string | null>;
   voided_at: Generated<Date | null>;
   voided_by: Generated<string | null>;
+  /** Migration 0148: stored totals, kept by a trigger on the line table (minor units; NULL with no lines). */
+  total_currency: Generated<string | null>;
+  net_total: Generated<string | null>;
+  table_tax_total: Generated<string | null>;
+  vat_total: Generated<string | null>;
+  withholding_total: Generated<string | null>;
+  grand_total: Generated<string | null>;
 }
 
 export interface PurchaseInvoiceLinesTable {

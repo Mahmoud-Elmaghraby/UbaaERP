@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type {
@@ -23,10 +23,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from "@erp-platform/ui";
 import { FileText, MoreHorizontal, Plus } from "lucide-react";
 
-import { useSalesInvoiceRegister } from "../../api/sales-invoices/queries";
+import {
+  fetchSalesInvoiceRegisterPage,
+  useSalesInvoiceRegisterPage,
+  type InvoiceRegisterPageFilters,
+} from "../../api/sales-invoices/queries";
 import { useSalesReps } from "../../api/sales-reps/queries";
 import { Amount, AMOUNT_CELL } from "../../../../components/amount";
 import { StatusTabs } from "../../../../components/list/status-tabs";
@@ -39,6 +44,18 @@ import {
 import { useSalesInvoiceActions } from "./use-sales-invoice-actions";
 import { SALES } from '../../../../lib/permissions';
 import { useBranchColumn } from "../../../../components/list/branch-column";
+import {
+  DateRangeFilter,
+  EXPORT_MAX_ROWS,
+  ExportButton,
+  ListTotals,
+  fetchAllPages,
+  serverPaging,
+  useServerListParams,
+} from "../../../../components/list/server-list";
+import { useBranches } from "../../../settings/queries";
+import { downloadXlsx } from "../../../../lib/xlsx";
+import { minorUnitsToDecimalString } from "../../../../lib/money";
 
 type StatusTab = "all" | "unpaid" | SalesInvoiceStatusDto;
 const STATUS_TABS: readonly StatusTab[] = [
@@ -50,72 +67,84 @@ const STATUS_TABS: readonly StatusTab[] = [
 ];
 const ALL_REPS = "__all__";
 const NO_REP = "__none__";
+const ALL_BRANCHES = "__all__";
+/** URL params that filter the list (a change goes back to page 1). */
+const FILTER_KEYS = ["status", "from", "to", "rep", "branch"] as const;
 
 function isUnpaid(row: SalesInvoiceRegisterRowDto): boolean {
   return row.status === "posted" && BigInt(row.outstandingMinorUnits) > 0n;
 }
 
-/** فواتير البيع — from the invoice register (customer, outstanding, overdue); a row opens the invoice. */
+/**
+ * فواتير البيع — paged, filtered and totalled on the server (gap #83): every invoice, newest first, 50 a page;
+ * status tabs with counts, date, branch and rep filters, number / customer search, totals of the whole result and
+ * an Excel export of it. A row opens the invoice.
+ */
 export function SalesInvoicesPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const list = useServerListParams(FILTER_KEYS);
+  const { params, update } = list;
   const rawStatus = params.get("status") as StatusTab | null;
   const status: StatusTab =
     rawStatus && STATUS_TABS.includes(rawStatus) ? rawStatus : "all";
-  const { data: register, isLoading } = useSalesInvoiceRegister();
+  const repFilter = params.get("rep") ?? ALL_REPS;
+  const branchFilter = params.get("branch") ?? ALL_BRANCHES;
+  const filters = useMemo<InvoiceRegisterPageFilters>(
+    () => ({
+      status: status === "all" || status === "unpaid" ? undefined : status,
+      openOnly: status === "unpaid" ? true : undefined,
+      fromDate: params.get("from") ?? undefined,
+      toDate: params.get("to") ?? undefined,
+      salesRepId: repFilter !== ALL_REPS && repFilter !== NO_REP ? repFilter : undefined,
+      withoutRep: repFilter === NO_REP ? true : undefined,
+      branchId: branchFilter !== ALL_BRANCHES ? branchFilter : undefined,
+      q: list.committedSearch || undefined,
+    }),
+    [params, status, repFilter, branchFilter, list.committedSearch],
+  );
+  const { data: page, isLoading } = useSalesInvoiceRegisterPage(filters, { limit: list.pageSize, offset: list.offset });
   const actions = useSalesInvoiceActions();
   const { data: reps } = useSalesReps();
-  const repFilter = params.get("rep") ?? ALL_REPS;
-  const invoices = useMemo(
-    () =>
-      repFilter === ALL_REPS
-        ? register
-        : register?.filter((invoice) =>
-            repFilter === NO_REP
-              ? !invoice.salesRepId
-              : invoice.salesRepId === repFilter,
-          ),
-    [register, repFilter],
-  );
-  const setParam = (key: string, value: string | null) =>
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value) next.set(key, value);
-        else next.delete(key);
-        return next;
-      },
-      { replace: true },
-    );
+  const { data: branches = [] } = useBranches();
+  const rows = page?.items ?? [];
+  const counts: Record<StatusTab, number> = page?.statusCounts ?? { all: 0, draft: 0, posted: 0, unpaid: 0, cancelled: 0 };
+  const [exporting, setExporting] = useState(false);
 
-  const counts = useMemo(() => {
-    const result: Record<StatusTab, number> = {
-      all: 0,
-      draft: 0,
-      posted: 0,
-      unpaid: 0,
-      cancelled: 0,
-    };
-    for (const invoice of invoices ?? []) {
-      result.all += 1;
-      result[invoice.status] += 1;
-      if (isUnpaid(invoice)) result.unpaid += 1;
+  async function exportAll() {
+    setExporting(true);
+    try {
+      const { rows: all, truncated } = await fetchAllPages((limit, offset) => fetchSalesInvoiceRegisterPage(filters, limit, offset));
+      downloadXlsx(
+        "sales-invoices",
+        [
+          t("sales.salesInvoices.invoiceNumber"),
+          t("sales.salesInvoices.invoiceDate"),
+          t("sales.salesInvoices.customer"),
+          t("salesReps.field"),
+          t("sales.salesInvoices.dueDate"),
+          t("sales.salesInvoices.totalAmount"),
+          t("sales.salesInvoices.outstanding"),
+          t("common.status"),
+        ],
+        all.map((row) => [
+          row.invoiceNumber,
+          row.invoiceDate ?? "",
+          row.customerName,
+          row.salesRepName ?? "",
+          row.dueDate ?? "",
+          Number(minorUnitsToDecimalString(row.totalMinorUnits)),
+          Number(minorUnitsToDecimalString(row.outstandingMinorUnits)),
+          t(salesInvoiceStatusLabelKey(row.status)),
+        ]),
+      );
+      if (truncated) toast.warning(t("list.export.truncated", { count: EXPORT_MAX_ROWS }));
+    } catch {
+      toast.error(t("list.export.error"));
+    } finally {
+      setExporting(false);
     }
-    return result;
-  }, [invoices]);
-
-  const rows = useMemo(
-    () =>
-      (invoices ?? []).filter((invoice) =>
-        status === "all"
-          ? true
-          : status === "unpaid"
-            ? isUnpaid(invoice)
-            : invoice.status === status,
-      ),
-    [invoices, status],
-  );
+  }
 
   const branch = useBranchColumn<SalesInvoiceRegisterRowDto>();
   const columns = useMemo<ColumnDef<SalesInvoiceRegisterRowDto>[]>(
@@ -325,19 +354,30 @@ export function SalesInvoicesPage() {
       <PageHeader
         title={t("sales.tabs.salesInvoices")}
         description={t("sales.salesInvoices.pageDescription")}
-        actions={newButton}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <ExportButton onClick={() => void exportAll()} busy={exporting} disabled={!page?.total} />
+            {newButton}
+          </div>
+        }
+      />
+      <ListTotals
+        totals={page?.totals ?? []}
+        countLabel={(count) => t("sales.salesInvoices.resultCount", { count })}
+        outstandingLabel={t("sales.salesInvoices.outstanding")}
       />
       <DataTable
         columns={[...columns.slice(0, 2), ...branch.columns, ...columns.slice(2)]}
-        data={branch.filter(rows)}
+        data={rows}
         isLoading={isLoading}
+        server={serverPaging(list, page?.total ?? 0)}
         searchable
         searchPlaceholder={t("sales.salesInvoices.search")}
         onRowClick={(invoice) =>
           navigate(`${SALES_INVOICES_PATH}/${invoice.id}`)
         }
         emptyState={
-          status === "all" ? (
+          status === "all" && !list.committedSearch && !params.get("from") ? (
             <EmptyState
               icon={<FileText />}
               title={t("sales.salesInvoices.emptyTitle")}
@@ -348,12 +388,36 @@ export function SalesInvoicesPage() {
         }
         toolbar={
           <>
-            {branch.control}
             {<div className="flex flex-wrap items-center gap-2">
+            {branches.length > 1 ? (
+              <Select
+                value={branchFilter}
+                onValueChange={(value) =>
+                  update({ branch: value === ALL_BRANCHES ? null : value })
+                }
+              >
+                <SelectTrigger className="h-9 w-44" aria-label={t("branches.label")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_BRANCHES}>{t("branches.all")}</SelectItem>
+                  {branches.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <DateRangeFilter
+              from={params.get("from")}
+              to={params.get("to")}
+              onChange={(from, to) => update({ from, to })}
+            />
             <StatusTabs
               tabs={STATUS_TABS}
               value={status}
-              onChange={(tab) => setParam("status", tab === "all" ? null : tab)}
+              onChange={(tab) => update({ status: tab === "all" ? null : tab })}
               label={(tab) =>
                 tab === "all"
                   ? t("documents.all")
@@ -367,7 +431,7 @@ export function SalesInvoicesPage() {
               <Select
                 value={repFilter}
                 onValueChange={(value) =>
-                  setParam("rep", value === ALL_REPS ? null : value)
+                  update({ rep: value === ALL_REPS ? null : value })
                 }
               >
                 <SelectTrigger

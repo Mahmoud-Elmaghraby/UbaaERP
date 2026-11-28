@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
 import { documentTotalsSchema, lineTaxRuleIdsSchema, lineTaxSchema } from '../settings/tax-rule.contract';
+import { pageQuerySchema, pageSchema } from '../common/paging.contract';
 
 export const salesInvoiceStatusSchema = z.enum(['draft', 'posted', 'cancelled']);
 export type SalesInvoiceStatusDto = z.infer<typeof salesInvoiceStatusSchema>;
@@ -151,6 +152,26 @@ export const salesInvoiceRegisterRowSchema = z.object({
   createdAt: z.coerce.date(),
 });
 export type SalesInvoiceRegisterRowDto = z.infer<typeof salesInvoiceRegisterRowSchema>;
+
+/** GET /sales-invoices/register — with `limit` one page (gap #83), without it the plain list (pickers, the customer page). */
+export const salesInvoiceRegisterQuerySchema = pageQuerySchema.extend({
+  customerId: z.string().uuid().optional(),
+  status: salesInvoiceStatusSchema.optional(),
+  openOnly: z.enum(['true', 'false']).optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  salesRepId: z.string().uuid().optional(),
+  /** Invoices on no sales rep. */
+  withoutRep: z.enum(['true', 'false']).optional(),
+  branchId: z.string().uuid().optional(),
+  sort: z.enum(['newest', 'oldest', 'total_desc', 'outstanding_desc']).optional(),
+});
+export type SalesInvoiceRegisterQueryDto = z.infer<typeof salesInvoiceRegisterQuerySchema>;
+export const salesInvoiceRegisterPageSchema = pageSchema(salesInvoiceRegisterRowSchema).extend({
+  /** Per status tab, for the same filters without the status / open-only one. */
+  statusCounts: z.object({ all: z.number().int(), draft: z.number().int(), posted: z.number().int(), cancelled: z.number().int(), unpaid: z.number().int() }),
+});
+export type SalesInvoiceRegisterPageDto = z.infer<typeof salesInvoiceRegisterPageSchema>;
 
 /** Customer 360 header: balance, what is overdue, aging buckets. */
 export const customerAccountSummarySchema = z.object({

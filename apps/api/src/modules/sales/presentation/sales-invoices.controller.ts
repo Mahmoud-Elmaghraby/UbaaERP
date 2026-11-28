@@ -26,6 +26,9 @@ import { moneyFromDto, moneyToDto } from './money.mapper';
 import { totalsToDto } from '../../../shared/taxes/line-tax-snapshot';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import type { InvoiceRegisterFilters } from '../application/services/sales-register.service';
+import { LIST_PAGE_DEFAULT_SIZE, salesInvoiceRegisterQuerySchema, type SalesInvoiceRegisterPageDto, type SalesInvoiceRegisterQueryDto } from '@erp-platform/contracts';
 
 function invoiceToDto(invoice: SalesInvoice): SalesInvoiceDto {
   return salesInvoiceSchema.parse(invoice);
@@ -59,26 +62,34 @@ export class SalesInvoicesController {
     private readonly register: SalesRegisterService,
   ) {}
 
-  /** Invoices with customer and money state (paid / credited / outstanding / overdue) for lists and pickers. */
+  /**
+   * Invoices with customer and money state (paid / credited / outstanding / overdue). With `limit`: one page of the
+   * whole filtered result, its count and money totals (the invoices list, gap #83). Without: the plain list for
+   * pickers and the customer page. Branch and reps' own-records limits are applied in the query (gap #59).
+   */
   @Get('register')
   @RequirePermissions(S.view)
-  invoiceRegister(
+  async invoiceRegister(
     @CurrentTenantSchema() schema: string,
-    @Query('customerId') customerId?: string,
-    @Query('status') status?: string,
-    @Query('openOnly') openOnly?: string,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-    @Query('salesRepId') salesRepId?: string,
-  ): Promise<SalesInvoiceRegisterRowDto[]> {
-    return this.register.invoices(this.connections.getClient(schema), {
-      customerId: customerId || undefined,
-      status: status || undefined,
-      openOnly: openOnly === 'true',
-      fromDate: fromDate || undefined,
-      toDate: toDate || undefined,
-      salesRepId: salesRepId || undefined,
-    });
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(salesInvoiceRegisterQuerySchema)) query: SalesInvoiceRegisterQueryDto,
+  ): Promise<SalesInvoiceRegisterRowDto[] | SalesInvoiceRegisterPageDto> {
+    const db = this.connections.getClient(schema);
+    const filters: InvoiceRegisterFilters = {
+      customerId: query.customerId,
+      status: query.status,
+      openOnly: query.openOnly === 'true',
+      fromDate: query.fromDate,
+      toDate: query.toDate,
+      salesRepId: query.salesRepId,
+      withoutRep: query.withoutRep === 'true',
+      branchId: query.branchId,
+      q: query.q || undefined,
+      sort: query.sort,
+      scope: await listScopeOf(db, user),
+    };
+    if (query.limit === undefined && query.offset === undefined) return this.register.invoices(db, filters);
+    return this.register.invoicePage(db, filters, { limit: query.limit ?? LIST_PAGE_DEFAULT_SIZE, offset: query.offset ?? 0 });
   }
 
   @Get()

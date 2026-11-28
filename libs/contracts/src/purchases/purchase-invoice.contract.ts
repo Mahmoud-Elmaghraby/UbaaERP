@@ -3,6 +3,7 @@ import { paymentVoidSchema } from '../sales/payment-received.contract';
 import { moneySchema, nonNegativeMoneySchema } from '../inventory/money.contract';
 import { receiptLotSchema } from './goods-receipt.contract';
 import { documentTotalsSchema, lineTaxRuleIdsSchema, lineTaxSchema } from '../settings/tax-rule.contract';
+import { pageQuerySchema, pageSchema } from '../common/paging.contract';
 
 export const purchaseInvoiceStatusSchema = z.enum(['draft', 'posted', 'cancelled']);
 export type PurchaseInvoiceStatusDto = z.infer<typeof purchaseInvoiceStatusSchema>;
@@ -90,3 +91,46 @@ export const createPurchaseInvoiceSchema = z.object({
   customFields: z.record(z.unknown()).optional(),
 });
 export type CreatePurchaseInvoiceDto = z.infer<typeof createPurchaseInvoiceSchema>;
+
+/** A purchase invoice with supplier and money state (gap #83): what is paid, debited by returns, still owed. */
+export const purchaseInvoiceRegisterRowSchema = z.object({
+  id: z.string().uuid(),
+  branchId: z.string().uuid().nullable(),
+  invoiceNumber: z.string(),
+  supplierInvoiceNumber: z.string().nullable(),
+  status: purchaseInvoiceStatusSchema,
+  invoiceDate: z.string().nullable(),
+  /** Due date, or invoice date + the supplier's payment terms. */
+  dueDate: z.string().nullable(),
+  supplierId: z.string().uuid(),
+  supplierName: z.string(),
+  purchaseOrderId: z.string().uuid(),
+  currency: z.string(),
+  totalMinorUnits: z.string(),
+  /** Posted supplier payments and financial debit notes allocated. */
+  paidMinorUnits: z.string(),
+  /** Purchase debit notes (returns) credited, spread over the order's invoices oldest first. */
+  debitedMinorUnits: z.string(),
+  outstandingMinorUnits: z.string(),
+  overdueDays: z.number().int(),
+  createdAt: z.coerce.date(),
+});
+export type PurchaseInvoiceRegisterRowDto = z.infer<typeof purchaseInvoiceRegisterRowSchema>;
+
+/** GET /purchase-invoices/register — with `limit` one page, without it the plain list. */
+export const purchaseInvoiceRegisterQuerySchema = pageQuerySchema.extend({
+  supplierId: z.string().uuid().optional(),
+  status: purchaseInvoiceStatusSchema.optional(),
+  openOnly: z.enum(['true', 'false']).optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  branchId: z.string().uuid().optional(),
+  sort: z.enum(['newest', 'oldest', 'total_desc', 'outstanding_desc']).optional(),
+});
+export type PurchaseInvoiceRegisterQueryDto = z.infer<typeof purchaseInvoiceRegisterQuerySchema>;
+export const purchaseInvoiceRegisterPageSchema = pageSchema(purchaseInvoiceRegisterRowSchema).extend({
+  /** Per status tab, for the same filters without the status / open-only one. */
+  statusCounts: z.object({ all: z.number().int(), draft: z.number().int(), posted: z.number().int(), cancelled: z.number().int(), unpaid: z.number().int() }),
+});
+export type PurchaseInvoiceRegisterPageDto = z.infer<typeof purchaseInvoiceRegisterPageSchema>;
+

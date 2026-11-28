@@ -59,6 +59,7 @@ import { GoodsReceiptsService } from './application/services/goods-receipts.serv
 import { PurchaseReturnsService } from './application/services/purchase-returns.service';
 import { PurchaseDebitNotesService } from './application/services/purchase-debit-notes.service';
 import { PurchaseInvoicesService } from './application/services/purchase-invoices.service';
+import { PurchaseInvoiceRegisterService } from './application/services/purchase-invoice-register.service';
 import { SupplierPaymentsService } from './application/services/supplier-payments.service';
 import { FinancialDebitNotesService } from './application/services/financial-debit-notes.service';
 import { PurchaseInvoiceVoidService } from './application/services/purchase-invoice-void.service';
@@ -200,6 +201,7 @@ import { PurchasesLedgerChecks } from './infrastructure/statements/purchases-led
     PurchaseDebitNotesService,
     PurchaseAnalysisService,
     PurchaseInvoicesService,
+    PurchaseInvoiceRegisterService,
     SupplierPaymentsService,
     FinancialDebitNotesService,
     PurchaseInvoiceVoidService,

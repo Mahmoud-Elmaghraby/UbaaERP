@@ -2,13 +2,11 @@ import { Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
-import { parseSnapshot } from '../../../../shared/taxes/line-tax-snapshot';
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
 import { addDays, openingBalanceEntry } from '../../../../shared/statements/account-statement';
 import type { PartyInfo, PartyLedgerSource, PartyLedgerSourceEntry } from '../../../../shared/statements/party-statements';
 import { journalPartyEntries } from '../../../../shared/statements/journal-party-entries';
-import { calculatePurchaseInvoiceTotal } from '../../domain/purchase-invoice.entity';
 
 export const SUPPLIER_OPENING_BALANCE_EVENT = 'purchases.supplier.opening_balance_set';
 
@@ -56,90 +54,52 @@ export class SupplierLedgerSource implements PartyLedgerSource {
       if (opening) entries.push({ ...opening, partyId: s.id, currency: s.opening_balance_currency ?? s.default_currency });
     }
 
+    // Stored totals (migration 0148): no line reading, no id list (gap #82). No lines = no total = no debt.
     let invoices = db
       .selectFrom('purchase_invoices as pi')
       .innerJoin('purchase_orders as po', 'po.id', 'pi.purchase_order_id')
-      .select(['pi.id', 'pi.invoice_number', 'pi.supplier_invoice_number', 'pi.invoice_date', 'pi.due_date', 'pi.created_at', 'po.supplier_id'])
-      .where('pi.status', '=', 'posted');
+      .select(['pi.id', 'pi.invoice_number', 'pi.supplier_invoice_number', 'pi.invoice_date', 'pi.due_date', 'pi.created_at', 'po.supplier_id', 'pi.grand_total', 'pi.total_currency'])
+      .where('pi.status', '=', 'posted')
+      .where('pi.grand_total', 'is not', null);
     if (supplierId) invoices = invoices.where('po.supplier_id', '=', supplierId);
-    const invoiceRows = await invoices.execute();
-    if (invoiceRows.length > 0) {
-      const lines = await db
-        .selectFrom('purchase_invoice_lines')
-        .select(['purchase_invoice_id', 'unit_price_amount', 'unit_price_currency', 'quantity_invoiced', 'net_amount', 'taxes'])
-        .where('purchase_invoice_id', 'in', invoiceRows.map((i) => i.id))
-        .execute();
-      const byInvoice = new Map<string, typeof lines>();
-      for (const line of lines) {
-        const list = byInvoice.get(line.purchase_invoice_id) ?? [];
-        list.push(line);
-        byInvoice.set(line.purchase_invoice_id, list);
-      }
-      for (const invoice of invoiceRows) {
-        const invoiceLines = byInvoice.get(invoice.id);
-        if (!invoiceLines?.length) continue;
-        const total = calculatePurchaseInvoiceTotal(
-          invoiceLines.map((row) => {
-            const unitPrice = Money.fromMinorUnits(BigInt(row.unit_price_amount), row.unit_price_currency);
-            return {
-              // Lines before migration 0092: no stored net → price × quantity.
-              netAmount:
-                row.net_amount !== null
-                  ? Money.fromMinorUnits(BigInt(row.net_amount), row.unit_price_currency)
-                  : unitPrice.multiplyByQuantity(Number(row.quantity_invoiced)),
-              taxes: parseSnapshot(row.taxes),
-            };
-          }),
-        );
-        const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
-        const termDays = terms.get(invoice.supplier_id);
-        entries.push({
-          partyId: invoice.supplier_id,
-          currency: total.currency,
-          date,
-          kind: 'purchase_invoice',
-          documentId: invoice.id,
-          number: invoice.invoice_number,
-          reference: invoice.supplier_invoice_number,
-          amountMinor: total.toMinorUnits(),
-          dueDate: invoice.due_date ?? (termDays ? addDays(date, termDays) : null),
-          sequence: invoice.created_at.toISOString(),
-        });
-      }
+    for (const invoice of await invoices.execute()) {
+      const total = Money.fromMinorUnits(BigInt(invoice.grand_total!), invoice.total_currency!);
+      const date = invoice.invoice_date ?? localIsoDate(invoice.created_at);
+      const termDays = terms.get(invoice.supplier_id);
+      entries.push({
+        partyId: invoice.supplier_id,
+        currency: total.currency,
+        date,
+        kind: 'purchase_invoice',
+        documentId: invoice.id,
+        number: invoice.invoice_number,
+        reference: invoice.supplier_invoice_number,
+        amountMinor: total.toMinorUnits(),
+        dueDate: invoice.due_date ?? (termDays ? addDays(date, termDays) : null),
+        sequence: invoice.created_at.toISOString(),
+      });
     }
 
     // Debit notes (purchase returns of invoiced goods) — the supplier owes us back (عليه).
     let debitNotes = db
       .selectFrom('purchase_debit_notes as dn')
       .innerJoin('purchase_returns as pr', 'pr.id', 'dn.purchase_return_id')
-      .select(['dn.id', 'dn.debit_note_number', 'dn.supplier_id', 'dn.debit_note_date', 'dn.currency', 'dn.created_at', 'pr.return_number']);
+      .select(['dn.id', 'dn.debit_note_number', 'dn.supplier_id', 'dn.debit_note_date', 'dn.currency', 'dn.created_at', 'pr.return_number', 'dn.grand_total'])
+      .where('dn.grand_total', 'is not', null);
     if (supplierId) debitNotes = debitNotes.where('dn.supplier_id', '=', supplierId);
-    const debitNoteRows = await debitNotes.execute();
-    if (debitNoteRows.length > 0) {
-      const noteLines = await db
-        .selectFrom('purchase_debit_note_lines')
-        .select(['purchase_debit_note_id', 'net_amount', 'taxes'])
-        .where('purchase_debit_note_id', 'in', debitNoteRows.map((n) => n.id))
-        .execute();
-      for (const note of debitNoteRows) {
-        const own = noteLines.filter((line) => line.purchase_debit_note_id === note.id);
-        if (own.length === 0) continue;
-        const total = calculatePurchaseInvoiceTotal(
-          own.map((line) => ({ netAmount: Money.fromMinorUnits(BigInt(line.net_amount), note.currency), taxes: parseSnapshot(line.taxes) })),
-        );
-        entries.push({
-          partyId: note.supplier_id,
-          currency: note.currency,
-          date: note.debit_note_date,
-          kind: 'purchase_debit_note',
-          documentId: note.id,
-          number: note.debit_note_number,
-          reference: note.return_number,
-          amountMinor: -total.toMinorUnits(),
-          dueDate: null,
-          sequence: note.created_at.toISOString(),
-        });
-      }
+    for (const note of await debitNotes.execute()) {
+      entries.push({
+        partyId: note.supplier_id,
+        currency: note.currency,
+        date: note.debit_note_date,
+        kind: 'purchase_debit_note',
+        documentId: note.id,
+        number: note.debit_note_number,
+        reference: note.return_number,
+        amountMinor: -BigInt(note.grand_total!),
+        dueDate: null,
+        sequence: note.created_at.toISOString(),
+      });
     }
 
     // Financial debit notes (migration 0143): what we owe drops from the note date; a voided note

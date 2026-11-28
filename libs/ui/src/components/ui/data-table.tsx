@@ -37,6 +37,22 @@ export interface DataTableProps<TData, TValue> {
   searchPlaceholder?: string;
   onRowClick?: (row: TData) => void;
   className?: string;
+  /**
+   * Server-side paging and search (large lists, gaps #59 / #83): `data` is one page, `total` the size of the whole
+   * result; page, page size and search are the caller's state and go to the server. Column sorting is off — the
+   * server orders the rows.
+   */
+  server?: DataTableServerPaging;
+}
+
+export interface DataTableServerPaging {
+  total: number;
+  pageIndex: number;
+  pageSize: number;
+  onPageChange: (pageIndex: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
+  search: string;
+  onSearchChange: (search: string) => void;
 }
 
 /**
@@ -62,6 +78,7 @@ export function DataTable<TData, TValue>({
   searchPlaceholder = 'بحث…',
   onRowClick,
   className,
+  server,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState('');
@@ -71,27 +88,35 @@ export function DataTable<TData, TValue>({
     pageSize: paginationEnabled ? pageSize : Number.MAX_SAFE_INTEGER,
   });
 
+  const serverPagination = server ? { pageIndex: server.pageIndex, pageSize: server.pageSize } : null;
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, pagination, globalFilter },
+    state: server ? { pagination: serverPagination!, globalFilter: server.search } : { sorting, pagination, globalFilter },
     onSortingChange: setSorting,
-    onPaginationChange: setPagination,
-    onGlobalFilterChange: setGlobalFilter,
+    onPaginationChange: server
+      ? (updater) => {
+          const next = typeof updater === 'function' ? updater(serverPagination!) : updater;
+          if (next.pageSize !== server.pageSize) server.onPageSizeChange?.(next.pageSize);
+          else if (next.pageIndex !== server.pageIndex) server.onPageChange(next.pageIndex);
+        }
+      : setPagination,
+    onGlobalFilterChange: server ? (value: string) => server.onSearchChange(value) : setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    ...(server
+      ? { manualPagination: true, manualFiltering: true, enableSorting: false, pageCount: Math.max(1, Math.ceil(server.total / server.pageSize)) }
+      : { getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel() }),
   });
 
   const rows = table.getRowModel().rows;
   const columnCount = columns.length;
-  const filteredCount = table.getFilteredRowModel().rows.length;
+  const filteredCount = server ? server.total : table.getFilteredRowModel().rows.length;
   const { pageIndex, pageSize: currentPageSize } = table.getState().pagination;
   const from = filteredCount === 0 ? 0 : pageIndex * currentPageSize + 1;
   const to = Math.min(filteredCount, (pageIndex + 1) * currentPageSize);
   const showHeaderBar = searchable || Boolean(toolbar);
-  const isFiltering = globalFilter.trim().length > 0;
+  const searchValue = server ? server.search : globalFilter;
+  const isFiltering = searchValue.trim().length > 0;
 
   return (
     <div
@@ -107,8 +132,12 @@ export function DataTable<TData, TValue>({
               <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
               <input
                 type="search"
-                value={globalFilter}
+                value={searchValue}
                 onChange={(event) => {
+                  if (server) {
+                    server.onSearchChange(event.target.value);
+                    return;
+                  }
                   setGlobalFilter(event.target.value);
                   table.setPageIndex(0);
                 }}

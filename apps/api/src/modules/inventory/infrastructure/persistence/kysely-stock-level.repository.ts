@@ -23,12 +23,14 @@ function toDomain(row: Selectable<StockLevelsTable>): StockLevel {
 export class KyselyStockLevelRepository implements StockLevelRepository {
   async list(
     db: Kysely<TenantDatabase>,
-    filter?: { warehouseId?: string; locationId?: string; productVariantId?: string; productId?: string },
+    filter?: { warehouseId?: string; locationId?: string; productVariantId?: string; productId?: string; belowReorderPoint?: boolean },
   ): Promise<StockLevel[]> {
     let query = db.selectFrom('stock_levels').selectAll();
     if (filter?.warehouseId) query = query.where('warehouse_id', '=', filter.warehouseId);
     if (filter?.locationId) query = query.where('location_id', '=', filter.locationId);
     if (filter?.productVariantId) query = query.where('product_variant_id', '=', filter.productVariantId);
+    // Low stock (the home page's count, gap #60): at or under its reorder point.
+    if (filter?.belowReorderPoint) query = query.where('reorder_point', 'is not', null).whereRef('quantity_on_hand', '<=', 'reorder_point');
     if (filter?.productId) {
       const productId = filter.productId;
       query = query.where('product_variant_id', 'in', (eb) =>

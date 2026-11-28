@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { documentTotals, parseSnapshot } from '../../../../shared/taxes/line-tax-snapshot';
@@ -34,37 +34,19 @@ export async function readPurchaseInvoiceBalances(
 
   const invoices = await db
     .selectFrom('purchase_invoices')
-    .select(['id', 'purchase_order_id', 'invoice_date', 'created_at'])
-    .where('purchase_order_id', 'in', orderIds)
+    .select(['id', 'purchase_order_id', 'invoice_date', 'created_at', 'grand_total', 'total_currency'])
+    .where(sql<boolean>`purchase_order_id = ANY(${orderIds}::uuid[])`)
     .where('status', '=', 'posted')
     .execute();
   if (invoices.length === 0) return result;
   const invoiceIds = invoices.map((i) => i.id);
 
-  const lines = await db
-    .selectFrom('purchase_invoice_lines')
-    .select(['purchase_invoice_id', 'quantity_invoiced', 'unit_price_amount', 'unit_price_currency', 'net_amount', 'taxes'])
-    .where('purchase_invoice_id', 'in', invoiceIds)
-    .execute();
+  // Stored totals (migration 0148); an invoice without lines has none and owes nothing.
   const totals = new Map<string, Money>();
-  for (const invoiceId of invoiceIds) {
-    const own = lines.filter((l) => l.purchase_invoice_id === invoiceId);
-    if (own.length === 0) continue;
-    totals.set(
-      invoiceId,
-      documentTotals(
-        own.map((l) => ({
-          // Lines before migration 0092 have no stored net: unit price × quantity.
-          netAmount:
-            l.net_amount !== null
-              ? Money.fromMinorUnits(BigInt(l.net_amount), l.unit_price_currency)
-              : Money.fromMinorUnits(BigInt(l.unit_price_amount), l.unit_price_currency).multiplyByQuantity(
-                  Number(l.quantity_invoiced),
-                ),
-          taxes: parseSnapshot(l.taxes),
-        })),
-      ).totalAmount,
-    );
+  for (const invoice of invoices) {
+    if (invoice.grand_total !== null && invoice.total_currency !== null) {
+      totals.set(invoice.id, Money.fromMinorUnits(BigInt(invoice.grand_total), invoice.total_currency));
+    }
   }
 
   const paidRows = await db
@@ -72,7 +54,7 @@ export async function readPurchaseInvoiceBalances(
     .innerJoin('supplier_payments as p', 'p.id', 'a.supplier_payment_id')
     .select(['a.purchase_invoice_id', 'a.allocated_amount_currency', (eb) => eb.fn.sum<string>('a.allocated_amount_amount').as('total')])
     .where('p.status', '=', 'posted')
-    .where('a.purchase_invoice_id', 'in', invoiceIds)
+    .where(sql<boolean>`a.purchase_invoice_id = ANY(${invoiceIds}::uuid[])`)
     .groupBy(['a.purchase_invoice_id', 'a.allocated_amount_currency'])
     .execute();
   const paid = new Map<string, bigint>();
@@ -87,7 +69,7 @@ export async function readPurchaseInvoiceBalances(
     .innerJoin('financial_debit_notes as n', 'n.id', 'a.financial_debit_note_id')
     .select(['a.purchase_invoice_id', 'n.currency', (eb) => eb.fn.sum<string>('a.amount').as('total')])
     .where('n.status', '=', 'posted')
-    .where('a.purchase_invoice_id', 'in', invoiceIds)
+    .where(sql<boolean>`a.purchase_invoice_id = ANY(${invoiceIds}::uuid[])`)
     .groupBy(['a.purchase_invoice_id', 'n.currency'])
     .execute();
   for (const row of noteRows) {
@@ -140,7 +122,7 @@ async function debitNoteTotalsByOrder(db: Kysely<TenantDatabase>, orderIds: stri
     .innerJoin('purchase_debit_notes as n', 'n.id', 'l.purchase_debit_note_id')
     .innerJoin('purchase_order_lines as pol', 'pol.id', 'l.purchase_order_line_id')
     .select(['pol.purchase_order_id', 'n.currency', 'l.net_amount', 'l.taxes'])
-    .where('pol.purchase_order_id', 'in', orderIds)
+    .where(sql<boolean>`pol.purchase_order_id = ANY(${orderIds}::uuid[])`)
     .execute();
   const byOrder = new Map<string, { netAmount: Money; taxes: ReturnType<typeof parseSnapshot> }[]>();
   for (const row of rows) {

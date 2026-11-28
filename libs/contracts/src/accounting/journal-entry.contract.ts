@@ -262,9 +262,21 @@ export const ledgerIntegrityRowSchema = z.object({
 });
 export type LedgerIntegrityRowDto = z.infer<typeof ledgerIntegrityRowSchema>;
 
+/** Migration 0148: a document whose stored total no longer matches its lines (should never happen). */
+export const documentTotalMismatchSchema = z.object({
+  documentType: z.enum(['sales_invoice', 'sales_credit_note', 'purchase_invoice', 'purchase_debit_note']),
+  documentId: z.string().uuid(),
+  number: z.string().nullable(),
+  storedMinorUnits: signedMinorString.nullable(),
+  expectedMinorUnits: signedMinorString.nullable(),
+});
+export type DocumentTotalMismatchDto = z.infer<typeof documentTotalMismatchSchema>;
+
 export const ledgerIntegrityReportSchema = z.object({
   currency: z.string(),
   generatedAt: z.string(),
   rows: z.array(ledgerIntegrityRowSchema),
+  /** Stored document totals that differ from their lines (empty = all match). */
+  documentTotalMismatches: z.array(documentTotalMismatchSchema),
 });
 export type LedgerIntegrityReportDto = z.infer<typeof ledgerIntegrityReportSchema>;
