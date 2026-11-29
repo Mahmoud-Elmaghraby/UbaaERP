@@ -1,6 +1,6 @@
 # Ubaa ERP: project handover
 
-**As of 2026-11-29, repo HEAD `3fccec7` (#73) + gap #72 (commit pending), last tenant migration `0153_flexible_purchase_returns`.**
+**As of 2026-11-29, repo HEAD `8acb8a7` (#72) + gap #85 (commit pending), last tenant migration `0153_flexible_purchase_returns`.**
 
 Read this folder first in any new Claude account or session, or when a new developer joins. It replaces the Claude Project "ERPplatform" on the old account. That project's docs do not move to a new account, so everything that matters from them is written down here. The repo alone is enough to continue the work.
 
@@ -22,21 +22,21 @@ Read this folder first in any new Claude account or session, or when a new devel
 
 ## Current state (2026-11-28)
 - **Repo:** `M:\Projects\erp-platform` on the owner's Windows PC, GitHub `Mahmoud-Elmaghraby/UbaaERP`, branch `master`.
-  - Gap #72 is in the working tree, waiting for the owner's commit (on top of `3fccec7`).
+  - Gap #85 is in the working tree, waiting for the owner's commit (on top of `8acb8a7`).
   - Local master is about 6 commits ahead of `origin/master`. Only the owner pushes.
 - **Product:** **Ubaa**, an Egyptian Arabic-first ERP.
   - Web: multi-tenant SaaS, schema per tenant.
   - Windows desktop: Electron with its own PostgreSQL, fully offline.
-- **Live customer:** a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0153 have not been released to them yet; an upgrade rehearsal with data is needed first.
+- **Customers:** none on real data yet (owner, 2026-11-29: Alomda is not live and nobody uses the program yet — skip back-fills / old-data compatibility). Earlier note: a clothing brand, on desktop. Release 1.0.0 was built on 2026-11-18. Migrations 0129–0153 have not been released to them yet; an upgrade rehearsal with data is needed first.
 - **Main prospect:** the candy and chocolate distributor **"العمدة"** (Alomda).
   - Quote TC-2026-001: 150,000 EGP. The user is reviewing the contract with a lawyer.
   - Demo: https://ubaa.tcronix.com, company `alomda`, login `owner@alomda.demo` / `Demo@2026`.
   - Target: stage A go-live. The plan said 2026-11-30, and the date is slipping.
 - **Current work:** wave A of the gap tracker, the fixes needed before go-live.
-  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18), the stock branch bypass (#31), sales role separation / reps' own records (#57, #61), the field-level, append-only audit trail (#58), large-data lists and paging (#59, #60, #82, #83), purchase discounts (#71), editing draft purchase invoices with numbers at posting (#73) and flexible purchase returns (#72).
+  - Done: accounting (#1–14, #24, #56, #98–100), the phase-1 fixes (#15, #16, #28–30, #32, #33, #42, #84, #89), corrections and reversals (#69, #70, #86, #87), HR reversals (#17, #18), the stock branch bypass (#31), sales role separation / reps' own records (#57, #61), the field-level, append-only audit trail (#58), large-data lists and paging (#59, #60, #82, #83), purchase discounts (#71), editing draft purchase invoices with numbers at posting (#73), flexible purchase returns (#72) and FEFO lots on the delivery (#85).
 
 ## The very next step
-Gap **#85** (next in wave A; see 09 for its scope). Closed 2026-11-29: **#72 flexible purchase returns** (0153) and **#73 editing draft purchase invoices, numbered at posting** (0152), both approved by the owner (see 07). #74's invoice list came with #59 — confirm and close. E2E files that switch purchase modules use `test/e2e/module-toggle-lock.ts` (they share one tenant and run in parallel).
+Gap **#88** (returns to a damaged / expired location; see 09). Closed 2026-11-29: **#85 FEFO lots written on the delivery** (no migration), **#72 flexible purchase returns** (0153), **#73 draft purchase invoices numbered at posting** (0152) — all approved by the owner (see 07). #74's invoice list came with #59 — confirm and close. E2E files that switch modules use `test/e2e/module-toggle-lock.ts` (they share one tenant and run in parallel).
   - Closed on 2026-11-28: **#59 / #60 / #82 / #83, large-data lists and paging** (0148–0150). Stored document totals; every large list is server-paged with tabs and counts, date / branch / party filters, search, whole-result totals and Excel export, scoped by branch and reps' own records in SQL; customer / supplier pickers search the server. How it is built: [02-architecture-and-conventions.md](02-architecture-and-conventions.md), "Server-paged lists". Left over: the RFQ supplier checklist still loads every supplier; cheque actions by id are not branch-checked yet (#103).
 
 How each step is done:

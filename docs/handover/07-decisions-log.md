@@ -2,6 +2,12 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-29: FEFO lots written on the delivery (#85)
+- **When:** at confirmation, in the same transaction (owner's pick, the recommended option): the delivery says exactly which lots left and Inventory takes those — like Odoo, whose FEFO reservation puts the lots on the delivery order. Not written back later.
+- **Old deliveries: not back-filled.** The owner chose a back-fill, then noted no customer runs on real data yet (Alomda is not live), so it was dropped as an unneeded step.
+- **Sales invoice print:** lots and expiry under each line when the new setting «إظهار الدفعات وتاريخ الانتهاء على فاتورة البيع» is on (off by default) — from the invoice's own delivery, else the order's confirmed deliveries.
+- **No live customers yet (owner, 2026-11-29):** nobody uses Ubaa on real data, so back-fills and old-data compatibility are skipped until a customer goes live.
+
 ## 2026-11-29: Flexible purchase returns (#72)
 - **Source: supplier + warehouse, spread automatically** (owner's pick, the recommended option). The user picks items and quantities; each is spread over that supplier's confirmed receipts in that warehouse, newest first. «مرتجع» on a posted purchase invoice opens a return of that invoice's goods only, its lines filled in; a receipt still narrows a return to its goods. Benchmarked: Qoyod / Wafeq return by supplier + item (or from the bill); Odoo returns from the receipt.
 - **Lots: picked by hand, with a smart default** (recommended). Each line can name lots / serials from those in stock in the warehouse, expired ones included (they go back to the supplier); left empty, Inventory takes that receipt's own lots first, then FEFO. Serial-tracked items must name their serials.

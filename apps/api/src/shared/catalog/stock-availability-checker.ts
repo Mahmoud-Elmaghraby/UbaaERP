@@ -75,6 +75,108 @@ export class StockAvailabilityChecker {
     });
   }
 
+  /**
+   * The lots each line takes when none were picked (gap #85): soonest expiry first (no expiry last), then the oldest
+   * lot — the same order Inventory's FEFO uses — skipping expired lots when `blockExpired`, and leaving out what
+   * documents still waiting in the outbox and the earlier lines of this one take. Call it right after
+   * assertAvailable() in the same transaction (it holds the item locks), and send the result to Inventory as picked
+   * lots, so the document says exactly which lots left. Untracked items, services and lines with picked lots get
+   * no entry. Base-unit quantities.
+   */
+  async planLots(
+    db: Kysely<TenantDatabase>,
+    warehouseId: string,
+    lines: readonly StockNeedLine[],
+    options: { blockExpired: boolean },
+  ): Promise<Map<number, { lotNumber: string; quantity: number }[]>> {
+    const plan = new Map<number, { lotNumber: string; quantity: number }[]>();
+    const variantIds = [...new Set(lines.map((line) => line.productVariantId))];
+    if (variantIds.length === 0) return plan;
+    const tracked = await db
+      .selectFrom('product_variants')
+      .innerJoin('products', 'products.id', 'product_variants.product_id')
+      .select('product_variants.id as id')
+      .where('product_variants.id', 'in', variantIds)
+      .where('products.tracking_type', '<>', 'none')
+      .where('products.item_type', '<>', 'service')
+      .execute();
+    const trackedIds = new Set(tracked.map((row) => row.id));
+    const needed = lines.some((line) => trackedIds.has(line.productVariantId) && !(line.lots?.length));
+    if (!needed) return plan;
+
+    const defaultLocation = await db
+      .selectFrom('warehouse_locations')
+      .select('id')
+      .where('warehouse_id', '=', warehouseId)
+      .where('code', '=', 'DEFAULT')
+      .executeTakeFirst();
+    if (!defaultLocation) return plan;
+    const ids = [...trackedIds];
+    const lotRows = await db
+      .selectFrom('stock_lots')
+      .innerJoin('stock_lot_levels', (join) =>
+        join.onRef('stock_lot_levels.stock_lot_id', '=', 'stock_lots.id').on('stock_lot_levels.location_id', '=', defaultLocation.id),
+      )
+      .select([
+        'stock_lots.product_variant_id as variant_id',
+        'stock_lots.lot_number as lot_number',
+        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < CURRENT_DATE`.as('expired'),
+        'stock_lot_levels.quantity_on_hand as quantity',
+      ])
+      .where('stock_lots.product_variant_id', 'in', ids)
+      .where('stock_lot_levels.quantity_on_hand', '>', '0')
+      .orderBy('stock_lots.expiry_date', 'asc')
+      .orderBy('stock_lots.created_at', 'asc')
+      .execute();
+    const pending = await this.pendingOutgoingDetail(db, warehouseId, ids);
+
+    // What each lot still has: on hand − named pending − this document's picked lots; then unnamed pending, FEFO.
+    const left = new Map<string, { lotNumber: string; quantity: number; expired: boolean }[]>();
+    for (const variantId of ids) {
+      const lots = lotRows
+        .filter((row) => row.variant_id === variantId)
+        .map((row) => ({
+          lotNumber: row.lot_number,
+          expired: Boolean(row.expired),
+          quantity: Number(row.quantity) - (pending.byLot.get(`${variantId}|${row.lot_number}`) ?? 0),
+        }));
+      for (const line of lines) {
+        if (line.productVariantId !== variantId) continue;
+        for (const lot of line.lots ?? []) {
+          const found = lots.find((candidate) => candidate.lotNumber === lot.lotNumber);
+          if (found) found.quantity -= lot.quantity;
+        }
+      }
+      let unnamed = pending.unlotted.get(variantId) ?? 0;
+      for (const lot of lots) {
+        if (unnamed <= EPSILON) break;
+        if (options.blockExpired && lot.expired) continue;
+        const take = Math.min(Math.max(lot.quantity, 0), unnamed);
+        lot.quantity -= take;
+        unnamed -= take;
+      }
+      left.set(variantId, lots);
+    }
+
+    for (const [index, line] of lines.entries()) {
+      if (!trackedIds.has(line.productVariantId) || line.lots?.length) continue;
+      const lots = left.get(line.productVariantId) ?? [];
+      const picked: { lotNumber: string; quantity: number }[] = [];
+      let need = line.quantity;
+      for (const lot of lots) {
+        if (need <= EPSILON) break;
+        if ((options.blockExpired && lot.expired) || lot.quantity <= EPSILON) continue;
+        const take = round(Math.min(lot.quantity, need));
+        picked.push({ lotNumber: lot.lotNumber, quantity: take });
+        lot.quantity = round(lot.quantity - take);
+        need = round(need - take);
+      }
+      // A shortfall was already refused by assertAvailable(); anything left is for Inventory to report.
+      if (picked.length > 0) plan.set(index, picked);
+    }
+    return plan;
+  }
+
   async findShortages(
     db: Kysely<TenantDatabase>,
     warehouseId: string,
@@ -102,7 +204,9 @@ export class StockAvailabilityChecker {
     const location = locationId ? { id: locationId } : defaultLocation;
     if (!location) return []; // Inventory reports the missing location itself.
     // Outgoing stock already promised by committed documents whose movement hasn't run yet.
-    const pending = location.id === defaultLocation?.id ? await this.pendingOutgoing(db, warehouseId, variantIds) : new Map<string, number>();
+    const pendingDetail =
+      location.id === defaultLocation?.id ? await this.pendingOutgoingDetail(db, warehouseId, variantIds) : null;
+    const pending = pendingDetail?.byVariant ?? new Map<string, number>();
 
     const products = await db
       .selectFrom('product_variants')
@@ -196,13 +300,13 @@ export class StockAvailabilityChecker {
             lotNumber: picked.lotNumber,
             reason: 'lot_expired',
           });
-        } else if (Number(lot.quantity) + EPSILON < picked.quantity) {
+        } else if (Number(lot.quantity) - (pendingDetail?.byLot.get(`${variantId}|${picked.lotNumber}`) ?? 0) + EPSILON < picked.quantity) {
           shortages.push({
             productVariantId: variantId,
             tracked: true,
             name,
             requested: round(picked.quantity),
-            available: round(Number(lot.quantity)),
+            available: round(Number(lot.quantity) - (pendingDetail?.byLot.get(`${variantId}|${picked.lotNumber}`) ?? 0)),
             lotNumber: picked.lotNumber,
             reason: 'insufficient',
           });
@@ -212,8 +316,15 @@ export class StockAvailabilityChecker {
     return shortages;
   }
 
-  /** Base quantities per item that unprocessed outbox events will take out of this warehouse. */
-  private async pendingOutgoing(db: Kysely<TenantDatabase>, warehouseId: string, variantIds: string[]): Promise<Map<string, number>> {
+  /**
+   * What unprocessed outbox events will take out of this warehouse: per item, and per item + lot for the lines that
+   * name their lots (every delivery since gap #85, picked purchase-return lots); the rest is per item only.
+   */
+  private async pendingOutgoingDetail(
+    db: Kysely<TenantDatabase>,
+    warehouseId: string,
+    variantIds: string[],
+  ): Promise<{ byVariant: Map<string, number>; byLot: Map<string, number>; unlotted: Map<string, number> }> {
     const rows = await db
       .selectFrom('outbox_events')
       .select('payload')
@@ -222,14 +333,27 @@ export class StockAvailabilityChecker {
       .where(sql<boolean>`payload->'metadata'->>'warehouseId' = ${warehouseId}`)
       .execute();
     const wanted = new Set(variantIds);
-    const pending = new Map<string, number>();
+    const byVariant = new Map<string, number>();
+    const byLot = new Map<string, number>();
+    const unlotted = new Map<string, number>();
+    type PendingLine = { productVariantId: string; quantity: number; lots?: { lotNumber: string; quantity: number }[] };
     for (const row of rows) {
-      const lines = ((row.payload as { metadata?: { lines?: { productVariantId: string; quantity: number }[] } })?.metadata?.lines ?? []);
+      const lines = (row.payload as { metadata?: { lines?: PendingLine[] } })?.metadata?.lines ?? [];
       for (const line of lines) {
         if (!wanted.has(line.productVariantId)) continue;
-        pending.set(line.productVariantId, (pending.get(line.productVariantId) ?? 0) + Number(line.quantity || 0));
+        const quantity = Number(line.quantity || 0);
+        byVariant.set(line.productVariantId, (byVariant.get(line.productVariantId) ?? 0) + quantity);
+        const lots = line.lots ?? [];
+        if (lots.length === 0) {
+          unlotted.set(line.productVariantId, (unlotted.get(line.productVariantId) ?? 0) + quantity);
+          continue;
+        }
+        for (const lot of lots) {
+          const key = `${line.productVariantId}|${lot.lotNumber}`;
+          byLot.set(key, (byLot.get(key) ?? 0) + Number(lot.quantity || 0));
+        }
       }
     }
-    return pending;
+    return { byVariant, byLot, unlotted };
   }
 }

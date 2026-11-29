@@ -16,6 +16,8 @@ export interface CreateDeliveryLineRow {
 export interface DeliveryLineRepository {
   listByDeliveryId(db: Kysely<TenantDatabase>, deliveryId: string): Promise<DeliveryLine[]>;
   create(db: Kysely<TenantDatabase>, deliveryId: string, input: CreateDeliveryLineRow): Promise<DeliveryLine>;
+  /** The lots a line takes, fixed when its delivery is confirmed (gap #85: the FEFO lots, written on the delivery). */
+  setLots(db: Kysely<TenantDatabase>, lineId: string, lots: DeliveryLot[]): Promise<void>;
   /**
    * Sums quantity_delivered across every *confirmed* delivery line for
    * each given sales_order_line_id — draft/cancelled deliveries never

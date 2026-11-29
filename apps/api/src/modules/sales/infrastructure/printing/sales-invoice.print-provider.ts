@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { PrintDocumentBody, PrintProvider } from '../../../../shared/printing/print-provider';
+import { lotsDetails, withLotExpiry } from '../../../../shared/printing/print-helpers';
 import {
   documentTotalsDto,
   lineTaxesDto,
@@ -53,6 +54,40 @@ export class SalesInvoicePrintProvider implements PrintProvider {
     return (await this.settings.get(db, 'pos.receiptShowCashier')) ? row.full_name : null;
   }
 
+  /**
+   * The lots of the goods an invoice bills (gap #85, setting 'sales.invoiceShowLots'), per order line, with expiry:
+   * from the delivery the invoice made itself (direct / POS invoicing), else from the order's confirmed deliveries.
+   */
+  private async deliveredLots(
+    db: Kysely<TenantDatabase>,
+    invoiceId: string,
+    salesOrderId: string,
+  ): Promise<Map<string, { lotNumber: string; quantity: number; expiryDate: string | null }[]>> {
+    const own = await db.selectFrom('deliveries').select('id').where('source_sales_invoice_id', '=', invoiceId).where('status', '=', 'confirmed').execute();
+    const deliveryIds = own.length
+      ? own.map((row) => row.id)
+      : (await db.selectFrom('deliveries').select('id').where('sales_order_id', '=', salesOrderId).where('status', '=', 'confirmed').execute()).map((row) => row.id);
+    const result = new Map<string, { lotNumber: string; quantity: number; expiryDate: string | null }[]>();
+    if (deliveryIds.length === 0) return result;
+    const lines = await db
+      .selectFrom('delivery_lines')
+      .select(['sales_order_line_id', 'product_variant_id', 'lot_allocations'])
+      .where('delivery_id', 'in', deliveryIds)
+      .execute();
+    for (const line of lines) {
+      const lots = Array.isArray(line.lot_allocations) ? (line.lot_allocations as { lotNumber: string; quantity: number }[]) : [];
+      if (lots.length === 0) continue;
+      const merged = result.get(line.sales_order_line_id) ?? [];
+      for (const lot of await withLotExpiry(db, line.product_variant_id, lots)) {
+        const same = merged.find((existing) => existing.lotNumber === lot.lotNumber);
+        if (same) same.quantity = Math.round((same.quantity + lot.quantity) * 10_000) / 10_000;
+        else merged.push({ ...lot });
+      }
+      result.set(line.sales_order_line_id, merged);
+    }
+    return result;
+  }
+
   async build(db: Kysely<TenantDatabase>, id: string): Promise<PrintDocumentBody> {
     const invoice = await this.invoices.getById(db, id);
     const order = await this.orders.findById(db, invoice.salesOrderId);
@@ -68,6 +103,7 @@ export class SalesInvoicePrintProvider implements PrintProvider {
       invoice.lines.map((line) => line.productVariantId),
       invoice.lines.map((line) => line.unitOfMeasureId),
     );
+    const lotsByOrderLine = (await this.settings.get(db, 'sales.invoiceShowLots')) ? await this.deliveredLots(db, invoice.id, invoice.salesOrderId) : null;
     return {
       id: invoice.id,
       title: invoice.vatAmount.isZero() ? 'فاتورة بيع' : 'فاتورة ضريبية',
@@ -88,7 +124,7 @@ export class SalesInvoicePrintProvider implements PrintProvider {
         return {
           description: label.name,
           sku: label.sku,
-          details: line.notes,
+          details: lotsByOrderLine ? lotsDetails(lotsByOrderLine.get(line.salesOrderLineId) ?? [], line.notes) : line.notes,
           quantity: line.quantityInvoiced,
           unit: labels.unit(line.unitOfMeasureId, line.productVariantId),
           unitPrice: moneyDto(line.unitPrice),

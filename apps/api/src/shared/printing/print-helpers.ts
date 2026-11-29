@@ -1,3 +1,4 @@
+import { toIsoDay } from '../time/document-date-guard';
 import type { Kysely } from 'kysely';
 import { amountInWordsAr, type Money } from '@erp-platform/shared-kernel';
 import type { PrintLineDto, PrintTotalsDto } from '@erp-platform/contracts';
@@ -133,6 +134,26 @@ export function lotsDetails(
     .map((lot) => `تشغيلة ${lot.lotNumber} (${lot.quantity})${lot.expiryDate ? ` — انتهاء ${lot.expiryDate}` : ''}`)
     .join('، ');
   return [lotText, notes].filter((part): part is string => !!part).join(' — ') || null;
+}
+
+/**
+ * Lots with their expiry dates (gap #85: a delivery's lots, on its print and the invoice's), from Inventory's lot
+ * table — a read of reference data, never Inventory behaviour.
+ */
+export async function withLotExpiry<T extends { lotNumber: string; quantity: number }>(
+  db: Kysely<TenantDatabase>,
+  productVariantId: string,
+  lots: readonly T[],
+): Promise<(T & { expiryDate: string | null })[]> {
+  if (lots.length === 0) return [];
+  const rows = await db
+    .selectFrom('stock_lots')
+    .select(['lot_number', 'expiry_date'])
+    .where('product_variant_id', '=', productVariantId)
+    .where('lot_number', 'in', lots.map((lot) => lot.lotNumber))
+    .execute();
+  const expiry = new Map(rows.map((row) => [row.lot_number, row.expiry_date ? toIsoDay(row.expiry_date) : null]));
+  return lots.map((lot) => ({ ...lot, expiryDate: expiry.get(lot.lotNumber) ?? null }));
 }
 
 /** Read-only name lookups of other modules' tables for print headers. */

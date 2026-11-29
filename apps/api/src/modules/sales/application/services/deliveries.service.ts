@@ -276,6 +276,19 @@ export class DeliveriesService {
         })),
         { blockExpired: true, errorCode: 'DELIVERY.INSUFFICIENT_STOCK' },
       );
+      // Gap #85: a tracked line with no lots picked takes its FEFO lots now, under the same item locks, and they
+      // are written on the delivery — so it (and its print) says exactly which lots left; Inventory takes these.
+      const planned = await this.stockChecker.planLots(
+        trx,
+        existing.warehouseId,
+        lines.map((line) => ({ productVariantId: line.productVariantId, quantity: toBase(line.quantityDelivered, line.unitFactor), lots: line.lots })),
+        { blockExpired: true },
+      );
+      for (const [index, baseLots] of planned) {
+        const line = lines[index]!;
+        line.lots = baseLots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: Math.round((lot.quantity / line.unitFactor) * 10_000) / 10_000 }));
+        await this.lines.setLots(trx, line.id, line.lots);
+      }
       const updated = await this.deliveries.updateStatus(trx, id, 'confirmed', 'draft');
       if (!updated) throw statusChanged('DELIVERY', id);
 

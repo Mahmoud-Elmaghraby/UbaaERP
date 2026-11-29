@@ -111,7 +111,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 82 | Sales | crit | A | Balances / aging / orders send all ids in one IN(...); break past 65,535 | **done** 0148: stored totals; balances, statements, both invoice registers and purchase balances are SQL with no id lists (array parameters where a list remains) |
 | 83 | Sales | high | A | Invoice list shows only the newest 2,000; no date filter | **done**: sales and purchase invoice lists are server-paged with date / status / branch / rep filters, search, totals of the whole result, Excel export |
 | 84 | Sales | high | A | Invoicing by ordered, not delivered, quantity | **done** |
-| 85 | Sales | high | A | FEFO lots never written back to the delivery | open |
+| 85 | Sales | high | A | FEFO lots never written back to the delivery | **done** (no migration): a tracked line with no lots picked takes its FEFO lots when the delivery is confirmed (`StockAvailabilityChecker.planLots`, under the item locks, leaving out lots that deliveries still in the outbox will take), written on the delivery line and moved exactly by Inventory — POS and invoices that deliver included; delivery print shows lots with expiry; setting `sales.invoiceShowLots` prints them on the sales invoice |
 | 86 | Sales | high | A | No financial (non-stock) credit note | **done** 0142 |
 | 87 | Sales | high | A | Posted receipt can't be reversed | **done** 0141 |
 | 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | open |

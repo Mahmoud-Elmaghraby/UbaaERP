@@ -84,6 +84,8 @@ export const APP_SETTINGS = {
    */
   'sales.invoicePolicy': { section: 'sales', group: 'documents', kind: 'choice', default: 'ordered', options: ['ordered', 'delivered'], feature: 'sales.deliveries' },
   'sales.prefillWalkInCustomer': { section: 'sales', group: 'documents', kind: 'boolean', default: false },
+  /** Gap #85: the delivered lots and their expiry under each line of the printed sales invoice. */
+  'sales.invoiceShowLots': { section: 'sales', group: 'documents', kind: 'boolean', default: false },
   'sales.defaultInvoiceNotes': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 1000, multiline: true },
   'sales.defaultQuotationTerms': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 2000, multiline: true },
 

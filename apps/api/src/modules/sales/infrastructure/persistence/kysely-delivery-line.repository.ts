@@ -33,6 +33,10 @@ export class KyselyDeliveryLineRepository implements DeliveryLineRepository {
     return rows.map(toDomain);
   }
 
+  async setLots(db: Kysely<TenantDatabase>, lineId: string, lots: DeliveryLot[]): Promise<void> {
+    await db.updateTable('delivery_lines').set({ lot_allocations: JSON.stringify(lots) }).where('id', '=', lineId).execute();
+  }
+
   async create(
     db: Kysely<TenantDatabase>,
     deliveryId: string,

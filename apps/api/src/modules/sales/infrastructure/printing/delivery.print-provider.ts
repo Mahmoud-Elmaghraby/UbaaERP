@@ -5,6 +5,7 @@ import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { PrintDocumentBody, PrintProvider } from '../../../../shared/printing/print-provider';
 import {
   lotsDetails,
+  withLotExpiry,
   readPrintLabels,
   readWarehouseName,
   statusLabel,
@@ -55,16 +56,17 @@ export class DeliveryPrintProvider implements PrintProvider {
         ...(order ? [{ label: 'أمر البيع', value: order.soNumber }] : []),
         ...(warehouseName ? [{ label: 'المخزن', value: warehouseName }] : []),
       ],
-      lines: delivery.lines.map((line) => {
+      lines: await Promise.all(delivery.lines.map(async (line) => {
         const label = labels.variant(line.productVariantId);
         return {
           description: label.name,
           sku: label.sku,
-          details: lotsDetails(line.lots, line.notes),
+          // The lots that left, with their expiry (gap #85: written on the delivery when it was confirmed).
+          details: lotsDetails(await withLotExpiry(db, line.productVariantId, line.lots), line.notes),
           quantity: line.quantityDelivered,
           unit: labels.unit(line.unitOfMeasureId, line.productVariantId),
         };
-      }),
+      })),
       totals: null,
       notes: delivery.notes,
     };
