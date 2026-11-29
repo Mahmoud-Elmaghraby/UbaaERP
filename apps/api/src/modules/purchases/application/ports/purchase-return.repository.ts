@@ -8,7 +8,10 @@ export interface CreatePurchaseReturnRow {
   /** Migration 0130: the branch; derived from its warehouse / treasury / parent document when omitted. */
   branchId?: string | null;
   returnNumber: string;
-  goodsReceiptId: string;
+  goodsReceiptId: string | null;
+  supplierId: string;
+  warehouseId: string;
+  sourcePurchaseInvoiceId: string | null;
   returnDate: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;
@@ -23,7 +26,13 @@ export interface PurchaseReturnRepository {
     scope: ListScope,
     page: { limit: number; offset: number },
   ): Promise<DocumentPage<PurchaseReturn & { receiptNumber: string; supplierName: string; currency: string | null; totalMinorUnits: string | null }>>;
+  /** Returns with any line on this receipt (a return may span several receipts, gap #72). */
   listByGoodsReceiptId(db: Kysely<TenantDatabase>, goodsReceiptId: string): Promise<PurchaseReturn[]>;
+  /** Rewrites a draft's header (gap #72): only while it is still a draft — null otherwise. */
+  updateDraft(db: Kysely<TenantDatabase>, id: string, input: Omit<CreatePurchaseReturnRow, 'returnNumber'>): Promise<PurchaseReturn | null>;
+  /** A draft's temporary reference (migration 0153); the official number comes at confirmation. */
+  nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string>;
+  setReturnNumber(db: Kysely<TenantDatabase>, id: string, returnNumber: string): Promise<void>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<PurchaseReturn | null>;
   create(db: Kysely<TenantDatabase>, input: CreatePurchaseReturnRow): Promise<PurchaseReturn>;
   updateStatus(

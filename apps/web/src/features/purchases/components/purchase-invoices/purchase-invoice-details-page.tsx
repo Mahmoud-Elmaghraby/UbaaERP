@@ -16,7 +16,7 @@ import {
   toast,
   useHasFeature,
 } from '@erp-platform/ui';
-import { Ban, Banknote, CheckCircle2, FileQuestion, Info, Pencil } from 'lucide-react';
+import { Ban, Banknote, CheckCircle2, FileQuestion, Info, Pencil, Undo2 } from 'lucide-react';
 import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
 import { ApiError } from '../../../../lib/api-client';
 
@@ -232,6 +232,17 @@ export function PurchaseInvoiceDetailsPage() {
                   </Button>
                 </Can>
               </>
+            ) : null}
+            {isPosted && !invoice.voided ? (
+              // Gap #72: return goods of this invoice (its lines filled in).
+              <Can permission={PURCH.create}>
+                <Button variant="outline" asChild>
+                  <Link to={`/purchases/purchase-returns/new?invoiceId=${invoice.id}`}>
+                    <Undo2 />
+                    {t('purchases.purchaseReturns.fromInvoice')}
+                  </Link>
+                </Button>
+              </Can>
             ) : null}
             {canVoid ? (
               <Can permission={PURCH.cancel}>

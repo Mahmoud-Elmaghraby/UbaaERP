@@ -76,7 +76,7 @@ describe('Purchase invoice register in SQL (integration, real Postgres)', () => 
     const receiptLineId = randomUUID();
     await db.insertInto('goods_receipt_lines').values({ id: receiptLineId, goods_receipt_id: receiptId, purchase_order_line_id: orderLineId, product_variant_id: variantId, quantity_received: '10', unit_cost_amount: '1000', unit_cost_currency: 'EGP', notes: null, unit_of_measure_id: null }).execute();
     const returnId = randomUUID();
-    await db.insertInto('purchase_returns').values({ id: returnId, return_number: `PRT-${s}`, goods_receipt_id: receiptId, status: 'confirmed', return_date: '2026-11-06', notes: null, custom_fields: '{}', branch_id: null }).execute();
+    await db.insertInto('purchase_returns').values({ id: returnId, return_number: `PRT-${s}`, goods_receipt_id: receiptId, supplier_id: supplier, warehouse_id: warehouseId, status: 'confirmed', return_date: '2026-11-06', notes: null, custom_fields: '{}', branch_id: null }).execute();
     const returnLineId = randomUUID();
     await db.insertInto('purchase_return_lines').values({ id: returnLineId, purchase_return_id: returnId, goods_receipt_line_id: receiptLineId, product_variant_id: variantId, quantity_returned: '6', reason: null, notes: null, unit_of_measure_id: null }).execute();
     const noteId = randomUUID();

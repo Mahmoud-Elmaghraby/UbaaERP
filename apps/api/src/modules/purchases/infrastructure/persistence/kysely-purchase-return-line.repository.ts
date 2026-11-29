@@ -4,8 +4,10 @@ import type { PurchaseReturnLinesTable, TenantDatabase } from '../../../../datab
 import type {
   PurchaseReturnLineRepository,
   CreatePurchaseReturnLineRow,
+  ReturnSourceFilter,
+  ReturnSourceRow,
 } from '../../application/ports/purchase-return-line.repository';
-import type { PurchaseReturnLine } from '../../domain/purchase-return.entity';
+import type { PurchaseReturnLine, ReturnLot } from '../../domain/purchase-return.entity';
 
 function toDomain(row: Selectable<PurchaseReturnLinesTable>): PurchaseReturnLine {
   return {
@@ -19,6 +21,7 @@ function toDomain(row: Selectable<PurchaseReturnLinesTable>): PurchaseReturnLine
     unitOfMeasureId: row.unit_of_measure_id,
     unitFactor: Number(row.unit_factor),
     createdAt: row.created_at,
+    lots: Array.isArray(row.lots) ? (row.lots as ReturnLot[]) : [],
   };
 }
 
@@ -29,6 +32,7 @@ export class KyselyPurchaseReturnLineRepository implements PurchaseReturnLineRep
       .selectAll()
       .where('purchase_return_id', '=', purchaseReturnId)
       .orderBy('created_at')
+      .orderBy('id')
       .execute();
     return rows.map(toDomain);
   }
@@ -50,10 +54,56 @@ export class KyselyPurchaseReturnLineRepository implements PurchaseReturnLineRep
         quantity_returned: String(input.quantityReturned),
         reason: input.reason,
         notes: input.notes,
+        lots: JSON.stringify(input.lots ?? []),
       })
       .returningAll()
       .executeTakeFirstOrThrow();
     return toDomain(row);
+  }
+
+  async listReturnSources(db: Kysely<TenantDatabase>, filter: ReturnSourceFilter): Promise<ReturnSourceRow[]> {
+    if (filter.productVariantIds && filter.productVariantIds.length === 0) return [];
+    const rows = await db
+      .selectFrom('goods_receipt_lines as grl')
+      .innerJoin('goods_receipts as gr', 'gr.id', 'grl.goods_receipt_id')
+      .innerJoin('purchase_orders as po', 'po.id', 'gr.purchase_order_id')
+      .select((eb) => [
+        'grl.id as goods_receipt_line_id',
+        'grl.goods_receipt_id as goods_receipt_id',
+        'gr.receipt_number as receipt_number',
+        'grl.product_variant_id as product_variant_id',
+        sql<string>`grl.quantity_received * grl.unit_factor`.as('received_base'),
+        eb
+          .selectFrom('purchase_return_lines as prl')
+          .innerJoin('purchase_returns as pr', 'pr.id', 'prl.purchase_return_id')
+          .select(sql<string>`COALESCE(SUM(prl.quantity_returned * prl.unit_factor), 0)`.as('s'))
+          .whereRef('prl.goods_receipt_line_id', '=', 'grl.id')
+          .where('pr.status', '=', 'confirmed')
+          .as('returned_base'),
+      ])
+      .where('gr.status', '=', 'confirmed')
+      .where('po.supplier_id', '=', filter.supplierId)
+      .where('gr.warehouse_id', '=', filter.warehouseId)
+      .$if(filter.purchaseOrderId !== undefined, (q) => q.where('gr.purchase_order_id', '=', filter.purchaseOrderId!))
+      .$if(filter.goodsReceiptId !== undefined, (q) => q.where('gr.id', '=', filter.goodsReceiptId!))
+      .$if(filter.productVariantIds !== undefined, (q) => q.where('grl.product_variant_id', 'in', filter.productVariantIds!))
+      .orderBy(sql`COALESCE(gr.received_date, gr.created_at::date)`, 'desc')
+      .orderBy('gr.created_at', 'desc')
+      .orderBy('grl.created_at')
+      .orderBy('grl.id')
+      .execute();
+    return rows.map((row) => ({
+      goodsReceiptLineId: row.goods_receipt_line_id,
+      goodsReceiptId: row.goods_receipt_id,
+      receiptNumber: row.receipt_number,
+      productVariantId: row.product_variant_id,
+      receivedBase: Number(row.received_base),
+      returnedBase: Number(row.returned_base ?? 0),
+    }));
+  }
+
+  async deleteByPurchaseReturnId(db: Kysely<TenantDatabase>, purchaseReturnId: string): Promise<void> {
+    await db.deleteFrom('purchase_return_lines').where('purchase_return_id', '=', purchaseReturnId).execute();
   }
 
   async sumReturnedBaseQuantityByGoodsReceiptLineIds(

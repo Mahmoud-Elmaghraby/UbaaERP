@@ -29,9 +29,10 @@ export class PurchaseReturnPrintProvider implements PrintProvider {
   async build(db: Kysely<TenantDatabase>, id: string): Promise<PrintDocumentBody> {
     const ret = await db
       .selectFrom('purchase_returns as pr')
-      .innerJoin('goods_receipts as gr', 'gr.id', 'pr.goods_receipt_id')
-      .innerJoin('purchase_orders as po', 'po.id', 'gr.purchase_order_id')
-      .select(['pr.id', 'pr.return_number', 'pr.status', 'pr.return_date', 'pr.notes', 'pr.created_at', 'gr.receipt_number', 'gr.warehouse_id', 'po.po_number', 'po.supplier_id'])
+      // A return may span several receipts (gap #72): receipt / order shown only when there is one.
+      .leftJoin('goods_receipts as gr', 'gr.id', 'pr.goods_receipt_id')
+      .leftJoin('purchase_orders as po', 'po.id', 'gr.purchase_order_id')
+      .select(['pr.id', 'pr.return_number', 'pr.status', 'pr.return_date', 'pr.notes', 'pr.created_at', 'gr.receipt_number', 'pr.warehouse_id', 'po.po_number', 'pr.supplier_id'])
       .where('pr.id', '=', id)
       .executeTakeFirst();
     if (!ret) throw entityNotFound('PURCHASE_RETURN', id);
@@ -64,8 +65,8 @@ export class PurchaseReturnPrintProvider implements PrintProvider {
       party: supplier ? supplierParty(supplier) : null,
       fields: [
         ...(note ? [{ label: 'إشعار الخصم', value: note.debit_note_number }] : []),
-        { label: 'إذن الاستلام', value: ret.receipt_number },
-        { label: 'أمر الشراء', value: ret.po_number },
+        ...(ret.receipt_number ? [{ label: 'إذن الاستلام', value: ret.receipt_number }] : []),
+        ...(ret.po_number ? [{ label: 'أمر الشراء', value: ret.po_number }] : []),
         ...(warehouseName ? [{ label: 'المخزن', value: warehouseName }] : []),
       ],
       lines: lines.map((line) => {

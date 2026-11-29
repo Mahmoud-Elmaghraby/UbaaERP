@@ -35,6 +35,12 @@ export class KyselyGoodsReceiptLineRepository implements GoodsReceiptLineReposit
     return rows.map(toDomain);
   }
 
+  async listByIds(db: Kysely<TenantDatabase>, ids: string[]): Promise<GoodsReceiptLine[]> {
+    if (ids.length === 0) return [];
+    const rows = await db.selectFrom('goods_receipt_lines').selectAll().where('id', 'in', ids).execute();
+    return rows.map(toDomain);
+  }
+
   async create(
     db: Kysely<TenantDatabase>,
     goodsReceiptId: string,

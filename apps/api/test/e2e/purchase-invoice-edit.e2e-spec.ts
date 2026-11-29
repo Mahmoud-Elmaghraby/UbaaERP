@@ -6,6 +6,7 @@ import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
 import { mustGetTestDatabaseUrl } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * Editing a draft purchase invoice, and numbers at posting (gap #73, migration 0152): a direct invoice (purchase
@@ -28,9 +29,15 @@ describe('Purchase invoice draft edit (e2e)', () => {
   });
 
   afterAll(async () => {
-    await db.deleteFrom('tenant_feature_toggles').where('feature_key', 'in', toggles).execute();
     await db.destroy();
     await app.close();
+  });
+
+  // Each test sets the purchase modules it runs under; other e2e files must not switch them meanwhile.
+  serializeModuleToggles(() => db, toggles);
+  // The token carries the modules that were off at sign-in: sign in again under the lock, with the defaults back.
+  beforeEach(async () => {
+    owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
   });
 
   async function setToggles(enabled: boolean): Promise<void> {
@@ -41,6 +48,15 @@ describe('Purchase invoice draft edit (e2e)', () => {
         .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled }))
         .execute();
     }
+  }
+
+  /** One module on / off: purchases.purchase_orders or purchases.goods_receipts. */
+  async function setToggle(key: string, enabled: boolean): Promise<void> {
+    await db
+      .insertInto('tenant_feature_toggles')
+      .values({ feature_key: key, enabled })
+      .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled }))
+      .execute();
   }
 
   async function waitFor<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
@@ -240,5 +256,92 @@ describe('Purchase invoice draft edit (e2e)', () => {
       .send({ purchaseOrderId: other.id, lines: [{ purchaseOrderLineId: other.lines[0]!.id, quantityInvoiced: 1, taxRuleIds: [] }] })
       .expect(422);
     expect(moved.body.code).toBe('PURCHASE_INVOICE.SOURCE_CHANGED');
+  });
+
+  it('purchase orders on, goods receipts off: the invoice of an order keeps its own draft receipt in step, number kept', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const s = Date.now().toString().slice(-6);
+    await setToggle('purchases.purchase_orders', true);
+    await setToggle('purchases.goods_receipts', false);
+
+    const supplier = await request(server).post('/suppliers').set(...auth).send({ name: `مورد أمر بلا استلام ${s}`, defaultCurrency: 'EGP' }).expect(201);
+    const product = await request(server).post('/products').set(...auth).send({ code: `EG-${s}`, name: `صنف أمر بلا استلام ${s}` }).expect(201);
+    const warehouse = await request(server).post('/warehouses').set(...auth).send({ code: `EGW-${s}`, name: `مخزن أمر ${s}` }).expect(201);
+    const order = await request(server)
+      .post('/purchase-orders')
+      .set(...auth)
+      .send({ supplierId: supplier.body.id, lines: [{ productVariantId: product.body.variants[0].id, quantity: 10, unitPrice: egp('1000') }] })
+      .expect(201);
+    await request(server).post(`/purchase-orders/${order.body.id}/confirm`).set(...auth).expect(201);
+    const lineId = order.body.lines[0].id as string;
+
+    const invoice = await request(server)
+      .post('/purchase-invoices')
+      .set(...auth)
+      .send({ purchaseOrderId: order.body.id, warehouseId: warehouse.body.id, lines: [{ purchaseOrderLineId: lineId, quantityInvoiced: 3, taxRuleIds: [] }] })
+      .expect(201);
+    const before = await db.selectFrom('goods_receipts').select(['receipt_number']).where('source_purchase_invoice_id', '=', invoice.body.id).executeTakeFirstOrThrow();
+
+    const opened = await request(server).get(`/purchase-invoices/${invoice.body.id}`).set(...auth).expect(200);
+    expect(opened.body.source).toMatchObject({ direct: false, warehouseId: warehouse.body.id });
+
+    await request(server)
+      .patch(`/purchase-invoices/${invoice.body.id}`)
+      .set(...auth)
+      .send({ warehouseId: warehouse.body.id, lines: [{ purchaseOrderLineId: lineId, quantityInvoiced: 7, taxRuleIds: [] }] })
+      .expect(200);
+    const receipts = await db.selectFrom('goods_receipts').select(['id', 'receipt_number', 'status']).where('source_purchase_invoice_id', '=', invoice.body.id).execute();
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ receipt_number: before.receipt_number, status: 'draft' });
+    const receiptLine = await db.selectFrom('goods_receipt_lines').select('quantity_received').where('goods_receipt_id', '=', receipts[0]!.id).executeTakeFirstOrThrow();
+    expect(Number(receiptLine.quantity_received)).toBe(7);
+    // The order itself is not touched: still its own number and quantity.
+    const orderAfter = await request(server).get(`/purchase-orders/${order.body.id}`).set(...auth).expect(200);
+    expect(orderAfter.body).toMatchObject({ poNumber: order.body.poNumber, lines: [{ quantity: 10 }] });
+  });
+
+  it('purchase orders off, goods receipts on: a direct draft edits without a warehouse, and stops once its order is received', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const s = Date.now().toString().slice(-6);
+    await setToggle('purchases.purchase_orders', false);
+    await setToggle('purchases.goods_receipts', true);
+
+    const supplier = await request(server).post('/suppliers').set(...auth).send({ name: `مورد مباشر باستلام ${s}`, defaultCurrency: 'EGP' }).expect(201);
+    const product = await request(server).post('/products').set(...auth).send({ code: `EH-${s}`, name: `صنف مباشر باستلام ${s}` }).expect(201);
+    const variant = product.body.variants[0].id as string;
+    const warehouse = await request(server).post('/warehouses').set(...auth).send({ code: `EHW-${s}`, name: `مخزن مباشر ${s}` }).expect(201);
+
+    const invoice = await request(server)
+      .post('/purchase-invoices')
+      .set(...auth)
+      .send({ supplierId: supplier.body.id, directLines: [{ productVariantId: variant, quantityInvoiced: 2, unitPrice: egp('1000'), taxRuleIds: [] }] })
+      .expect(201);
+    // No receipt is made by the invoice: goods receipts are their own documents here.
+    expect(await db.selectFrom('goods_receipts').select('id').where('source_purchase_invoice_id', '=', invoice.body.id).execute()).toHaveLength(0);
+    const opened = await request(server).get(`/purchase-invoices/${invoice.body.id}`).set(...auth).expect(200);
+    expect(opened.body.source).toMatchObject({ direct: true, warehouseId: null });
+
+    const edited = await request(server)
+      .patch(`/purchase-invoices/${invoice.body.id}`)
+      .set(...auth)
+      .send({ supplierId: supplier.body.id, directLines: [{ productVariantId: variant, quantityInvoiced: 5, unitPrice: egp('1000'), taxRuleIds: [] }] })
+      .expect(200);
+    expect(edited.body.totalAmount.amountMinorUnits).toBe('5000');
+
+    // Goods received against its order by hand: the order no longer follows the invoice.
+    const orderLines = await db.selectFrom('purchase_order_lines').select('id').where('purchase_order_id', '=', invoice.body.purchaseOrderId).execute();
+    await request(server)
+      .post('/goods-receipts')
+      .set(...auth)
+      .send({ purchaseOrderId: invoice.body.purchaseOrderId, warehouseId: warehouse.body.id, lines: [{ purchaseOrderLineId: orderLines[0]!.id, quantityReceived: 5 }] })
+      .expect(201);
+    const blocked = await request(server)
+      .patch(`/purchase-invoices/${invoice.body.id}`)
+      .set(...auth)
+      .send({ supplierId: supplier.body.id, directLines: [{ productVariantId: variant, quantityInvoiced: 6, unitPrice: egp('1000'), taxRuleIds: [] }] })
+      .expect(422);
+    expect(blocked.body.code).toBe('PURCHASE_INVOICE.OWN_ORDER_IN_USE');
   });
 });

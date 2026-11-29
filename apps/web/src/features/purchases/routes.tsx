@@ -32,6 +32,7 @@ const GoodsReceiptPage = lazy(() => receipts().then((m) => ({ default: m.GoodsRe
 const returns = () => import('./components/purchase-returns');
 const PurchaseReturnsPage = lazy(() => returns().then((m) => ({ default: m.PurchaseReturnsPage })));
 const PurchaseReturnCreatePage = lazy(() => returns().then((m) => ({ default: m.PurchaseReturnCreatePage })));
+const PurchaseReturnEditPage = lazy(() => returns().then((m) => ({ default: m.PurchaseReturnEditPage })));
 const PurchaseReturnPage = lazy(() => returns().then((m) => ({ default: m.PurchaseReturnPage })));
 
 const debitNotes = () => import('./components/purchase-debit-notes');
@@ -91,6 +92,7 @@ export const purchasesRoutes: RouteObject[] = [
       { path: 'goods-receipts/:id', element: <GoodsReceiptPage /> },
       { path: 'purchase-returns', element: <PurchaseReturnsPage /> },
       { path: 'purchase-returns/new', element: <PurchaseReturnCreatePage /> },
+      { path: 'purchase-returns/:id/edit', element: <PurchaseReturnEditPage /> },
       { path: 'purchase-returns/:id', element: <PurchaseReturnPage /> },
       { path: 'debit-notes', element: <DebitNotesPage /> },
       { path: 'debit-notes/:id', element: <DebitNotePage /> },

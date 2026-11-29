@@ -86,16 +86,16 @@ describe('Purchases lists, server-paged (integration, real Postgres)', () => {
     await receipt('a', po.a!, mainWarehouse, 'confirmed', '2026-10-04');
     await receipt('c', po.c!, otherWarehouse, 'draft', '2026-10-05');
 
-    const purchaseReturn = async (key: string, receiptId: string, status: string, date: string, branchId: string | null) => {
+    const purchaseReturn = async (key: string, receiptId: string, supplierId: string, warehouseId: string, status: string, date: string, branchId: string | null) => {
       const id = randomUUID();
       await db
         .insertInto('purchase_returns')
-        .values({ id, return_number: `LPR-${key}-${s}`, goods_receipt_id: receiptId, status, return_date: date, notes: null, custom_fields: '{}', branch_id: branchId, created_at: new Date(`${date}T10:00:00Z`) })
+        .values({ id, return_number: `LPR-${key}-${s}`, goods_receipt_id: receiptId, supplier_id: supplierId, warehouse_id: warehouseId, status, return_date: date, notes: null, custom_fields: '{}', branch_id: branchId, created_at: new Date(`${date}T10:00:00Z`) })
         .execute();
       rt[key] = id;
     };
-    await purchaseReturn('a', gr.a!, 'confirmed', '2026-10-06', null);
-    await purchaseReturn('c', gr.c!, 'draft', '2026-10-07', otherBranch);
+    await purchaseReturn('a', gr.a!, supplier, mainWarehouse, 'confirmed', '2026-10-06', null);
+    await purchaseReturn('c', gr.c!, otherSupplier, otherWarehouse, 'draft', '2026-10-07', otherBranch);
     notes.ret = randomUUID();
     await db
       .insertInto('purchase_debit_notes')

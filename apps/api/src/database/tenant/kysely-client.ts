@@ -1460,7 +1460,13 @@ export interface GoodsReceiptLinesTable {
 export interface PurchaseReturnsTable {
   id: string;
   return_number: string;
-  goods_receipt_id: string;
+  /** Migration 0153 (gap #72): set only when every line comes from this one receipt. */
+  goods_receipt_id: string | null;
+  /** Migration 0153: the supplier and the warehouse the goods leave from. */
+  supplier_id: string;
+  warehouse_id: string;
+  /** Migration 0153: the invoice the return was made from, if any. */
+  source_purchase_invoice_id: string | null;
   status: string;
   return_date: string | null;
   notes: string | null;
@@ -1514,6 +1520,8 @@ export interface PurchaseReturnLinesTable {
   created_at: Generated<Date>;
   unit_of_measure_id: string | null;
   unit_factor: Generated<string>;
+  /** Migration 0153 (gap #72): lots / serials picked (line unit); empty = Inventory picks. */
+  lots: Generated<unknown>;
 }
 
 export interface OutboxEventsTable {

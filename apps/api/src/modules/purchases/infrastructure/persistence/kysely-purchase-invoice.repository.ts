@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { sql, type Kysely, type Selectable } from 'kysely';
+import type { Kysely, Selectable } from 'kysely';
 import type { PurchaseInvoicesTable, TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type {
   PurchaseInvoiceRepository,
   CreatePurchaseInvoiceRow,
   UpdatePurchaseInvoiceDraftRow,
 } from '../../application/ports/purchase-invoice.repository';
-import { PURCHASE_INVOICE_DRAFT_PREFIX, type PurchaseInvoice, type PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
+import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../../domain/purchase-invoice.entity';
+import { nextDraftReference } from '../../../../shared/numbering/draft-reference';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
@@ -113,9 +114,8 @@ export class KyselyPurchaseInvoiceRepository implements PurchaseInvoiceRepositor
     return result.numDeletedRows > 0n;
   }
 
-  async nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string> {
-    const { rows } = await sql<{ n: string }>`SELECT nextval('purchase_invoice_draft_seq')::text AS n`.execute(db);
-    return `${PURCHASE_INVOICE_DRAFT_PREFIX}${rows[0]!.n.padStart(6, '0')}`;
+  nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string> {
+    return nextDraftReference(db, 'purchase_invoice_draft_seq');
   }
 
   async updateDraft(db: Kysely<TenantDatabase>, id: string, input: UpdatePurchaseInvoiceDraftRow): Promise<PurchaseInvoice | null> {

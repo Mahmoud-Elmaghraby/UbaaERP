@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { documentNumberLabel } from '../../../../lib/document-number';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { PurchaseReturnDto, PurchaseReturnStatusDto } from '@erp-platform/contracts';
 import { Badge, Button, Can } from '@erp-platform/ui';
@@ -29,7 +30,7 @@ export function PurchaseReturnsPage() {
       {
         accessorKey: 'returnNumber',
         header: t('purchases.purchaseReturns.returnNumber'),
-        cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.returnNumber}</span>,
+        cell: ({ row }) => <span className="font-medium tabular-nums">{documentNumberLabel(row.original.returnNumber, t)}</span>,
       },
       {
         id: 'returnDate',

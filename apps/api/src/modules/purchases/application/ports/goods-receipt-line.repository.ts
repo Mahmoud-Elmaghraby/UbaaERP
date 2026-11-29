@@ -17,6 +17,8 @@ export interface CreateGoodsReceiptLineRow {
 
 export interface GoodsReceiptLineRepository {
   listByGoodsReceiptId(db: Kysely<TenantDatabase>, goodsReceiptId: string): Promise<GoodsReceiptLine[]>;
+  /** These lines, whichever receipts they are on (a return spanning several receipts, gap #72). */
+  listByIds(db: Kysely<TenantDatabase>, ids: string[]): Promise<GoodsReceiptLine[]>;
   create(
     db: Kysely<TenantDatabase>,
     goodsReceiptId: string,

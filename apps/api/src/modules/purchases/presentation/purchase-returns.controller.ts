@@ -1,11 +1,16 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   purchaseReturnSchema,
   purchaseReturnWithLinesSchema,
   createPurchaseReturnSchema,
+  updatePurchaseReturnSchema,
+  purchaseReturnableQuerySchema,
   type PurchaseReturnDto,
   type PurchaseReturnWithLinesDto,
   type CreatePurchaseReturnDto,
+  type UpdatePurchaseReturnDto,
+  type PurchaseReturnableQueryDto,
+  type PurchaseReturnableItemDto,
 } from '@erp-platform/contracts';
 import type { PurchaseReturn, PurchaseReturnWithLines } from '../domain/purchase-return.entity';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
@@ -23,7 +28,7 @@ import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../sh
 import { PurchaseReturnsService } from '../application/services/purchase-returns.service';
 import { PurchasesEventPublisher } from '../infrastructure/events/purchases-event-publisher';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
-import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 function returnToDto(purchaseReturn: PurchaseReturn): PurchaseReturnDto {
   return purchaseReturnSchema.parse(purchaseReturn);
@@ -70,6 +75,16 @@ export class PurchaseReturnsController {
     return returns.map(returnToDto);
   }
 
+  /** What can still go back to a supplier (or from an invoice / a receipt), per item — the return page's hints (gap #72). */
+  @Get('returnable')
+  @RequirePermissions(PU.view)
+  returnable(
+    @CurrentTenantSchema() schema: string,
+    @Query(new ZodValidationPipe(purchaseReturnableQuerySchema)) query: PurchaseReturnableQueryDto,
+  ): Promise<PurchaseReturnableItemDto[]> {
+    return this.service.returnable(this.connections.getClient(schema), query);
+  }
+
   @Get(':id')
   @RequirePermissions(PU.view)
   async getById(
@@ -97,6 +112,23 @@ export class PurchaseReturnsController {
       actorUserId: user.sub,
     });
     return returnWithLinesToDto(purchaseReturn);
+  }
+
+  /** Edits a draft, sent whole as on create (gap #72); audited field by field (no lifecycle event carries it). */
+  @Patch(':id')
+  @CheckDocumentDates('returnDate')
+  @RequirePermissions(PU.create)
+  @AuditAction('purchases', 'purchase_return', {
+    table: 'purchase_returns',
+    action: 'updated',
+    children: [{ table: 'purchase_return_lines', parentKey: 'purchase_return_id', key: ['goods_receipt_line_id', 'unit_of_measure_id'], name: 'line' }],
+  })
+  async update(
+    @CurrentTenantSchema() schema: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updatePurchaseReturnSchema)) body: UpdatePurchaseReturnDto,
+  ): Promise<PurchaseReturnWithLinesDto> {
+    return returnWithLinesToDto(await this.service.update(this.connections.getClient(schema), id, body));
   }
 
   /**

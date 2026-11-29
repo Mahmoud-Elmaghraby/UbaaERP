@@ -212,6 +212,7 @@ export function DeliveryLotsPicker({
   value,
   onChange,
   unitFactor = 1,
+  allowExpired = false,
 }: {
   productVariantId: string;
   warehouseId: string;
@@ -221,6 +222,8 @@ export function DeliveryLotsPicker({
   onChange: (lots: DeliveryLotDto[]) => void;
   /** Base units per 1 line unit — availability is shown in the line's unit (cartons, not pieces). */
   unitFactor?: number;
+  /** Expired lots can be picked too (a purchase return sends them back to the supplier). */
+  allowExpired?: boolean;
 }) {
   const { t } = useTranslation();
   const { data: lots, isLoading } = useStockLots(productVariantId);
@@ -302,7 +305,7 @@ export function DeliveryLotsPicker({
             <input
               type="checkbox"
               className="justify-self-end"
-              disabled={option.expired}
+              disabled={option.expired && !allowExpired}
               checked={picked.has(option.lotNumber)}
               onChange={(e) => setQuantity(option.lotNumber, e.target.checked ? 1 : 0)}
             />
@@ -310,7 +313,7 @@ export function DeliveryLotsPicker({
             <Input
               className="h-8 text-end"
               inputMode="decimal"
-              disabled={option.expired}
+              disabled={option.expired && !allowExpired}
               aria-label={`${t('documents.quantity')} ${option.lotNumber}`}
               value={picked.get(option.lotNumber) ?? ''}
               onChange={(e) => {

@@ -69,14 +69,14 @@ describe('Purchase debit notes (integration, real Postgres)', () => {
         taxes: JSON.stringify([{ taxRuleId: randomUUID(), name: 'VAT 14%', kind: 'vat', rate: '14', etaType: 'T1', etaSubtype: 'V009', baseMinorUnits: String(net), amountMinorUnits: String((net * 14) / 100) }]),
       }).execute();
     }
-    return { supplierId, variantId, receiptId, receiptLineId };
+    return { supplierId, warehouseId, variantId, receiptId, receiptLineId };
   }
 
   async function returnOf(setupResult: Awaited<ReturnType<typeof setup>>, quantity: number) {
     const id = randomUUID();
     const returnNumber = `PRT-DN-${uniqueSuffix()}`;
     await db.insertInto('purchase_returns').values({
-      id, return_number: returnNumber, goods_receipt_id: setupResult.receiptId, status: 'confirmed', return_date: '2026-10-05', notes: null, custom_fields: '{}',
+      id, return_number: returnNumber, goods_receipt_id: setupResult.receiptId, supplier_id: setupResult.supplierId, warehouse_id: setupResult.warehouseId, status: 'confirmed', return_date: '2026-10-05', notes: null, custom_fields: '{}',
     }).execute();
     const lineId = randomUUID();
     await db.insertInto('purchase_return_lines').values({

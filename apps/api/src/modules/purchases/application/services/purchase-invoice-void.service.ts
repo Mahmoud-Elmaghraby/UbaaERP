@@ -81,11 +81,14 @@ export class PurchaseInvoiceVoidService {
         });
       }
       const receiptIds = receipts.map((r) => r.id);
+      // Any live return with a line on these receipts (a return may span several receipts, gap #72).
       const earlierReturn = await trx
-        .selectFrom('purchase_returns')
-        .select('return_number')
-        .where('goods_receipt_id', 'in', receiptIds)
-        .where('status', '!=', 'cancelled')
+        .selectFrom('purchase_returns as r')
+        .innerJoin('purchase_return_lines as l', 'l.purchase_return_id', 'r.id')
+        .innerJoin('goods_receipt_lines as g', 'g.id', 'l.goods_receipt_line_id')
+        .select('r.return_number')
+        .where('g.goods_receipt_id', 'in', receiptIds)
+        .where('r.status', '!=', 'cancelled')
         .executeTakeFirst();
       if (earlierReturn) {
         throw new BusinessRuleError(`Goods of invoice ${invoice.invoiceNumber} were already returned (${earlierReturn.return_number}).`, {
@@ -110,7 +113,7 @@ export class PurchaseInvoiceVoidService {
       // The full return of each receipt, confirmed now: stock check, stock out and debit note.
       for (const receipt of receipts) {
         const lines = await this.receiptLines.listByGoodsReceiptId(trx, receipt.id);
-        const purchaseReturn = await this.returns.create(trx, {
+        const purchaseReturn = await this.returns.createFromReceiptLines(trx, {
           goodsReceiptId: receipt.id,
           returnDate: voidDate,
           notes: `إلغاء الفاتورة ${invoice.invoiceNumber}: ${reason}`,

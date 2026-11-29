@@ -9,15 +9,17 @@ import type {
 } from '../../application/ports/purchase-return.repository';
 import type { PurchaseReturn, PurchaseReturnStatus } from '../../domain/purchase-return.entity';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
+import { nextDraftReference } from '../../../../shared/numbering/draft-reference';
 
 /** The server-paged list (gap #59). */
 const LIST: DocumentListSpec = {
-  from: `purchase_returns d JOIN goods_receipts g ON g.id = d.goods_receipt_id JOIN purchase_orders o ON o.id = g.purchase_order_id
-    JOIN suppliers s ON s.id = o.supplier_id LEFT JOIN purchase_debit_notes dn ON dn.purchase_return_id = d.id`,
-  extraColumns: 'g.receipt_number AS receipt_number, s.name AS party_name, dn.total_currency AS note_currency, dn.grand_total::text AS note_total',
+  // A return may span several receipts (gap #72, 0153): the receipt column shows the one receipt, when there is one.
+  from: `purchase_returns d LEFT JOIN goods_receipts g ON g.id = d.goods_receipt_id
+    JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN purchase_debit_notes dn ON dn.purchase_return_id = d.id`,
+  extraColumns: "COALESCE(g.receipt_number, '') AS receipt_number, s.name AS party_name, dn.total_currency AS note_currency, dn.grand_total::text AS note_total",
   dateExpr: 'COALESCE(d.return_date, d.created_at::date)',
   branchColumn: 'd.branch_id',
-  partyColumn: 'o.supplier_id',
+  partyColumn: 'd.supplier_id',
   searchColumns: ['d.return_number', 'g.receipt_number', 's.name'],
   money: { amount: 'dn.grand_total', currency: 'dn.total_currency' },
 };
@@ -28,6 +30,9 @@ function toDomain(row: Selectable<PurchaseReturnsTable>): PurchaseReturn {
     branchId: row.branch_id,
     returnNumber: row.return_number,
     goodsReceiptId: row.goods_receipt_id,
+    supplierId: row.supplier_id,
+    warehouseId: row.warehouse_id,
+    sourcePurchaseInvoiceId: row.source_purchase_invoice_id,
     status: row.status as PurchaseReturnStatus,
     returnDate: row.return_date,
     notes: row.notes,
@@ -57,7 +62,20 @@ export class KyselyPurchaseReturnRepository implements PurchaseReturnRepository 
     const rows = await db
       .selectFrom('purchase_returns')
       .selectAll()
-      .where('goods_receipt_id', '=', goodsReceiptId)
+      .where((eb) =>
+        eb.or([
+          eb('goods_receipt_id', '=', goodsReceiptId),
+          eb(
+            'id',
+            'in',
+            eb
+              .selectFrom('purchase_return_lines as l')
+              .innerJoin('goods_receipt_lines as g', 'g.id', 'l.goods_receipt_line_id')
+              .select('l.purchase_return_id')
+              .where('g.goods_receipt_id', '=', goodsReceiptId),
+          ),
+        ]),
+      )
       .orderBy('created_at', 'desc')
       .execute();
     return rows.map(toDomain);
@@ -72,10 +90,13 @@ export class KyselyPurchaseReturnRepository implements PurchaseReturnRepository 
     const row = await db
       .insertInto('purchase_returns')
       .values({
-        branch_id: await resolveBranchId(db, { branchId: input.branchId, goodsReceiptId: input.goodsReceiptId }),
+        branch_id: await resolveBranchId(db, { branchId: input.branchId, warehouseId: input.warehouseId }),
         id: randomUUID(),
         return_number: input.returnNumber,
         goods_receipt_id: input.goodsReceiptId,
+        supplier_id: input.supplierId,
+        warehouse_id: input.warehouseId,
+        source_purchase_invoice_id: input.sourcePurchaseInvoiceId,
         status: 'draft',
         return_date: input.returnDate,
         notes: input.notes,
@@ -84,6 +105,35 @@ export class KyselyPurchaseReturnRepository implements PurchaseReturnRepository 
       .returningAll()
       .executeTakeFirstOrThrow();
     return toDomain(row);
+  }
+
+  async updateDraft(db: Kysely<TenantDatabase>, id: string, input: Omit<CreatePurchaseReturnRow, 'returnNumber'>): Promise<PurchaseReturn | null> {
+    const row = await db
+      .updateTable('purchase_returns')
+      .set({
+        branch_id: await resolveBranchId(db, { branchId: input.branchId, warehouseId: input.warehouseId }),
+        goods_receipt_id: input.goodsReceiptId,
+        supplier_id: input.supplierId,
+        warehouse_id: input.warehouseId,
+        source_purchase_invoice_id: input.sourcePurchaseInvoiceId,
+        return_date: input.returnDate,
+        notes: input.notes,
+        custom_fields: JSON.stringify(input.customFields ?? {}),
+        updated_at: new Date(),
+      })
+      .where('id', '=', id)
+      .where('status', '=', 'draft')
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toDomain(row) : null;
+  }
+
+  nextDraftNumber(db: Kysely<TenantDatabase>): Promise<string> {
+    return nextDraftReference(db, 'purchase_return_draft_seq');
+  }
+
+  async setReturnNumber(db: Kysely<TenantDatabase>, id: string, returnNumber: string): Promise<void> {
+    await db.updateTable('purchase_returns').set({ return_number: returnNumber }).where('id', '=', id).execute();
   }
 
   async updateStatus(

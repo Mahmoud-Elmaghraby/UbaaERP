@@ -19,6 +19,10 @@ import {
 interface PurchaseReturnConfirmedLine {
   productVariantId: string;
   quantity: number;
+  /** Gap #72: the receipt this line came from (a return may span several); its lots go back first. */
+  goodsReceiptId?: string;
+  /** Gap #72: lots / serials the user picked (base units) — taken exactly, instead of choosing. */
+  lots?: { lotNumber: string; quantity: number }[];
   /** Base units of this line no purchase invoice covered (absent: all invoiced, or an older event). */
   uninvoicedBaseQuantity?: number;
   /** What the receipt credited GRNI with for those units (tenant currency, the receipt's frozen rate). */
@@ -26,7 +30,8 @@ interface PurchaseReturnConfirmedLine {
 }
 
 interface PurchaseReturnConfirmedMetadata {
-  goodsReceiptId: string;
+  /** The one receipt of an older / single-receipt return; null when its lines span several (then per line). */
+  goodsReceiptId: string | null;
   warehouseId: string;
   returnNumber?: string;
   returnDate?: string | null;
@@ -128,19 +133,17 @@ export class PurchaseReturnStockListener {
           // Tracked items go back lot by lot, taking the lots this goods
           // receipt brought in first (expired ones included — returning
           // them to the supplier is the point), then FEFO for the rest.
-          const receivedLots = metadata.goodsReceiptId
-            ? await this.stockMovements.lotsMovedByReference(
-                trx,
-                'goods_receipt',
-                metadata.goodsReceiptId,
-                line.productVariantId,
-              )
-            : [];
+          // Lots the user picked are taken exactly (gap #72); otherwise the line's own receipt lots first.
+          const receiptId = line.goodsReceiptId ?? metadata.goodsReceiptId;
+          const receivedLots =
+            !line.lots?.length && receiptId
+              ? await this.stockMovements.lotsMovedByReference(trx, 'goods_receipt', receiptId, line.productVariantId)
+              : [];
           const pieces = await this.stockMovements.planOutgoingLots(trx, {
             productVariantId: line.productVariantId,
             locationId: defaultLocation.id,
             quantity: line.quantity,
-            preferredLotIds: receivedLots.map((lot) => lot.stockLotId),
+            ...(line.lots?.length ? { requested: line.lots } : { preferredLotIds: receivedLots.map((lot) => lot.stockLotId) }),
             blockExpired: false,
           });
           for (const piece of pieces ?? [{ lotId: undefined, quantity: line.quantity }]) {

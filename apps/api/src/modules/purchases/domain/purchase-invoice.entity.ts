@@ -141,16 +141,8 @@ export interface CreatePurchaseInvoiceInput extends Discountable {
   customFields?: Record<string, unknown>;
 }
 
-/**
- * A draft's temporary reference starts with this (migration 0152, gap #73): the official number is allocated when
- * the invoice is posted, so deleting a draft never leaves a gap. Drafts made before 0152 already hold an official
- * number and keep it.
- */
-export const PURCHASE_INVOICE_DRAFT_PREFIX = 'DRAFT-';
-
-export function hasDraftReference(invoiceNumber: string): boolean {
-  return invoiceNumber.startsWith(PURCHASE_INVOICE_DRAFT_PREFIX);
-}
+/** Drafts carry `DRAFT-000123` until posting gives the official number (gap #73, migration 0152). */
+export { DRAFT_REFERENCE_PREFIX as PURCHASE_INVOICE_DRAFT_PREFIX, hasDraftReference } from '../../../shared/numbering/draft-reference';
 
 /** All lines on one purchase invoice must share a currency — same rule and rationale as purchase_orders. */
 export function assertSingleCurrency(lines: { unitPrice: Money }[]): void {

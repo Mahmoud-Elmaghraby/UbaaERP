@@ -372,6 +372,18 @@ export const AR_MESSAGES: Record<string, string> = {
   'PURCHASE_RETURN.AT_LEAST_ONE_LINE_REQUIRED': 'يجب أن يحتوي مرتجع الشراء على سطر واحد على الأقل.',
   'PURCHASE_RETURN.GOODS_RECEIPT_NOT_CONFIRMED':
     'إذن الاستلام "{id}" في حالة "{status}" — لا يمكن إرجاع بضاعة إلا مقابل إذن استلام مؤكد (وصل فعليًا إلى المخزون).',
+  'PURCHASE_RETURN.MISSING_SOURCE': 'اختار المورد (أو الفاتورة أو إذن الاستلام) اللي البضاعة راجعة له.',
+  'PURCHASE_RETURN.AMBIGUOUS_SOURCE': 'حدد مصدرًا واحدًا للمرتجع: مورد أو فاتورة أو إذن استلام.',
+  'PURCHASE_RETURN.WAREHOUSE_REQUIRED': 'اختار المخزن اللي البضاعة هتخرج منه.',
+  'PURCHASE_RETURN.INVOICE_NOT_POSTED': 'فاتورة الشراء {number} مش مرحّلة، فمينفعش يترجّع منها بضاعة.',
+  'PURCHASE_RETURN.NOT_ENOUGH_RETURNABLE': 'المتاح للإرجاع من "{name}" للمورد ده من المخزن ده {available} بس، والمطلوب {requested}.',
+  'PURCHASE_RETURN.NOT_EDITABLE': 'المرتجع لم يعد مسودة، فلا يمكن تعديله.',
+  'PURCHASE_RETURN.SERIALS_REQUIRED': 'السطر {line} صنف بسيريال: حدد السيريالات الراجعة.',
+  'PURCHASE_RETURN.SERIAL_QUANTITY_ONE': 'السيريال {lotNumber} وحدة واحدة بس.',
+  'PURCHASE_RETURN.INVALID_LOT': 'في السطر {line} دفعة فاضية أو كميتها صفر.',
+  'PURCHASE_RETURN.LOTS_NOT_TRACKED': 'الصنف في السطر {line} مش متتبّع بالدفعات، فمينفعش يكون عليه دفعات.',
+  'PURCHASE_RETURN.LOTS_QUANTITY_MISMATCH': 'دفعات السطر {line} مجموعها {total}، وكمية السطر {quantity}.',
+  'PURCHASE_RETURN.RECEIPT_WAREHOUSE_MISMATCH': 'إذن الاستلام {receiptNumber} في مخزن غير مخزن المرتجع.',
   'PURCHASE_RETURN.RECEIPT_LINE_NOT_FOUND': 'سطر إذن الاستلام "{lineId}" غير موجود ضمن إذن الاستلام "{goodsReceiptId}".',
   'PURCHASE_RETURN.QUANTITY_EXCEEDS_REMAINING':
     'لا يمكن إرجاع {quantityReturned} مقابل سطر إذن الاستلام "{lineId}" — المتبقي القابل للإرجاع {remaining} فقط (المستلم {quantityReceived}، تم إرجاع {returned} سابقًا).',

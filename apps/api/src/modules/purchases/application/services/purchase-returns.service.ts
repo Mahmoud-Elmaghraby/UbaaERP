@@ -13,18 +13,28 @@ import {
   GOODS_RECEIPT_LINE_REPOSITORY,
   type GoodsReceiptLineRepository,
 } from '../ports/goods-receipt-line.repository';
-import type {
-  PurchaseReturn,
-  PurchaseReturnWithLines,
-  PurchaseReturnConfirmation,
-  PurchaseReturnStatus,
-  CreatePurchaseReturnInput,
+import {
+  allocateReturnLines,
+  splitLotsOverPieces,
+  type PurchaseReturn,
+  type PurchaseReturnWithLines,
+  type PurchaseReturnConfirmation,
+  type PurchaseReturnStatus,
+  type CreatePurchaseReturnInput,
+  type CreatePurchaseReturnLineInput,
+  type CreatePurchaseReturnFromReceiptLinesInput,
+  type ReturnLot,
 } from '../../domain/purchase-return.entity';
+import type { CreatePurchaseReturnRow } from '../ports/purchase-return.repository';
+import type { ReturnSourceFilter } from '../ports/purchase-return-line.repository';
+import { PRODUCT_TRACKING_READER, type ProductTrackingReader } from '../ports/product-tracking.reader';
+import { ProductUnitResolver } from '../../../../shared/catalog/product-unit-resolver';
+import { hasDraftReference } from '../../../../shared/numbering/draft-reference';
 import { PurchaseDebitNotesService } from './purchase-debit-notes.service';
-import { BusinessRuleError, NotFoundError, isPostgresForeignKeyViolation } from '../errors';
+import { BusinessRuleError, NotFoundError } from '../errors';
 import { entityNotFound, statusChanged } from '../../../../shared/errors/entity-errors';
 import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
-import type { GoodsReceiptLine } from '../../domain/goods-receipt.entity';
+import type { GoodsReceipt, GoodsReceiptLine } from '../../domain/goods-receipt.entity';
 import { findQuantityExcess, inLineUnit, toBaseQuantity } from './quantity-limits';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
@@ -66,6 +76,8 @@ export class PurchaseReturnsService {
     private readonly outboxWriter: OutboxWriterService,
     private readonly stockChecker: StockAvailabilityChecker,
     private readonly debitNotes: PurchaseDebitNotesService,
+    private readonly unitResolver: ProductUnitResolver,
+    @Inject(PRODUCT_TRACKING_READER) private readonly tracking: ProductTrackingReader,
   ) {}
 
   /** Plain read helper (no dependencies) — not injected, so the wiring is unchanged. */
@@ -96,107 +108,285 @@ export class PurchaseReturnsService {
     return { ...purchaseReturn, lines };
   }
 
+  /**
+   * A new draft return (gap #72): items and quantities from one supplier out of one warehouse, each spread over the
+   * receipts it can come from (newest first). The draft carries a temporary reference; its number comes at confirm.
+   */
   async create(db: Kysely<TenantDatabase>, input: CreatePurchaseReturnInput): Promise<PurchaseReturnWithLines> {
     if (input.lines.length === 0) {
-      throw new BusinessRuleError('A purchase return must have at least one line.', {
-        code: 'PURCHASE_RETURN.AT_LEAST_ONE_LINE_REQUIRED',
+      throw new BusinessRuleError('A purchase return must have at least one line.', { code: 'PURCHASE_RETURN.AT_LEAST_ONE_LINE_REQUIRED' });
+    }
+    return withTransaction(db, async (trx) => {
+      const header = await this.resolveHeader(trx, input);
+      const lines = await this.planLines(trx, header, input.lines);
+      const purchaseReturn = await this.returns.create(trx, {
+        ...this.headerRow(header, input, lines),
+        returnNumber: await this.returns.nextDraftNumber(trx),
       });
+      return { ...purchaseReturn, lines: await this.writeLines(trx, purchaseReturn.id, lines) };
+    });
+  }
+
+  /** Edits a draft, sent whole as on create (gap #72): header and lines are replaced, its reference is kept. */
+  async update(db: Kysely<TenantDatabase>, id: string, input: CreatePurchaseReturnInput): Promise<PurchaseReturnWithLines> {
+    if (input.lines.length === 0) {
+      throw new BusinessRuleError('A purchase return must have at least one line.', { code: 'PURCHASE_RETURN.AT_LEAST_ONE_LINE_REQUIRED' });
+    }
+    return withTransaction(db, async (trx) => {
+      await lockRowsForUpdate(trx, 'purchase_returns', [id]);
+      const current = await this.returns.findById(trx, id);
+      if (!current) throw entityNotFound('PURCHASE_RETURN', id);
+      if (current.status !== 'draft') {
+        throw new BusinessRuleError(`Purchase return "${id}" is "${current.status}" and can no longer be edited.`, {
+          code: 'PURCHASE_RETURN.NOT_EDITABLE',
+          params: { id, status: current.status },
+        });
+      }
+      const header = await this.resolveHeader(trx, input);
+      const lines = await this.planLines(trx, header, input.lines);
+      await this.lines.deleteByPurchaseReturnId(trx, id);
+      const updated = await this.returns.updateDraft(trx, id, this.headerRow(header, input, lines));
+      if (!updated) throw statusChanged('PURCHASE_RETURN', id);
+      return { ...updated, lines: await this.writeLines(trx, id, lines) };
+    });
+  }
+
+  /**
+   * Exactly these lines of one receipt — the full return a purchase invoice cancel makes (#69). Kept apart from
+   * create(): it must return each receipt line as received, not spread items over the supplier's receipts.
+   */
+  async createFromReceiptLines(db: Kysely<TenantDatabase>, input: CreatePurchaseReturnFromReceiptLinesInput): Promise<PurchaseReturnWithLines> {
+    return withTransaction(db, async (trx) => {
+      const header = await this.resolveHeader(trx, { goodsReceiptId: input.goodsReceiptId, lines: [] });
+      const receiptLines = await this.goodsReceiptLines.listByGoodsReceiptId(trx, input.goodsReceiptId);
+      const byId = new Map(receiptLines.map((line) => [line.id, line]));
+      const lines: PlannedLine[] = input.lines.map((line) => {
+        const receiptLine = byId.get(line.goodsReceiptLineId);
+        if (!receiptLine) {
+          throw new NotFoundError(`Goods receipt line "${line.goodsReceiptLineId}" was not found on goods receipt "${input.goodsReceiptId}".`, {
+            code: 'PURCHASE_RETURN.RECEIPT_LINE_NOT_FOUND',
+            params: { lineId: line.goodsReceiptLineId, goodsReceiptId: input.goodsReceiptId },
+          });
+        }
+        return {
+          goodsReceiptLineId: receiptLine.id,
+          goodsReceiptId: input.goodsReceiptId,
+          productVariantId: receiptLine.productVariantId,
+          quantityReturned: line.quantityReturned,
+          unitOfMeasureId: receiptLine.unitOfMeasureId,
+          unitFactor: receiptLine.unitFactor,
+          reason: line.reason ?? null,
+          notes: line.notes ?? null,
+          lots: [],
+        };
+      });
+      await this.assertWithinReceived(trx, receiptLines, lines.map((line) => ({ goodsReceiptLineId: line.goodsReceiptLineId, quantityReturned: line.quantityReturned, unitFactor: line.unitFactor })));
+      const purchaseReturn = await this.returns.create(trx, {
+        ...this.headerRow(header, { returnDate: input.returnDate, notes: input.notes }, lines),
+        returnNumber: await this.returns.nextDraftNumber(trx),
+      });
+      return { ...purchaseReturn, lines: await this.writeLines(trx, purchaseReturn.id, lines) };
+    });
+  }
+
+  /**
+   * What can still be returned, per item (gap #72): the new-return page's hints and its "from invoice" prefill.
+   * Same sources the allocation uses: the supplier's (or the invoice's / receipt's) confirmed receipts in the warehouse.
+   */
+  async returnable(db: Kysely<TenantDatabase>, input: ReturnableQuery): Promise<ReturnableItem[]> {
+    const header = await this.resolveHeader(db, { ...input, lines: [] });
+    const sources = await this.lines.listReturnSources(db, this.sourceFilter(header));
+    const byVariant = new Map<string, ReturnableItem>();
+    for (const source of sources) {
+      const item = byVariant.get(source.productVariantId) ?? { productVariantId: source.productVariantId, returnableBase: 0, receivedBase: 0 };
+      item.receivedBase = round4(item.receivedBase + source.receivedBase);
+      item.returnableBase = round4(item.returnableBase + Math.max(0, source.receivedBase - source.returnedBase));
+      byVariant.set(source.productVariantId, item);
+    }
+    return [...byVariant.values()];
+  }
+
+  /** Where the goods come from: the supplier and warehouse, narrowed to an invoice's or a receipt's goods when given. */
+  private async resolveHeader(db: Kysely<TenantDatabase>, input: CreatePurchaseReturnInput): Promise<ReturnHeader> {
+    const given = [input.supplierId, input.sourcePurchaseInvoiceId, input.goodsReceiptId].filter(Boolean).length;
+    if (given === 0) {
+      throw new BusinessRuleError('Choose the supplier (or the invoice / receipt) the goods go back to.', { code: 'PURCHASE_RETURN.MISSING_SOURCE' });
+    }
+    if (given > 1) {
+      throw new BusinessRuleError('Give one of supplierId, sourcePurchaseInvoiceId or goodsReceiptId — not several.', { code: 'PURCHASE_RETURN.AMBIGUOUS_SOURCE' });
     }
 
-    const goodsReceipt = await this.goodsReceipts.findById(db, input.goodsReceiptId);
-    if (!goodsReceipt) throw entityNotFound('GOODS_RECEIPT', input.goodsReceiptId);
-    if (goodsReceipt.status !== 'confirmed') {
+    if (input.goodsReceiptId) {
+      const receipt = await this.goodsReceipts.findById(db, input.goodsReceiptId);
+      if (!receipt) throw entityNotFound('GOODS_RECEIPT', input.goodsReceiptId);
+      if (receipt.status !== 'confirmed') {
+        throw new BusinessRuleError(
+          `Goods receipt "${input.goodsReceiptId}" is "${receipt.status}" — only a confirmed goods receipt (one that actually arrived in stock) can have anything returned against it.`,
+          { code: 'PURCHASE_RETURN.GOODS_RECEIPT_NOT_CONFIRMED', params: { id: input.goodsReceiptId, status: receipt.status } },
+        );
+      }
+      const order = await db.selectFrom('purchase_orders').select('supplier_id').where('id', '=', receipt.purchaseOrderId).executeTakeFirstOrThrow();
+      return { supplierId: order.supplier_id, warehouseId: receipt.warehouseId, goodsReceiptId: receipt.id, sourcePurchaseInvoiceId: null, purchaseOrderId: undefined };
+    }
+
+    if (input.sourcePurchaseInvoiceId) {
+      const invoice = await db
+        .selectFrom('purchase_invoices as i')
+        .innerJoin('purchase_orders as o', 'o.id', 'i.purchase_order_id')
+        .select(['i.id', 'i.status', 'i.invoice_number', 'i.purchase_order_id', 'o.supplier_id'])
+        .where('i.id', '=', input.sourcePurchaseInvoiceId)
+        .executeTakeFirst();
+      if (!invoice) throw entityNotFound('PURCHASE_INVOICE', input.sourcePurchaseInvoiceId);
+      if (invoice.status !== 'posted') {
+        throw new BusinessRuleError(`Purchase invoice ${invoice.invoice_number} is "${invoice.status}" — only a posted invoice's goods are returned.`, {
+          code: 'PURCHASE_RETURN.INVOICE_NOT_POSTED',
+          params: { number: invoice.invoice_number, status: invoice.status },
+        });
+      }
+      let warehouseId = input.warehouseId;
+      if (!warehouseId) {
+        const warehouses = await db
+          .selectFrom('goods_receipts')
+          .select('warehouse_id')
+          .distinct()
+          .where('purchase_order_id', '=', invoice.purchase_order_id)
+          .where('status', '=', 'confirmed')
+          .execute();
+        if (warehouses.length !== 1) {
+          throw new BusinessRuleError("This invoice's goods are in several warehouses (or none) — choose the warehouse they leave from.", {
+            code: 'PURCHASE_RETURN.WAREHOUSE_REQUIRED',
+          });
+        }
+        warehouseId = warehouses[0]!.warehouse_id;
+      }
+      return { supplierId: invoice.supplier_id, warehouseId, goodsReceiptId: null, sourcePurchaseInvoiceId: invoice.id, purchaseOrderId: invoice.purchase_order_id };
+    }
+
+    if (!input.warehouseId) {
+      throw new BusinessRuleError('Choose the warehouse the goods leave from.', { code: 'PURCHASE_RETURN.WAREHOUSE_REQUIRED' });
+    }
+    const supplier = await db.selectFrom('suppliers').select('id').where('id', '=', input.supplierId!).executeTakeFirst();
+    if (!supplier) throw entityNotFound('SUPPLIER', input.supplierId);
+    const warehouse = await db.selectFrom('warehouses').select('id').where('id', '=', input.warehouseId).executeTakeFirst();
+    if (!warehouse) throw entityNotFound('WAREHOUSE', input.warehouseId);
+    return { supplierId: supplier.id, warehouseId: warehouse.id, goodsReceiptId: null, sourcePurchaseInvoiceId: null, purchaseOrderId: undefined };
+  }
+
+  private sourceFilter(header: ReturnHeader, productVariantIds?: string[]): ReturnSourceFilter {
+    return {
+      supplierId: header.supplierId,
+      warehouseId: header.warehouseId,
+      ...(header.purchaseOrderId ? { purchaseOrderId: header.purchaseOrderId } : {}),
+      ...(header.goodsReceiptId ? { goodsReceiptId: header.goodsReceiptId } : {}),
+      ...(productVariantIds ? { productVariantIds } : {}),
+    };
+  }
+
+  /**
+   * The user's lines → return lines: units resolved, lots checked, each spread over the receipt lines of its item
+   * (newest receipt first) within what they can still return, picked lots split over the pieces.
+   */
+  private async planLines(db: Kysely<TenantDatabase>, header: ReturnHeader, input: CreatePurchaseReturnLineInput[]): Promise<PlannedLine[]> {
+    const resolved = await this.unitResolver.resolve(db, input.map((line) => ({ ...line, unitOfMeasureId: line.unitOfMeasureId ?? null })));
+    const tracking = await this.tracking.trackingTypes(db, [...new Set(resolved.map((line) => line.productVariantId))]);
+    const lotsByIndex = resolved.map((line, index) =>
+      normalizeReturnLots(line.lots ?? [], line.quantity, line.unitFactor, tracking.get(line.productVariantId) ?? 'none', index + 1),
+    );
+
+    const sources = await this.lines.listReturnSources(db, this.sourceFilter(header, [...new Set(resolved.map((line) => line.productVariantId))]));
+    const result = allocateReturnLines(
+      resolved.map((line) => ({ productVariantId: line.productVariantId, baseQuantity: round4(line.quantity * line.unitFactor) })),
+      sources.map((source) => ({
+        goodsReceiptLineId: source.goodsReceiptLineId,
+        goodsReceiptId: source.goodsReceiptId,
+        productVariantId: source.productVariantId,
+        returnableBase: round4(Math.max(0, source.receivedBase - source.returnedBase)),
+      })),
+    );
+    if (!result.ok) {
+      const name = await db
+        .selectFrom('product_variants as v')
+        .innerJoin('products as p', 'p.id', 'v.product_id')
+        .select('p.name')
+        .where('v.id', '=', result.productVariantId)
+        .executeTakeFirst();
       throw new BusinessRuleError(
-        `Goods receipt "${input.goodsReceiptId}" is "${goodsReceipt.status}" — only a confirmed goods receipt ` +
-          '(one that actually arrived in stock) can have anything returned against it.',
+        `Only ${result.availableBase} of "${name?.name ?? result.productVariantId}" can be returned to this supplier from this warehouse; ${result.requestedBase} was asked.`,
         {
-          code: 'PURCHASE_RETURN.GOODS_RECEIPT_NOT_CONFIRMED',
-          params: { id: input.goodsReceiptId, status: goodsReceipt.status },
+          code: 'PURCHASE_RETURN.NOT_ENOUGH_RETURNABLE',
+          params: { name: name?.name ?? '', requested: result.requestedBase, available: result.availableBase },
         },
       );
     }
 
-    const receiptLines = await this.goodsReceiptLines.listByGoodsReceiptId(db, goodsReceipt.id);
-    const receiptLineById = new Map(receiptLines.map((line) => [line.id, line]));
-    for (const line of input.lines) {
-      if (!receiptLineById.has(line.goodsReceiptLineId)) {
-        throw new NotFoundError(
-          `Goods receipt line "${line.goodsReceiptLineId}" was not found on goods receipt "${goodsReceipt.id}".`,
-          {
-            code: 'PURCHASE_RETURN.RECEIPT_LINE_NOT_FOUND',
-            params: { lineId: line.goodsReceiptLineId, goodsReceiptId: goodsReceipt.id },
-          },
-        );
-      }
-    }
-
-    await this.assertWithinReceived(
-      db,
-      receiptLines,
-      input.lines.map((line) => ({
-        goodsReceiptLineId: line.goodsReceiptLineId,
-        quantityReturned: line.quantityReturned,
-        unitFactor: receiptLineById.get(line.goodsReceiptLineId)!.unitFactor,
-      })),
-    );
-
-    try {
-      return await withTransaction(db, async (trx) => {
-        const allocated = await this.numberingSequences.allocateNext(trx, 'purchase_return', null);
-
-        const purchaseReturn = await this.returns.create(trx, {
-          returnNumber: allocated.formatted,
-          goodsReceiptId: goodsReceipt.id,
-          returnDate: input.returnDate ?? null,
-          notes: input.notes ?? null,
-          customFields: input.customFields ?? {},
+    const planned: PlannedLine[] = [];
+    for (const [index, line] of resolved.entries()) {
+      const pieces = result.allocations.filter((allocation) => allocation.requestIndex === index);
+      const quantities = pieces.map((piece) => round4(piece.baseQuantity / line.unitFactor));
+      const lots = splitLotsOverPieces(lotsByIndex[index]!, quantities);
+      pieces.forEach((piece, pieceIndex) => {
+        planned.push({
+          goodsReceiptLineId: piece.goodsReceiptLineId,
+          goodsReceiptId: piece.goodsReceiptId,
+          productVariantId: line.productVariantId,
+          quantityReturned: quantities[pieceIndex]!,
+          unitOfMeasureId: line.unitOfMeasureId,
+          unitFactor: line.unitFactor,
+          reason: line.reason ?? null,
+          notes: line.notes ?? null,
+          lots: lots[pieceIndex]!,
         });
-
-        const createdLines = [];
-        for (const line of input.lines) {
-          const receiptLine = receiptLineById.get(line.goodsReceiptLineId)!;
-          createdLines.push(
-            await this.lines.create(trx, purchaseReturn.id, {
-              goodsReceiptLineId: line.goodsReceiptLineId,
-              productVariantId: receiptLine.productVariantId,
-              quantityReturned: line.quantityReturned,
-              reason: line.reason ?? null,
-              notes: line.notes ?? null,
-              unitOfMeasureId: receiptLine.unitOfMeasureId,
-              unitFactor: receiptLine.unitFactor,
-            }),
-          );
-        }
-
-        return { ...purchaseReturn, lines: createdLines };
       });
-    } catch (err) {
-      if (isPostgresForeignKeyViolation(err)) {
-        throw new NotFoundError('The given goods receipt or goods receipt line does not exist.', {
-          code: 'PURCHASE_RETURN.RECEIPT_OR_LINE_NOT_FOUND',
-        });
-      }
-      if (err instanceof Error && err.message.includes('No numbering sequence configured')) {
-        throw new BusinessRuleError(
-          'No numbering sequence configured for purchase returns yet. ' +
-            'Create one for document type "purchase_return" via Settings → Numbering Sequences first.',
-          { code: 'PURCHASE_RETURN.NO_NUMBERING_SEQUENCE' },
-        );
-      }
-      throw err;
     }
+    return planned;
+  }
+
+  private headerRow(
+    header: ReturnHeader,
+    input: Pick<CreatePurchaseReturnInput, 'returnDate' | 'notes' | 'customFields'>,
+    lines: PlannedLine[],
+  ): Omit<CreatePurchaseReturnRow, 'returnNumber'> {
+    const receipts = new Set(lines.map((line) => line.goodsReceiptId));
+    return {
+      supplierId: header.supplierId,
+      warehouseId: header.warehouseId,
+      sourcePurchaseInvoiceId: header.sourcePurchaseInvoiceId,
+      // The one receipt every line comes from, when there is one (the list's receipt column).
+      goodsReceiptId: receipts.size === 1 ? [...receipts][0]! : null,
+      returnDate: input.returnDate ?? null,
+      notes: input.notes ?? null,
+      customFields: input.customFields ?? {},
+    };
+  }
+
+  private async writeLines(trx: Kysely<TenantDatabase>, purchaseReturnId: string, lines: PlannedLine[]) {
+    const created = [];
+    for (const line of lines) {
+      created.push(
+        await this.lines.create(trx, purchaseReturnId, {
+          goodsReceiptLineId: line.goodsReceiptLineId,
+          productVariantId: line.productVariantId,
+          quantityReturned: line.quantityReturned,
+          reason: line.reason,
+          notes: line.notes,
+          unitOfMeasureId: line.unitOfMeasureId,
+          unitFactor: line.unitFactor,
+          lots: line.lots,
+        }),
+      );
+    }
+    return created;
   }
 
   /**
    * The one-way door. Flips the status AND writes the
    * 'purchases.purchase_return.confirmed' integration event to the Outbox
    * in the same transaction (CLAUDE.md §2.7) — mirroring
-   * GoodsReceiptsService.confirm(). Before 2026-10 the controller
-   * published it on the plain Event Bus after commit, so a crash or a
-   * failing stock listener silently left a confirmed return with no stock
-   * decrease. Inventory's PurchaseReturnStockListener consumes it (never a
-   * direct call — CLAUDE.md §2.6). Returns the goods receipt's warehouseId
-   * alongside the confirmed return (see PurchaseReturnConfirmation).
+   * GoodsReceiptsService.confirm(). Inventory's PurchaseReturnStockListener
+   * consumes it (never a direct call — CLAUDE.md §2.6). A draft's reference
+   * becomes the official number here (gap #72), so a failed or deleted
+   * draft never burns one. The lines may come from several receipts of the
+   * supplier, all in the return's warehouse.
    */
   async confirm(
     db: Kysely<TenantDatabase>,
@@ -219,13 +409,9 @@ export class PurchaseReturnsService {
       const current = await this.returns.findById(trx, id);
       if (!current || current.status !== 'draft') throw statusChanged('PURCHASE_RETURN', id);
       const lines = await this.lines.listByPurchaseReturnId(trx, id);
-      const goodsReceipt = await this.goodsReceipts.findById(trx, existing.goodsReceiptId);
-      if (!goodsReceipt) {
-        throw entityNotFound('GOODS_RECEIPT', existing.goodsReceiptId);
-      }
       // Under a lock on the receipt lines: confirmed returns + this one must
       // stay within what was received — two drafts can't both return the same units.
-      const receiptLines = await this.goodsReceiptLines.listByGoodsReceiptId(trx, goodsReceipt.id);
+      const receiptLines = await this.goodsReceiptLines.listByIds(trx, [...new Set(lines.map((line) => line.goodsReceiptLineId))]);
       await lockRowsForUpdate(
         trx,
         'goods_receipt_lines',
@@ -240,18 +426,36 @@ export class PurchaseReturnsService {
           unitFactor: line.unitFactor,
         })),
       );
-      // Expired stock may go back to the supplier, so expiry is not checked here.
+      const receiptById = new Map<string, GoodsReceipt>();
+      for (const receiptId of new Set(receiptLines.map((line) => line.goodsReceiptId))) {
+        const receipt = await this.goodsReceipts.findById(trx, receiptId);
+        if (!receipt) throw entityNotFound('GOODS_RECEIPT', receiptId);
+        if (receipt.warehouseId !== current.warehouseId) {
+          throw new BusinessRuleError(`Goods receipt ${receipt.receiptNumber} is in another warehouse than this return.`, {
+            code: 'PURCHASE_RETURN.RECEIPT_WAREHOUSE_MISMATCH',
+            params: { receiptNumber: receipt.receiptNumber },
+          });
+        }
+        receiptById.set(receiptId, receipt);
+      }
+      const toBase = (quantity: number, factor: number) => Math.round(quantity * factor * 10_000) / 10_000;
+      // Expired stock may go back to the supplier, so expiry is not checked here; picked lots must be in stock.
       await this.stockChecker.assertAvailable(
         trx,
-        goodsReceipt.warehouseId,
+        current.warehouseId,
         lines.map((line) => ({
           productVariantId: line.productVariantId,
-          quantity: Math.round(line.quantityReturned * line.unitFactor * 10_000) / 10_000,
+          quantity: toBase(line.quantityReturned, line.unitFactor),
+          ...(line.lots.length > 0 ? { lots: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: toBase(lot.quantity, line.unitFactor) })) } : {}),
         })),
         { blockExpired: false, errorCode: 'PURCHASE_RETURN.INSUFFICIENT_STOCK' },
       );
       const updated = await this.returns.updateStatus(trx, id, 'confirmed', 'draft');
       if (!updated) throw statusChanged('PURCHASE_RETURN', id);
+      if (hasDraftReference(updated.returnNumber)) {
+        updated.returnNumber = await this.allocateReturnNumber(trx);
+        await this.returns.setReturnNumber(trx, id, updated.returnNumber);
+      }
 
       // What the supplier now owes back for the invoiced part of the return. Issued first: the
       // rest of each line was never invoiced, and Inventory needs to know how much that is.
@@ -267,20 +471,24 @@ export class PurchaseReturnsService {
         actorUserId,
         metadata: {
           goodsReceiptId: updated.goodsReceiptId,
-          warehouseId: goodsReceipt.warehouseId,
+          warehouseId: current.warehouseId,
           returnNumber: updated.returnNumber,
           returnDate: updated.returnDate,
           lines: lines.map((line) => {
             // Base units for Inventory (line quantity is in the line's own unit).
-            const quantity = Math.round(line.quantityReturned * line.unitFactor * 10_000) / 10_000;
+            const quantity = toBase(line.quantityReturned, line.unitFactor);
+            const receiptLine = receiptLineById.get(line.goodsReceiptLineId);
             return {
               productVariantId: line.productVariantId,
               quantity,
+              // The receipt this line came from: its lots go back first when none were picked.
+              goodsReceiptId: receiptLine?.goodsReceiptId,
+              ...(line.lots.length > 0 ? { lots: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: toBase(lot.quantity, line.unitFactor) })) } : {}),
               ...uninvoicedPart(
                 quantity,
                 debitNote?.coveredBaseQuantity.get(line.id) ?? 0,
-                receiptLineById.get(line.goodsReceiptLineId),
-                goodsReceipt.exchangeRate,
+                receiptLine,
+                receiptLine ? (receiptById.get(receiptLine.goodsReceiptId)?.exchangeRate ?? null) : null,
                 tenantCurrency,
               ),
             };
@@ -289,8 +497,23 @@ export class PurchaseReturnsService {
         occurredAt: new Date(),
       });
 
-      return { ...updated, lines, warehouseId: goodsReceipt.warehouseId };
+      return { ...updated, lines, warehouseId: current.warehouseId };
     });
+  }
+
+  private async allocateReturnNumber(trx: Kysely<TenantDatabase>): Promise<string> {
+    try {
+      return (await this.numberingSequences.allocateNext(trx, 'purchase_return', null)).formatted;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('No numbering sequence configured')) {
+        throw new BusinessRuleError(
+          'No numbering sequence configured for purchase returns yet. ' +
+            'Create one for document type "purchase_return" via Settings → Numbering Sequences first.',
+          { code: 'PURCHASE_RETURN.NO_NUMBERING_SEQUENCE' },
+        );
+      }
+      throw err;
+    }
   }
 
   private async transitionStatus(
@@ -401,4 +624,93 @@ function moneyShare(minorUnits: bigint, part: number, whole: number): bigint {
   const abs = negative ? -minorUnits : minorUnits;
   const rounded = (abs * partScaled * 2n + wholeScaled) / (wholeScaled * 2n);
   return negative ? -rounded : rounded;
+}
+
+/** The resolved source of a return: who it goes back to, from where, and what narrows the receipts it draws on. */
+interface ReturnHeader {
+  supplierId: string;
+  warehouseId: string;
+  goodsReceiptId: string | null;
+  sourcePurchaseInvoiceId: string | null;
+  /** A return from an invoice draws on its order's receipts only. */
+  purchaseOrderId: string | undefined;
+}
+
+/** One return line to write: a share of one receipt line, in the unit the user typed. */
+interface PlannedLine {
+  goodsReceiptLineId: string;
+  goodsReceiptId: string;
+  productVariantId: string;
+  quantityReturned: number;
+  unitOfMeasureId: string | null;
+  unitFactor: number;
+  reason: string | null;
+  notes: string | null;
+  lots: ReturnLot[];
+}
+
+export interface ReturnableQuery {
+  supplierId?: string;
+  warehouseId?: string;
+  sourcePurchaseInvoiceId?: string;
+  goodsReceiptId?: string;
+}
+
+export interface ReturnableItem {
+  productVariantId: string;
+  receivedBase: number;
+  returnableBase: number;
+}
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+/**
+ * Picked lots of one line (line unit): trimmed, merged by number, adding up to the line quantity; serial-tracked
+ * items must name their serials, one base unit each (owner's decision 2026-11-29); untracked items carry none.
+ * Whether the lots are in stock is checked at confirm.
+ */
+export function normalizeReturnLots(
+  lots: readonly ReturnLot[],
+  quantity: number,
+  unitFactor: number,
+  trackingType: 'none' | 'lot' | 'serial',
+  lineNumber: number,
+): ReturnLot[] {
+  if (trackingType === 'none') {
+    if (lots.length > 0) {
+      throw new BusinessRuleError('This item is not lot/serial-tracked, so its line must not carry lots.', {
+        code: 'PURCHASE_RETURN.LOTS_NOT_TRACKED',
+        params: { line: lineNumber },
+      });
+    }
+    return [];
+  }
+  if (lots.length === 0) {
+    if (trackingType === 'serial') {
+      throw new BusinessRuleError(`Line ${lineNumber} is serial-tracked — choose the serial numbers going back.`, {
+        code: 'PURCHASE_RETURN.SERIALS_REQUIRED',
+        params: { line: lineNumber },
+      });
+    }
+    return [];
+  }
+  const merged = new Map<string, number>();
+  for (const lot of lots) {
+    const lotNumber = lot.lotNumber.trim();
+    if (!lotNumber || !(lot.quantity > 0)) {
+      throw new BusinessRuleError(`Line ${lineNumber} has an empty lot.`, { code: 'PURCHASE_RETURN.INVALID_LOT', params: { line: lineNumber } });
+    }
+    if (trackingType === 'serial' && Math.abs(lot.quantity * unitFactor - 1) > 1e-6) {
+      throw new BusinessRuleError(`Serial ${lotNumber} is one unit.`, { code: 'PURCHASE_RETURN.SERIAL_QUANTITY_ONE', params: { lotNumber } });
+    }
+    merged.set(lotNumber, round4((merged.get(lotNumber) ?? 0) + lot.quantity));
+  }
+  const total = round4([...merged.values()].reduce((sum, q) => sum + q, 0));
+  if (Math.abs(total - quantity) > 1e-6) {
+    throw new BusinessRuleError(`The lots picked on line ${lineNumber} add up to ${total}, but its quantity is ${quantity}.`, {
+      code: 'PURCHASE_RETURN.LOTS_QUANTITY_MISMATCH',
+      params: { line: lineNumber, total, quantity },
+    });
+  }
+  return [...merged.entries()].map(([lotNumber, q]) => ({ lotNumber, quantity: q }));
 }

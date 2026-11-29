@@ -2,8 +2,15 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-29: Flexible purchase returns (#72)
+- **Source: supplier + warehouse, spread automatically** (owner's pick, the recommended option). The user picks items and quantities; each is spread over that supplier's confirmed receipts in that warehouse, newest first. «مرتجع» on a posted purchase invoice opens a return of that invoice's goods only, its lines filled in; a receipt still narrows a return to its goods. Benchmarked: Qoyod / Wafeq return by supplier + item (or from the bill); Odoo returns from the receipt.
+- **Lots: picked by hand, with a smart default** (recommended). Each line can name lots / serials from those in stock in the warehouse, expired ones included (they go back to the supplier); left empty, Inventory takes that receipt's own lots first, then FEFO. Serial-tracked items must name their serials.
+- **Drafts: like #73** (recommended). A draft return is edited whole (PATCH, audited) and takes its official number at confirmation, so a deleted draft leaves no gap.
+- **Accounting unchanged:** each return line still points at one receipt line, so the debit note (invoiced part, at each invoice's own price) and the GRNI value of the uninvoiced part work as before.
+- **Tested in every module combination** (owner's question 2026-11-29): purchase orders on / off × goods receipts on / off, for #72 and for #73.
+
 ## 2026-11-28: Editing draft purchase invoices, numbers at posting (#73)
-- **Decided by Claude while the owner was away (he asked not to wait on him) — to confirm with him.** Each point took the recommended option.
+- **Decided by Claude while the owner was away (each point the recommended option); approved by the owner the same day.**
 - **Numbering: the official number at posting**, like Odoo (a bill is "Draft" until posted, then BILL/…). A draft carries a temporary reference `DRAFT-000123` (shown «مسودة 123»). Posted invoices are never deleted (voided, #69), so the series has no gaps. Drafts made before 0152 keep the number they already have. Benchmarked: Qoyod / Wafeq / Daftra edit drafts freely and lock approved bills; Qoyod / Wafeq let you type the bill number by hand, we keep it automatic.
 - **What a draft edit covers:** everything create takes — supplier (direct invoice), dates, supplier number, warehouse, prices-include-tax, lines, line and document discounts, taxes, lots, notes, custom fields. An invoice of a real purchase order stays on that order (delete and re-invoice to move it).
 - **Direct invoices (Alomda):** the hidden order and the draft receipt are rewritten in place, keeping their PO / GRN numbers; nothing new is numbered on an edit.

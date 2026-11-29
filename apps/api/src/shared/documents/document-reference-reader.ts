@@ -84,9 +84,7 @@ const READERS: Record<string, Reader> = {
   purchase_return: (db, ids) =>
     db
       .selectFrom('purchase_returns')
-      .leftJoin('goods_receipts', 'goods_receipts.id', 'purchase_returns.goods_receipt_id')
-      .leftJoin('purchase_orders', 'purchase_orders.id', 'goods_receipts.purchase_order_id')
-      .leftJoin('suppliers', 'suppliers.id', 'purchase_orders.supplier_id')
+      .leftJoin('suppliers', 'suppliers.id', 'purchase_returns.supplier_id')
       .select(['purchase_returns.id as id', 'purchase_returns.return_number as number', 'suppliers.name as party_name'])
       .where('purchase_returns.id', 'in', ids)
       .execute(),

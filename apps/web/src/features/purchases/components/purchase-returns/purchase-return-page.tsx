@@ -14,7 +14,10 @@ import {
   TableRow,
   toast,
 } from '@erp-platform/ui';
-import { Ban, CheckCircle2, FileQuestion, Trash2 } from 'lucide-react';
+import { Ban, CheckCircle2, FileQuestion, Pencil, Trash2 } from 'lucide-react';
+import { documentNumberLabel } from '../../../../lib/document-number';
+import { LotsSummary } from '../../../../components/document/lot-entry';
+import { useWarehouses } from '../../../inventory/api/warehouses/queries';
 
 import { useGoodsReceipt } from '../../api/goods-receipts/queries';
 import { usePurchaseOrder } from '../../api/purchase-orders/queries';
@@ -58,9 +61,11 @@ export function PurchaseReturnPage() {
   const { id } = useParams<{ id: string }>();
   const { data: purchaseReturn, isLoading, isError } = usePurchaseReturn(id);
   const branchInfo = useBranchInfo(purchaseReturn?.branchId);
-  const { data: receipt } = useGoodsReceipt(purchaseReturn?.goodsReceiptId);
+  // A return may span several receipts (gap #72): receipt and order only when it has one.
+  const { data: receipt } = useGoodsReceipt(purchaseReturn?.goodsReceiptId ?? null);
   const { data: order } = usePurchaseOrder(receipt?.purchaseOrderId);
-  const { data: supplier } = useSupplier(order?.supplierId);
+  const { data: supplier } = useSupplier(purchaseReturn?.supplierId);
+  const { data: warehouses } = useWarehouses();
   const { data: debitNotes } = usePurchaseDebitNotes(
     { purchaseReturnId: purchaseReturn?.id },
     purchaseReturn?.status === 'confirmed',
@@ -139,17 +144,21 @@ export function PurchaseReturnPage() {
           },
         ]
       : []),
-    {
-      key: 'receipt',
-      label: t('documents.steps.goodsReceipt'),
-      detail: receipt?.receiptNumber,
-      state: 'done',
-      to: `${GOODS_RECEIPTS_PATH}/${purchaseReturn.goodsReceiptId}`,
-    },
+    ...(purchaseReturn.goodsReceiptId
+      ? [
+          {
+            key: 'receipt',
+            label: t('documents.steps.goodsReceipt'),
+            detail: receipt?.receiptNumber,
+            state: 'done' as const,
+            to: `${GOODS_RECEIPTS_PATH}/${purchaseReturn.goodsReceiptId}`,
+          },
+        ]
+      : []),
     {
       key: 'return',
       label: t('documents.steps.purchaseReturn'),
-      detail: purchaseReturn.returnNumber,
+      detail: documentNumberLabel(purchaseReturn.returnNumber, t),
       state: status === 'confirmed' ? 'done' : 'current',
     },
     ...(debitNote
@@ -171,7 +180,7 @@ export function PurchaseReturnPage() {
         backTo={PURCHASE_RETURNS_PATH}
         backLabel={t('documents.back')}
         eyebrow={t('purchases.tabs.purchaseReturns')}
-        title={<span className="tabular">{purchaseReturn.returnNumber}</span>}
+        title={<span className="tabular">{documentNumberLabel(purchaseReturn.returnNumber, t)}</span>}
         status={
           <Badge variant={PURCHASE_RETURN_STATUS_VARIANT[status]} dot>
             {t(purchaseReturnStatusLabelKey(status))}
@@ -197,6 +206,15 @@ export function PurchaseReturnPage() {
                 ) : null}
                 {isDraft ? (
                   <>
+                    {/* Gap #72: a draft is edited on the same page it was made on. */}
+                    <Can permission={PURCH.create}>
+                      <Button variant="outline" asChild disabled={busy}>
+                        <Link to={`${PURCHASE_RETURNS_PATH}/${purchaseReturn.id}/edit`}>
+                          <Pencil />
+                          {t('common.edit')}
+                        </Link>
+                      </Button>
+                    </Can>
                     <Can permission={PURCH.cancel}>
                       <Button
                         variant="outline"
@@ -249,14 +267,19 @@ export function PurchaseReturnPage() {
                 items={[
                   ...branchInfo,
                   { label: t('purchases.purchaseOrders.supplier'), value: supplier?.name },
-                  {
-                    label: t('purchases.purchaseReturns.goodsReceipt'),
-                    value: (
-                      <Link className="tabular text-primary hover:underline" to={`${GOODS_RECEIPTS_PATH}/${purchaseReturn.goodsReceiptId}`}>
-                        {receipt?.receiptNumber ?? '…'}
-                      </Link>
-                    ),
-                  },
+                  { label: t('purchases.purchaseReturns.warehouse'), value: warehouses?.find((w) => w.id === purchaseReturn.warehouseId)?.name },
+                  ...(purchaseReturn.goodsReceiptId
+                    ? [
+                        {
+                          label: t('purchases.purchaseReturns.goodsReceipt'),
+                          value: (
+                            <Link className="tabular text-primary hover:underline" to={`${GOODS_RECEIPTS_PATH}/${purchaseReturn.goodsReceiptId}`}>
+                              {receipt?.receiptNumber ?? '…'}
+                            </Link>
+                          ),
+                        },
+                      ]
+                    : []),
                   {
                     label: t('purchases.purchaseReturns.returnDate'),
                     value: <span className="tabular">{formatDate(purchaseReturn.returnDate ?? purchaseReturn.createdAt)}</span>,
@@ -289,6 +312,7 @@ export function PurchaseReturnPage() {
                               {variant?.sku}
                               {line.notes ? ` · ${line.notes}` : ''}
                             </span>
+                            {line.lots.length > 0 ? <LotsSummary lots={line.lots} /> : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-end">

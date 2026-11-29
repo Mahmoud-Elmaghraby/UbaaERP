@@ -6,6 +6,7 @@ import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
 import { mustGetTestDatabaseUrl } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * Purchase discounts end to end (gap #71, migration 0151): an order with a line discount and a document discount,
@@ -28,6 +29,13 @@ describe('Purchase discounts (e2e)', () => {
   afterAll(async () => {
     await db.destroy();
     await app.close();
+  });
+
+  // Purchase modules as each test expects them, whatever other e2e files switch meanwhile.
+  serializeModuleToggles(() => db, ['purchases.purchase_orders', 'purchases.goods_receipts']);
+  // The token carries the modules that were off at sign-in: sign in again under the lock, with the defaults back.
+  beforeEach(async () => {
+    owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
   });
 
   async function waitForProcessed(eventType: string, entityId: string): Promise<void> {

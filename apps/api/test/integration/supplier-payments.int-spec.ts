@@ -181,7 +181,7 @@ describe('Supplier payments (integration, real Postgres)', () => {
     const returnId = randomUUID();
     await db
       .insertInto('purchase_returns')
-      .values({ id: returnId, return_number: `PRT-T-${suffix}`, goods_receipt_id: receiptId, status: 'confirmed', return_date: '2026-10-03', notes: null, custom_fields: '{}' })
+      .values({ id: returnId, return_number: `PRT-T-${suffix}`, goods_receipt_id: receiptId, supplier_id: supplierId, warehouse_id: warehouseId, status: 'confirmed', return_date: '2026-10-03', notes: null, custom_fields: '{}' })
       .execute();
     const returnLineId = randomUUID();
     await db
