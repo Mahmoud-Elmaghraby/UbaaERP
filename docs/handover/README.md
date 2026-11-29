@@ -1,6 +1,6 @@
 # Ubaa ERP: project handover
 
-**As of 2026-11-29, repo HEAD `d99b552` + reps' commissions (commit pending), last tenant migration `0157_sales_commissions`.**
+**As of 2026-11-29, repo HEAD `7970ea4` (reps' commissions), last tenant migration `0157_sales_commissions`.**
 
 Read this folder first in any new Claude account or session, or when a new developer joins. It replaces the Claude Project "ERPplatform" on the old account. That project's docs do not move to a new account, so everything that matters from them is written down here. The repo alone is enough to continue the work.
 
@@ -22,7 +22,7 @@ Read this folder first in any new Claude account or session, or when a new devel
 
 ## Current state (2026-11-28)
 - **Repo:** `M:\Projects\erp-platform` on the owner's Windows PC, GitHub `Mahmoud-Elmaghraby/UbaaERP`, branch `master`.
-  - Gaps #97 / #101–104 and #46 are committed as `d99b552`. Reps' commissions (0157) are in the working tree, waiting for the owner's commit.
+  - Gaps #97 / #101–104 and #46 are committed as `d99b552`. Reps' commissions (0157) are committed as `7970ea4`.
   - Local master is about 6 commits ahead of `origin/master`. Only the owner pushes.
 - **Product:** **Ubaa**, an Egyptian Arabic-first ERP.
   - Web: multi-tenant SaaS, schema per tenant.
