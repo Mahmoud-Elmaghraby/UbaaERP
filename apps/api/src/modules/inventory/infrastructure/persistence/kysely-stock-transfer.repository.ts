@@ -100,6 +100,10 @@ export class KyselyStockTransferRepository implements StockTransferRepository {
         eb.or([eb('from_warehouse_id', '=', warehouseId), eb('to_warehouse_id', '=', warehouseId)]),
       );
     }
+    if (filter.toWarehouseId) query = query.where('to_warehouse_id', '=', filter.toWarehouseId);
+    if (filter.toVansOnly) {
+      query = query.where('to_warehouse_id', 'in', db.selectFrom('warehouses').select('id').where('kind', '=', 'van'));
+    }
     const rows = await query.orderBy('created_at', 'desc').limit(1000).execute();
     return rows.map((row) => headerToDomain(row as HeaderRow));
   }

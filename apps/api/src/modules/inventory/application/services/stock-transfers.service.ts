@@ -59,7 +59,7 @@ export class StockTransfersService {
 
   list(
     db: Kysely<TenantDatabase>,
-    filter: { status?: StockTransferStatus; warehouseId?: string } = {},
+    filter: { status?: StockTransferStatus; warehouseId?: string; toWarehouseId?: string; toVansOnly?: boolean } = {},
   ): Promise<StockTransfer[]> {
     return this.transfers.list(db, filter);
   }

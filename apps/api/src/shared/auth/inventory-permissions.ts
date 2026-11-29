@@ -25,6 +25,8 @@ export const INVENTORY_PERMISSIONS = {
   landedCostsManage: 'inventory.landed_costs.manage',
   reportsView: 'inventory.reports.view',
   settingsManage: 'inventory.settings.manage',
+  /** Migration 0158: a rep's own van — request loads, confirm their receipt, see the van's stock. */
+  vanUse: 'inventory.van.use',
 } as const;
 
 export type InventoryPermission = (typeof INVENTORY_PERMISSIONS)[keyof typeof INVENTORY_PERMISSIONS];

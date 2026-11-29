@@ -69,6 +69,8 @@ export const FEATURE_KEYS = {
   SALES_INSTALLMENTS: 'sales.installments',
   /** Sales reps on documents, the reps list and commissions. */
   SALES_REPS: 'sales.reps',
+  /** Migration 0158: reps' vans as warehouses — load requests, selling from the van, the rep's settlement. */
+  SALES_VANS: 'sales.vans',
   /** The cheque cycle: received cheques (collect / bounce) and issued cheques (clear). */
   CHEQUES: 'cheques',
   /** Point of sale: sessions, checkout, returns, cash drawer. */
@@ -96,6 +98,7 @@ export const PLAN_EXEMPT_FEATURE_KEYS: FeatureKey[] = [
   FEATURE_KEYS.SALES_CHANNELS,
   FEATURE_KEYS.SALES_INSTALLMENTS,
   FEATURE_KEYS.SALES_REPS,
+  FEATURE_KEYS.SALES_VANS,
   FEATURE_KEYS.CHEQUES,
   FEATURE_KEYS.POS,
   FEATURE_KEYS.INVENTORY_LANDED_COSTS,

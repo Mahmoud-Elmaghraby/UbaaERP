@@ -247,6 +247,10 @@ export interface WarehousesTable {
   branch_id: string;
   is_active: boolean;
   custom_fields: unknown;
+  /** Migration 0158: 'standard' or 'van' (a rep's van). */
+  kind: Generated<'standard' | 'van'>;
+  /** Migration 0158: a van's default source warehouse for load requests. */
+  load_from_warehouse_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -1023,6 +1027,8 @@ export interface SalesRepsTable {
   employee_id: Generated<string | null>;
   /** Migration 0157: the rep's commission plan (one at a time). */
   commission_plan_id: Generated<string | null>;
+  /** Migration 0158: the rep's van (a warehouse of kind 'van'), one rep per van. */
+  van_warehouse_id: Generated<string | null>;
   is_active: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;

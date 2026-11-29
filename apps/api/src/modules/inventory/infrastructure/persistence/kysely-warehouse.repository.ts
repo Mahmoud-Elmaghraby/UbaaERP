@@ -13,6 +13,8 @@ function toDomain(row: Selectable<WarehousesTable>): Warehouse {
     address: row.address,
     branchId: row.branch_id,
     isActive: row.is_active,
+    kind: row.kind,
+    loadFromWarehouseId: row.load_from_warehouse_id,
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -40,6 +42,8 @@ export class KyselyWarehouseRepository implements WarehouseRepository {
         address: input.address ?? null,
         branch_id: input.branchId ?? (await mainBranchId(db)),
         is_active: input.isActive ?? true,
+        kind: input.kind ?? 'standard',
+        load_from_warehouse_id: input.kind === 'van' ? (input.loadFromWarehouseId ?? null) : null,
         custom_fields: JSON.stringify(input.customFields ?? {}),
       })
       .returningAll()
@@ -56,6 +60,8 @@ export class KyselyWarehouseRepository implements WarehouseRepository {
         ...(input.address !== undefined ? { address: input.address } : {}),
         ...(input.branchId !== undefined ? { branch_id: input.branchId ?? (await mainBranchId(db)) } : {}),
         ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.loadFromWarehouseId !== undefined ? { load_from_warehouse_id: input.loadFromWarehouseId } : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),
         updated_at: sql`now()`,
       })

@@ -422,7 +422,7 @@ function WarehouseField({
   );
 }
 
-function TransferLinesView({
+export function TransferLinesView({
   transfer,
   variants,
 }: {
@@ -499,7 +499,7 @@ function TransferLinesView({
   );
 }
 
-function ReceiveDialog({
+export function ReceiveDialog({
   transfer,
   open,
   onOpenChange,

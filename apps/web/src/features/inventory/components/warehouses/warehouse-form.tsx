@@ -30,7 +30,7 @@ import {
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useCreateWarehouse, useUpdateWarehouse } from '../../api/warehouses/queries';
 import { ApiError } from '../../../../lib/api-client';
-import { BranchField } from './warehouse-form-fields';
+import { BranchField, VanFields } from './warehouse-form-fields';
 
 const WAREHOUSE_ENTITY_TYPE = 'warehouse';
 
@@ -52,7 +52,7 @@ export function CreateWarehouseForm({ onDone }: { onDone: (warehouseId: string) 
   // CreateWarehouseDto's `customFields: z.record(z.unknown())` at the type level.
   const form = useForm<CreateWarehouseDto>({
     resolver: zodResolver(formSchema as z.ZodType<CreateWarehouseDto>),
-    defaultValues: { name: '', code: '', address: '', branchId: null, isActive: true, customFields: {} },
+    defaultValues: { name: '', code: '', address: '', branchId: null, isActive: true, kind: 'standard', loadFromWarehouseId: null, customFields: {} },
   });
 
   async function onSubmit(values: CreateWarehouseDto) {
@@ -123,6 +123,7 @@ export function CreateWarehouseForm({ onDone }: { onDone: (warehouseId: string) 
             </FormItem>
           )}
         />
+        <VanFields />
         <FormField
           control={form.control}
           name="isActive"
@@ -174,6 +175,8 @@ export function EditWarehouseForm({ warehouse, onDone }: { warehouse: WarehouseD
       address: warehouse.address ?? '',
       branchId: warehouse.branchId,
       isActive: warehouse.isActive,
+      kind: warehouse.kind,
+      loadFromWarehouseId: warehouse.loadFromWarehouseId,
       customFields: warehouse.customFields ?? {},
     },
   });
@@ -245,6 +248,7 @@ export function EditWarehouseForm({ warehouse, onDone }: { warehouse: WarehouseD
             </FormItem>
           )}
         />
+        <VanFields warehouseId={warehouse.id} />
         <FormField
           control={form.control}
           name="isActive"

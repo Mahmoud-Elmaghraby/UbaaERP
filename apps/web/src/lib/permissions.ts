@@ -16,6 +16,8 @@ export const INV = {
   landedCostsManage: 'inventory.landed_costs.manage',
   reportsView: 'inventory.reports.view',
   settingsManage: 'inventory.settings.manage',
+  /** Migration 0158: a rep's own van — load requests, receipt, the van's stock. */
+  vanUse: 'inventory.van.use',
 } as const;
 
 /** Sales and Purchases keys (migration 0117). Mirrors apps/api/src/shared/auth/trade-permissions.ts. */

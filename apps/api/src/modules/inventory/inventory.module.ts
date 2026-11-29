@@ -69,6 +69,7 @@ import { StockTransfersService } from './application/services/stock-transfers.se
 import { StockAdjustmentsService } from './application/services/stock-adjustments.service';
 import { InventoryValuationEventsService } from './application/services/inventory-valuation-events.service';
 import { StockTransfersController } from './presentation/stock-transfers.controller';
+import { VanLoadsController } from './presentation/van-loads.controller';
 import {
   StockAdjustmentReasonsController,
   StockAdjustmentsController,
@@ -116,6 +117,7 @@ import { InventoryLedgerChecks } from './infrastructure/inventory-ledger-checks'
     ProductUnitsController,
     InventoryReportsController,
     StockTransfersController,
+    VanLoadsController,
     StockAdjustmentsController,
     StockAdjustmentReasonsController,
     ProductImagesController,

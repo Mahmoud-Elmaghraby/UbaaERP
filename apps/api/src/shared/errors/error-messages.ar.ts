@@ -902,6 +902,16 @@ export const AR_MESSAGES: Record<string, string> = {
   'PURCHASE_INVOICE.VOID_NOT_DIRECT': 'الفاتورة {number} ما دخّلتش البضاعة بنفسها (ليها إذن استلام منفصل) — رجّع البضاعة بمرتجع من الاستلام.',
   'PURCHASE_INVOICE.VOID_HAS_RETURNS': 'بضاعة الفاتورة {number} اترجّع منها قبل كده ({returnNumber}) — كمّل بمرتجع للباقي.',
   'PURCHASE_INVOICE.VOID_HAS_LANDED_COSTS': 'على بضاعة الفاتورة {number} مصاريف شراء إضافية — مينفعش تتلغي تلقائي، اعمل مرتجع.',
+
+  // ---- the rep's van (migration 0158) ----
+  'WAREHOUSE.LOAD_FROM_VAN_ONLY': 'مخزن التحميل بيتحدد لعربية مندوب بس.',
+  'WAREHOUSE.LOAD_FROM_INVALID': 'المخزن "{name}" مينفعش تتحمّل منه عربية — لازم يكون مخزن عادي شغال، مش عربية.',
+  'WAREHOUSE.KIND_LOCKED': 'نوع المخزن "{name}" مينفعش يتغير، لأن عليه حركات مخزون أو مربوط بمندوب.',
+  'VAN_LOAD.NO_VAN': 'مفيش عربية مربوطة بيك — اربط المندوب بعربيته من شاشة المندوبين.',
+  'VAN_LOAD.NOT_A_VAN': 'المخزن ده مش عربية مندوب.',
+  'VAN_LOAD.NO_SOURCE': 'العربية "{name}" مش محدد لها مخزن تتحمّل منه — حدده في بيانات العربية أو اختار المخزن في الطلب.',
+  'SALES_REP.VAN_NOT_A_VAN': 'المخزن المختار مش من نوع «عربية».',
+  'SALES_REP.VAN_TAKEN': 'العربية دي مربوطة بمندوب تاني.',
 };
 
 /** Fallback text for a `code` with no catalog entry — see file header. */

@@ -187,3 +187,32 @@ export const createStockAdjustmentSchema = z.object({
 export type CreateStockAdjustmentDto = z.infer<typeof createStockAdjustmentSchema>;
 export const updateStockAdjustmentSchema = createStockAdjustmentSchema.omit({ post: true }).partial();
 export type UpdateStockAdjustmentDto = z.infer<typeof updateStockAdjustmentSchema>;
+
+/**
+ * Migration 0158: the rep's van. A load request is a draft transfer into the van; the storekeeper
+ * dispatches it like any transfer, the rep confirms receipt (POST /van-loads/:id/receive).
+ */
+export const repVanSchema = z.object({
+  warehouseId: z.string().uuid(),
+  warehouseName: z.string(),
+  branchId: z.string().uuid(),
+  isActive: z.boolean(),
+  loadFromWarehouseId: z.string().uuid().nullable(),
+  salesRepId: z.string().uuid(),
+  salesRepName: z.string(),
+});
+export type RepVanDto = z.infer<typeof repVanSchema>;
+
+export const createVanLoadSchema = z.object({
+  /** Staff only: the van to load. A rep always loads his own van. */
+  vanWarehouseId: z.string().uuid().optional(),
+  /** Defaults to the van's «load from» warehouse. */
+  fromWarehouseId: z.string().uuid().optional(),
+  transferDate: isoDate.nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
+  lines: z.array(stockTransferLineInputSchema).min(1).max(1000),
+});
+export type CreateVanLoadDto = z.infer<typeof createVanLoadSchema>;
+
+export const updateVanLoadSchema = createVanLoadSchema.omit({ vanWarehouseId: true }).partial();
+export type UpdateVanLoadDto = z.infer<typeof updateVanLoadSchema>;

@@ -15,6 +15,9 @@ export const salesRepSchema = z.object({
   /** Migration 0157: the rep's commission plan (one at a time). */
   commissionPlanId: z.string().uuid().nullable().default(null),
   commissionPlanName: z.string().nullable().default(null),
+  /** Migration 0158: the rep's van (a warehouse of kind 'van'). */
+  vanWarehouseId: z.string().uuid().nullable().default(null),
+  vanWarehouseName: z.string().nullable().default(null),
   isActive: z.boolean(),
 });
 export type SalesRepDto = z.infer<typeof salesRepSchema>;
@@ -27,6 +30,8 @@ export const saveSalesRepSchema = z.object({
   employeeId: z.string().uuid().nullable().optional(),
   /** Left out → unchanged. */
   commissionPlanId: z.string().uuid().nullable().optional(),
+  /** Left out → unchanged. */
+  vanWarehouseId: z.string().uuid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type SaveSalesRepDto = z.infer<typeof saveSalesRepSchema>;

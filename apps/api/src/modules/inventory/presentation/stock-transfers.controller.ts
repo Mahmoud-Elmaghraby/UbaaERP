@@ -43,7 +43,7 @@ import { moneyToDto } from './money.mapper';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
-function withLinesToDto(transfer: StockTransferWithLines, showCost: boolean): StockTransferWithLinesDto {
+export function withLinesToDto(transfer: StockTransferWithLines, showCost: boolean): StockTransferWithLinesDto {
   return stockTransferWithLinesSchema.parse({
     ...transfer,
     lines: transfer.lines.map((line) => ({

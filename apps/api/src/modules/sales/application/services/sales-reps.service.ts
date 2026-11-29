@@ -37,9 +37,15 @@ export class SalesRepsService {
       // Left out → unchanged (a client that doesn't know the field must not drop the link).
       ...(input.employeeId === undefined ? {} : { employee_id: input.employeeId }),
       ...(input.commissionPlanId === undefined ? {} : { commission_plan_id: input.commissionPlanId }),
+      ...(input.vanWarehouseId === undefined ? {} : { van_warehouse_id: input.vanWarehouseId }),
       is_active: input.isActive ?? true,
     };
     const repId = id ?? randomUUID();
+    if (input.vanWarehouseId) {
+      const van = await db.selectFrom('warehouses').select('kind').where('id', '=', input.vanWarehouseId).executeTakeFirst();
+      if (!van) throw entityNotFound('WAREHOUSE', input.vanWarehouseId);
+      if (van.kind !== 'van') throw new BusinessRuleError('The warehouse is not a van.', { code: 'SALES_REP.VAN_NOT_A_VAN' });
+    }
     try {
       if (id) {
         const updated = await db.updateTable('sales_reps').set({ ...values, updated_at: new Date() }).where('id', '=', id).executeTakeFirst();
@@ -49,6 +55,9 @@ export class SalesRepsService {
       }
     } catch (err) {
       if (isPostgresUniqueViolation(err)) {
+        if (constraintOf(err) === 'sales_reps_van_warehouse_idx') {
+          throw new BusinessRuleError('This van is already linked to another sales rep.', { code: 'SALES_REP.VAN_TAKEN' });
+        }
         if (constraintOf(err) === 'sales_reps_employee_idx') {
           throw new BusinessRuleError('This employee is already linked to another sales rep.', { code: 'SALES_REP.EMPLOYEE_TAKEN' });
         }
@@ -58,6 +67,7 @@ export class SalesRepsService {
         if (constraintOf(err).includes('employee')) {
           throw new BusinessRuleError('The selected employee does not exist.', { code: 'SALES_REP.EMPLOYEE_NOT_FOUND' });
         }
+        if (constraintOf(err).includes('van_warehouse')) throw entityNotFound('WAREHOUSE', input.vanWarehouseId ?? '');
         if (constraintOf(err).includes('commission_plan')) throw entityNotFound('COMMISSION_PLAN', input.commissionPlanId ?? '');
         throw new BusinessRuleError('The selected user does not exist.', { code: 'SALES_REP.USER_NOT_FOUND' });
       }
@@ -87,8 +97,9 @@ export class SalesRepsService {
       .leftJoin('users as u', 'u.id', 'r.user_id')
       .leftJoin('employees as e', 'e.id', 'r.employee_id')
       .leftJoin('commission_plans as cp', 'cp.id', 'r.commission_plan_id')
+      .leftJoin('warehouses as w', 'w.id', 'r.van_warehouse_id')
       .selectAll('r')
-      .select(['u.full_name as user_name', 'e.full_name as employee_name', 'cp.name as commission_plan_name']);
+      .select(['u.full_name as user_name', 'e.full_name as employee_name', 'cp.name as commission_plan_name', 'w.name as van_warehouse_name']);
   }
 }
 
@@ -127,6 +138,8 @@ function toDto(row: {
   employee_name: string | null;
   commission_plan_id: string | null;
   commission_plan_name: string | null;
+  van_warehouse_id: string | null;
+  van_warehouse_name: string | null;
   is_active: boolean;
 }): SalesRepDto {
   return {
@@ -140,6 +153,8 @@ function toDto(row: {
     employeeName: row.employee_name,
     commissionPlanId: row.commission_plan_id,
     commissionPlanName: row.commission_plan_name,
+    vanWarehouseId: row.van_warehouse_id,
+    vanWarehouseName: row.van_warehouse_name,
     isActive: row.is_active,
   };
 }

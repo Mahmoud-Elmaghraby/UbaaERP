@@ -72,6 +72,7 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
   - **Cheques:** received and issued registers under Treasury (`/treasury/cheques`); collect / bounce / endorse; corrections (0156): undo a collection / clearing, re-present a bounced cheque, bounce an issued cheque, edit number / bank / due date, and each cheque's history («السجل»).
   - **Sales reps** (`/sales/sales-reps`), with an optional link to an employee (0131).
   - **Reps' commissions (0157)** (`/sales/commissions`, setup at `/sales/commissions/setup`): plans — a fixed % or tiers on the monthly target's achievement (the reached tier's rate on the whole amount), on invoiced sales net of returns or on collections (pre-tax share); one plan per rep; monthly targets per rep (copy from last month). The monthly sheet (CS-) is computed from the books with a drill-down to every counted invoice / credit note / receipt, takes hand adjustments with a reason, is approved from the month's last day (recomputed first, refused as stale if anything moved) and booked Dr commission expense / Cr commissions payable. Reps linked to an active employee while HR is on are paid with the payroll (a read-only 'commission' pay adjustment in the first open payroll month); the others from a treasury (CMP-, voidable). Excel export. Permissions `sales.commissions.view / manage / approve`.
+  - **Reps' vans, part 1 (0158, switch «عربيات المناديب» `sales.vans`, off by default):** a warehouse of kind «عربية مندوب» with a «load from» warehouse; the rep form links one rep to one van (`sales_reps.van_warehouse_id`). The rep (`inventory.van.use`, no storekeeper keys) works from «عربيتي» (`/inventory/my-van`): the van's stock, his load requests (a draft transfer from the load-from warehouse into his van, `/van-loads`), and «تأكيد الاستلام» once dispatched (a short line is written off like any transfer). The storekeeper sees the requests as drafts in «التحويلات» and edits / dispatches them there. A rep only ever reaches his own van; a warehouse's kind is locked after its first movement or while a rep holds it.
   - **Marketplace channels:** Jumia / Amazon / Noon, channel price lists, settlements with fees and refunds.
   - **POS** (`/sales/pos`):
     - sessions per warehouse and treasury, opening float, X/Z reports;
@@ -144,8 +145,7 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
 - **Desktop:** Electron app, installer, logs, repair, pre-upgrade dump.
 
 ## Not built yet (main items)
-- Rep commissions and targets.
-- The van as a warehouse.
+- The van as a warehouse, parts 2–3: selling from the van with «collect now» on the invoice, van returns, and the rep's settlement (VS-). Part 1 is built (0158, below).
 - Fleet.
 - Manufacturing (dropped for now).
 - The mobile apps and the mobile-readiness API.

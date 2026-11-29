@@ -14,7 +14,10 @@
 
    For each one: benchmark, discuss the design, build, test, deliver. See [06-gap-tracker.md](06-gap-tracker.md).
 2. ~~**Reps:** commissions (a fixed % or tiers), monthly targets, a commission report, a payroll link, commission expense / payable accounts~~ (done 2026-11-29, 0157). Later, if wanted: commission by product category or margin, quarterly targets, team / manager overrides, clawback of a collection voided after approval, a rep's own view of their commission.
-3. **The rep's van as a warehouse:** loading from the main warehouse and an end-of-day count.
+3. **The rep's van as a warehouse** (design agreed 2026-11-30, see 07), in three deliveries:
+   1. ~~The van as a warehouse, the rep ↔ van link, load request → dispatch → receipt, «عربيتي»~~ (done 2026-11-30, 0158).
+   2. Selling from the van: the rep sells only from his van, «collect now» on the invoice (cash / part / cheque, the rest on account, into the rep's custody), van returns (sellable back to the van, damaged to its damaged location).
+   3. The rep's settlement (VS-): stock expected vs counted + unload, cash expected vs counted + hand-over, shortage on the rep (loan) or expense, the «unload every day» setting, voiding.
 4. **Light fleet:**
    - a vehicle file (plate, licence and insurance renewals, driver);
    - a maintenance log with reminders;

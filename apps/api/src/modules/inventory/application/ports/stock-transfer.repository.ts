@@ -20,6 +20,9 @@ export interface StockTransferLineRow {
 export interface StockTransferListFilter {
   status?: StockTransferStatus;
   warehouseId?: string;
+  /** Migration 0158: only loads into this van / into any van. */
+  toWarehouseId?: string;
+  toVansOnly?: boolean;
 }
 
 export interface StockTransferRepository {

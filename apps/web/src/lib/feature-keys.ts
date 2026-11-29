@@ -17,6 +17,8 @@ export const FEATURE_KEYS = {
   SALES_CHANNELS: 'sales.channels',
   SALES_INSTALLMENTS: 'sales.installments',
   SALES_REPS: 'sales.reps',
+  /** Migration 0158: reps' vans as warehouses. */
+  SALES_VANS: 'sales.vans',
   CHEQUES: 'cheques',
   POS: 'pos',
   INVENTORY_LANDED_COSTS: 'inventory.landed_costs',

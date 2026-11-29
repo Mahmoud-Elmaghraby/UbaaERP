@@ -52,6 +52,8 @@ const DOCUMENTS: Record<string, DocTable> = {
   'stock-adjustments': { table: 'stock_adjustments', scope: 'warehouse' },
   'stock-counts': { table: 'stock_counts', scope: 'warehouse' },
   'stock-transfers': { table: 'stock_transfers', scope: 'transfer' },
+  // Migration 0158: a van load is a transfer; the rep acts on it from the van's (destination) branch.
+  'van-loads': { table: 'stock_transfers', scope: 'transfer' },
 };
 
 const PRINT_TYPES: Record<string, string> = {
@@ -188,7 +190,7 @@ export class BranchAccessInterceptor implements NestInterceptor {
     }
     const doc = docKey ? DOCUMENTS[docKey] : undefined;
     if (doc && docId && UUID.test(docId)) {
-      const action = segments[0] === 'stock-transfers' ? segments[2] : undefined;
+      const action = segments[0] === 'stock-transfers' ? segments[2] : segments[0] === 'van-loads' ? 'van' : undefined;
       if (!(await this.documentAllowed(db, doc, docId, allowed, action, request.method))) throw denied();
     }
 
@@ -247,6 +249,7 @@ export class BranchAccessInterceptor implements NestInterceptor {
         .executeTakeFirst();
       if (!row) return true; // the handler answers 404
       if (action === 'receive') return allowed.includes(row.to_branch);
+      if (action === 'van') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
       if (method === 'GET') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
       return allowed.includes(row.from_branch);
     }

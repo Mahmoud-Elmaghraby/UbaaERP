@@ -44,7 +44,7 @@ import { InventoryEventPublisher } from '../infrastructure/events/inventory-even
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
-function stockLevelToDto(level: StockLevel, showCost = true): StockLevelDto {
+export function stockLevelToDto(level: StockLevel, showCost = true): StockLevelDto {
   return stockLevelSchema.parse({
     id: level.id,
     productVariantId: level.productVariantId,

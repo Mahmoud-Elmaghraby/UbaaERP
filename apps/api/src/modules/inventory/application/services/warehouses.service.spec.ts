@@ -22,6 +22,8 @@ function makeWarehouse(overrides: Partial<Warehouse> = {}): Warehouse {
     address: null,
     branchId: null,
     isActive: true,
+    kind: 'standard',
+    loadFromWarehouseId: null,
     customFields: {},
     createdAt: new Date('2026-01-01T00:00:00Z'),
     updatedAt: new Date('2026-01-01T00:00:00Z'),
@@ -137,15 +139,18 @@ describe('WarehousesService', () => {
   });
 
   describe('update()', () => {
+    beforeEach(() => repository.findById.mockResolvedValue(makeWarehouse()));
+
     it('returns the updated warehouse on success', async () => {
       const warehouse = makeWarehouse({ name: 'Renamed' });
       repository.update.mockResolvedValue(warehouse);
 
       await expect(service.update(FAKE_DB, 'wh-1', { name: 'Renamed' })).resolves.toBe(warehouse);
+      expect(repository.update).toHaveBeenCalledWith(FAKE_DB, 'wh-1', { name: 'Renamed', kind: 'standard', loadFromWarehouseId: null });
     });
 
-    it('throws NotFoundError when the repository returns null', async () => {
-      repository.update.mockResolvedValue(null);
+    it('throws NotFoundError when the warehouse does not exist', async () => {
+      repository.findById.mockResolvedValue(null);
 
       await expect(service.update(FAKE_DB, 'missing', { name: 'X' })).rejects.toThrow(NotFoundError);
     });
@@ -154,6 +159,48 @@ describe('WarehousesService', () => {
       repository.update.mockRejectedValue(uniqueViolation());
 
       await expect(service.update(FAKE_DB, 'wh-1', { name: 'X', code: 'DUP' })).rejects.toThrow(ConflictError);
+    });
+  });
+
+  describe('vans (migration 0158)', () => {
+    it('refuses a load source on a plain warehouse', async () => {
+      await expect(service.create(FAKE_DB, { name: 'X', code: 'X', loadFromWarehouseId: 'wh-main' })).rejects.toMatchObject({
+        code: 'WAREHOUSE.LOAD_FROM_VAN_ONLY',
+      });
+    });
+
+    it('refuses another van as the load source', async () => {
+      repository.findById.mockResolvedValue(makeWarehouse({ id: 'van-2', kind: 'van' }));
+      await expect(
+        service.create(FAKE_DB, { name: 'Van', code: 'VAN1', kind: 'van', loadFromWarehouseId: 'van-2' }),
+      ).rejects.toMatchObject({ code: 'WAREHOUSE.LOAD_FROM_INVALID' });
+    });
+
+    it('refuses an inactive load source', async () => {
+      repository.findById.mockResolvedValue(makeWarehouse({ id: 'wh-main', isActive: false }));
+      await expect(
+        service.create(FAKE_DB, { name: 'Van', code: 'VAN1', kind: 'van', loadFromWarehouseId: 'wh-main' }),
+      ).rejects.toMatchObject({ code: 'WAREHOUSE.LOAD_FROM_INVALID' });
+    });
+
+    it('creates a van loaded from a plain warehouse', async () => {
+      repository.findById.mockResolvedValue(makeWarehouse({ id: 'wh-main' }));
+      repository.create.mockResolvedValue(makeWarehouse({ id: 'van-1', kind: 'van', loadFromWarehouseId: 'wh-main' }));
+      locations.create.mockResolvedValue(makeLocation({ warehouseId: 'van-1' }));
+      const input = { name: 'Van', code: 'VAN1', kind: 'van' as const, loadFromWarehouseId: 'wh-main' };
+
+      await expect(service.create(FAKE_DB, input)).resolves.toMatchObject({ kind: 'van', loadFromWarehouseId: 'wh-main' });
+      expect(repository.create).toHaveBeenCalledWith(FAKE_TRX, input);
+    });
+
+    it('keeps the load source of a van when the update does not name one', async () => {
+      repository.findById.mockImplementation(async (_db, id) =>
+        id === 'van-1' ? makeWarehouse({ id: 'van-1', kind: 'van', loadFromWarehouseId: 'wh-main' }) : makeWarehouse({ id }),
+      );
+      repository.update.mockResolvedValue(makeWarehouse({ id: 'van-1', kind: 'van', name: 'Van 1' }));
+
+      await service.update(FAKE_DB, 'van-1', { name: 'Van 1' });
+      expect(repository.update).toHaveBeenCalledWith(FAKE_DB, 'van-1', { name: 'Van 1', kind: 'van', loadFromWarehouseId: 'wh-main' });
     });
   });
 

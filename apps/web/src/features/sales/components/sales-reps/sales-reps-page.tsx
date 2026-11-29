@@ -37,6 +37,7 @@ import {
 import { HR, SALES } from "../../../../lib/permissions";
 import { useEmployees } from "../../../hr/api/queries";
 import { useCommissionPlans } from "../../api/sales-reps/commissions";
+import { useWarehouses } from "../../../inventory/api/warehouses/queries";
 
 const NONE = "__none__";
 
@@ -90,6 +91,15 @@ export function SalesRepsPage() {
         accessorFn: (row) => row.commissionPlanName ?? "",
         cell: ({ row }) =>
           row.original.commissionPlanName ?? (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
+      {
+        id: "van",
+        header: t("salesReps.van"),
+        accessorFn: (row) => row.vanWarehouseName ?? "",
+        cell: ({ row }) =>
+          row.original.vanWarehouseName ?? (
             <span className="text-muted-foreground">—</span>
           ),
       },
@@ -160,6 +170,10 @@ function SalesRepDialog({
   );
   // Commission plans (migration 0157) — listed for whoever may set the reps up.
   const { data: plans } = useCommissionPlans(value !== null);
+  // The rep's van (migration 0158) — only while the vans switch is on.
+  const vansOn = hasFeature("sales.vans");
+  const { data: warehouses } = useWarehouses();
+  const { data: allReps } = useSalesReps();
   const existing = value && value !== "new" ? value : null;
   const blank = {
     code: "",
@@ -168,6 +182,7 @@ function SalesRepDialog({
     userId: "",
     employeeId: "",
     planId: "",
+    vanId: "",
     isActive: true,
   };
   const [form, setForm] = useState(blank);
@@ -183,6 +198,7 @@ function SalesRepDialog({
             userId: existing.userId ?? "",
             employeeId: existing.employeeId ?? "",
             planId: existing.commissionPlanId ?? "",
+            vanId: existing.vanWarehouseId ?? "",
             isActive: existing.isActive,
           }
         : blank,
@@ -198,6 +214,24 @@ function SalesRepDialog({
     planOptions.unshift({
       id: existing.commissionPlanId,
       name: existing.commissionPlanName ?? existing.commissionPlanId,
+    });
+  }
+  // Vans nobody else holds (one rep per van).
+  const heldVans = new Set(
+    (allReps ?? [])
+      .filter((r) => r.id !== existing?.id && r.vanWarehouseId)
+      .map((r) => r.vanWarehouseId as string),
+  );
+  const vanOptions = (warehouses ?? [])
+    .filter((w) => w.kind === "van" && !heldVans.has(w.id))
+    .map((w) => ({ id: w.id, name: w.name }));
+  if (
+    existing?.vanWarehouseId &&
+    !vanOptions.some((v) => v.id === existing.vanWarehouseId)
+  ) {
+    vanOptions.unshift({
+      id: existing.vanWarehouseId,
+      name: existing.vanWarehouseName ?? existing.vanWarehouseId,
     });
   }
   const userOptions = (users ?? []).map((u) => ({
@@ -251,6 +285,9 @@ function SalesRepDialog({
           userId: form.userId || null,
           employeeId: form.employeeId || null,
           commissionPlanId: form.planId || null,
+          ...(vansOn || existing?.vanWarehouseId
+            ? { vanWarehouseId: form.vanId || null }
+            : {}),
           isActive: form.isActive,
         },
       });
@@ -391,6 +428,32 @@ function SalesRepDialog({
               {t("salesReps.userHint")}
             </p>
           </div>
+          {vansOn || existing?.vanWarehouseId ? (
+            <div className="grid gap-1.5">
+              <Label>{t("salesReps.van")}</Label>
+              <Select
+                value={form.vanId || NONE}
+                onValueChange={(id) =>
+                  setForm({ ...form, vanId: id === NONE ? "" : id })
+                }
+              >
+                <SelectTrigger aria-label={t("salesReps.van")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t("salesReps.noVan")}</SelectItem>
+                  {vanOptions.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t("salesReps.vanHint")}
+              </p>
+            </div>
+          ) : null}
           {existing ? (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox

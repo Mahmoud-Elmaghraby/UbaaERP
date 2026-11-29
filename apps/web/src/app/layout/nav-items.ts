@@ -120,6 +120,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { to: '/inventory/import', labelKey: 'inventory.tabs.import', permission: INV.productsManage },
           { to: '/inventory/labels', labelKey: 'inventory.tabs.labels', permission: INV.productsView },
           { to: '/inventory/stock', labelKey: 'inventory.tabs.stock', permission: INV.stockView },
+          { to: '/inventory/my-van', labelKey: 'vans.myVan.nav', permission: INV.vanUse, feature: 'sales.vans' },
           {
             to: '/inventory/transfers',
             labelKey: 'inventory.tabs.transfers',
