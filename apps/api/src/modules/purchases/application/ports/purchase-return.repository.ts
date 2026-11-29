@@ -12,6 +12,7 @@ export interface CreatePurchaseReturnRow {
   supplierId: string;
   warehouseId: string;
   sourcePurchaseInvoiceId: string | null;
+  sourceLocation?: 'stock' | 'damaged';
   returnDate: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;

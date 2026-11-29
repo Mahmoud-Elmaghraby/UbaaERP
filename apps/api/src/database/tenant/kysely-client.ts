@@ -1233,6 +1233,9 @@ export interface SalesReturnLinesTable {
   created_at: Generated<Date>;
   unit_of_measure_id: string | null;
   unit_factor: Generated<string>;
+  /** Migration 0154 (gap #88): the goods' condition and what happens to them. */
+  condition: Generated<string>;
+  disposition: Generated<string>;
 }
 
 export interface SalesCreditNotesTable {
@@ -1467,6 +1470,8 @@ export interface PurchaseReturnsTable {
   warehouse_id: string;
   /** Migration 0153: the invoice the return was made from, if any. */
   source_purchase_invoice_id: string | null;
+  /** Migration 0154 (gap #88): sellable stock (DEFAULT location) or the damaged location. */
+  source_location: Generated<string>;
   status: string;
   return_date: string | null;
   notes: string | null;

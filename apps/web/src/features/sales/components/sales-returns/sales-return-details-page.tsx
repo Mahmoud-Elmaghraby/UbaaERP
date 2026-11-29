@@ -266,7 +266,7 @@ export function SalesReturnDetailsPage() {
                             unitOfMeasureId={line.unitOfMeasureId}
                           />
                         </TableCell>
-                        <TableCell className="text-muted-foreground">{line.reason ?? '—'}</TableCell>
+                        <TableCell className="text-muted-foreground">{[line.condition && line.condition !== 'sellable' ? `${t(`sales.salesReturns.condition.${line.condition}`)} — ${t(`sales.salesReturns.disposition.${line.disposition}`)}` : null, line.reason].filter(Boolean).join(' · ') || '—'}</TableCell>
                       </TableRow>
                     );
                   })}

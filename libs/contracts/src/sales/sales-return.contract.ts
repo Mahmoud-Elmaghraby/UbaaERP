@@ -14,6 +14,9 @@ export const salesReturnLineSchema = z.object({
   reason: z.string().nullable(),
   notes: z.string().nullable(),
   createdAt: z.coerce.date(),
+  /** Migration 0154 (gap #88). */
+  condition: z.enum(['sellable', 'damaged', 'expired']).default('sellable'),
+  disposition: z.enum(['restock', 'quarantine', 'write_off']).default('restock'),
 });
 export type SalesReturnLineDto = z.infer<typeof salesReturnLineSchema>;
 
@@ -55,6 +58,9 @@ export type SalesReturnConfirmationDto = z.infer<typeof salesReturnConfirmationS
 export const createSalesReturnLineSchema = z.object({
   deliveryLineId: z.string().uuid(),
   quantityReturned: z.number().positive(),
+  /** Gap #88: omitted = sellable (back to stock). Damaged / expired: 'quarantine' (default, the damaged location) or 'write_off'. */
+  condition: z.enum(['sellable', 'damaged', 'expired']).optional(),
+  disposition: z.enum(['restock', 'quarantine', 'write_off']).optional(),
   reason: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
 });

@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
-import type { SalesReturnLine } from '../../domain/sales-return.entity';
+import type { SalesReturnLine, ReturnCondition, ReturnDisposition } from '../../domain/sales-return.entity';
 
 export interface CreateSalesReturnLineRow {
   deliveryLineId: string;
@@ -11,6 +11,9 @@ export interface CreateSalesReturnLineRow {
   /** Line unit (migration 0079); omitted = base unit, factor 1. */
   unitOfMeasureId?: string | null;
   unitFactor?: number;
+  /** Gap #88: defaults 'sellable' / 'restock'. */
+  condition?: ReturnCondition;
+  disposition?: ReturnDisposition;
 }
 
 export interface SalesReturnLineRepository {

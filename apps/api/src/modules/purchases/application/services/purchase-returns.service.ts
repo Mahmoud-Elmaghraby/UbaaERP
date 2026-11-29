@@ -30,6 +30,7 @@ import type { ReturnSourceFilter } from '../ports/purchase-return-line.repositor
 import { PRODUCT_TRACKING_READER, type ProductTrackingReader } from '../ports/product-tracking.reader';
 import { ProductUnitResolver } from '../../../../shared/catalog/product-unit-resolver';
 import { hasDraftReference } from '../../../../shared/numbering/draft-reference';
+import { DAMAGED_LOCATION_CODE } from '../../../../shared/catalog/stock-locations';
 import { PurchaseDebitNotesService } from './purchase-debit-notes.service';
 import { BusinessRuleError, NotFoundError } from '../errors';
 import { entityNotFound, statusChanged } from '../../../../shared/errors/entity-errors';
@@ -343,7 +344,7 @@ export class PurchaseReturnsService {
 
   private headerRow(
     header: ReturnHeader,
-    input: Pick<CreatePurchaseReturnInput, 'returnDate' | 'notes' | 'customFields'>,
+    input: Pick<CreatePurchaseReturnInput, 'returnDate' | 'notes' | 'customFields' | 'sourceLocation'>,
     lines: PlannedLine[],
   ): Omit<CreatePurchaseReturnRow, 'returnNumber'> {
     const receipts = new Set(lines.map((line) => line.goodsReceiptId));
@@ -351,6 +352,7 @@ export class PurchaseReturnsService {
       supplierId: header.supplierId,
       warehouseId: header.warehouseId,
       sourcePurchaseInvoiceId: header.sourcePurchaseInvoiceId,
+      sourceLocation: input.sourceLocation ?? 'stock',
       // The one receipt every line comes from, when there is one (the list's receipt column).
       goodsReceiptId: receipts.size === 1 ? [...receipts][0]! : null,
       returnDate: input.returnDate ?? null,
@@ -439,6 +441,20 @@ export class PurchaseReturnsService {
         receiptById.set(receiptId, receipt);
       }
       const toBase = (quantity: number, factor: number) => Math.round(quantity * factor * 10_000) / 10_000;
+      // Gap #88: from the damaged location when asked (expired goods going back to the maker), else sellable stock.
+      let locationId: string | undefined;
+      if (current.sourceLocation === 'damaged') {
+        const damaged = await trx
+          .selectFrom('warehouse_locations')
+          .select('id')
+          .where('warehouse_id', '=', current.warehouseId)
+          .where('code', '=', DAMAGED_LOCATION_CODE)
+          .executeTakeFirst();
+        if (!damaged) {
+          throw new BusinessRuleError('This warehouse has no damaged / expired goods yet.', { code: 'PURCHASE_RETURN.NO_DAMAGED_STOCK' });
+        }
+        locationId = damaged.id;
+      }
       // Expired stock may go back to the supplier, so expiry is not checked here; picked lots must be in stock.
       await this.stockChecker.assertAvailable(
         trx,
@@ -448,7 +464,7 @@ export class PurchaseReturnsService {
           quantity: toBase(line.quantityReturned, line.unitFactor),
           ...(line.lots.length > 0 ? { lots: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: toBase(lot.quantity, line.unitFactor) })) } : {}),
         })),
-        { blockExpired: false, errorCode: 'PURCHASE_RETURN.INSUFFICIENT_STOCK' },
+        { blockExpired: false, errorCode: 'PURCHASE_RETURN.INSUFFICIENT_STOCK', ...(locationId ? { locationId } : {}) },
       );
       const updated = await this.returns.updateStatus(trx, id, 'confirmed', 'draft');
       if (!updated) throw statusChanged('PURCHASE_RETURN', id);
@@ -472,6 +488,8 @@ export class PurchaseReturnsService {
         metadata: {
           goodsReceiptId: updated.goodsReceiptId,
           warehouseId: current.warehouseId,
+          // Gap #88: the location the goods leave from (DEFAULT when absent).
+          ...(current.sourceLocation === 'damaged' ? { locationCode: DAMAGED_LOCATION_CODE } : {}),
           returnNumber: updated.returnNumber,
           returnDate: updated.returnDate,
           lines: lines.map((line) => {

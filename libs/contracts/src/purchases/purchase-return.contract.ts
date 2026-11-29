@@ -37,6 +37,8 @@ export const purchaseReturnSchema = z.object({
   warehouseId: z.string().uuid(),
   /** The invoice the return was made from, if any. */
   sourcePurchaseInvoiceId: z.string().uuid().nullable().optional(),
+  /** Migration 0154 (gap #88): sellable stock or the warehouse's damaged location. */
+  sourceLocation: z.enum(['stock', 'damaged']).default('stock'),
   status: purchaseReturnStatusSchema,
   returnDate: z.string().nullable(),
   notes: z.string().nullable(),
@@ -78,6 +80,8 @@ export const createPurchaseReturnSchema = z.object({
   warehouseId: z.string().uuid().optional(),
   sourcePurchaseInvoiceId: z.string().uuid().optional(),
   goodsReceiptId: z.string().uuid().optional(),
+  /** Gap #88: where in the warehouse the goods leave from — sellable stock (default) or the damaged location. */
+  sourceLocation: z.enum(['stock', 'damaged']).optional(),
   lines: z.array(createPurchaseReturnLineSchema).min(1),
   returnDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),

@@ -12,6 +12,7 @@ import {
 } from '../ports/sales-return-line.repository';
 import { DELIVERY_REPOSITORY, type DeliveryRepository } from '../ports/delivery.repository';
 import { DELIVERY_LINE_REPOSITORY, type DeliveryLineRepository } from '../ports/delivery-line.repository';
+import { resolveReturnHandling } from '../../domain/sales-return.entity';
 import type {
   SalesReturn,
   SalesReturnWithLines,
@@ -168,6 +169,18 @@ export class SalesReturnsService {
       }
     }
 
+    // Gap #88: each line's condition and disposition (sellable goods are restocked; damaged / expired never are).
+    const handling = input.lines.map((line, index) => {
+      const resolved = resolveReturnHandling(line.condition, line.disposition);
+      if (!resolved) {
+        throw new BusinessRuleError(`Line ${index + 1}: sellable goods go back to stock; damaged or expired goods never do.`, {
+          code: 'SALES_RETURN.INVALID_DISPOSITION',
+          params: { line: index + 1 },
+        });
+      }
+      return resolved;
+    });
+
     try {
       return await withTransaction(db, async (trx) => {
         const allocated = await this.numberingSequences.allocateNext(trx, 'sales_return', null);
@@ -181,7 +194,7 @@ export class SalesReturnsService {
         });
 
         const createdLines = [];
-        for (const line of input.lines) {
+        for (const [index, line] of input.lines.entries()) {
           const deliveryLine = deliveryLineById.get(line.deliveryLineId)!;
           createdLines.push(
             await this.lines.create(trx, salesReturn.id, {
@@ -192,6 +205,7 @@ export class SalesReturnsService {
               notes: line.notes ?? null,
               unitOfMeasureId: deliveryLine.unitOfMeasureId,
               unitFactor: deliveryLine.unitFactor,
+              ...handling[index]!,
             }),
           );
         }
@@ -297,6 +311,9 @@ export class SalesReturnsService {
             productVariantId: line.productVariantId,
             // Base units for Inventory (line quantity is in the line's own unit).
             quantity: Math.round(line.quantityReturned * line.unitFactor * 10_000) / 10_000,
+            // Gap #88: where the goods go — sellable stock, the damaged location, or written off.
+            condition: line.condition,
+            disposition: line.disposition,
           })),
         },
         occurredAt: new Date(),

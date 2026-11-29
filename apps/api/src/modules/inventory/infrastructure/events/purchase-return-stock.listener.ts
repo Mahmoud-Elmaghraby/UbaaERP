@@ -30,6 +30,8 @@ interface PurchaseReturnConfirmedLine {
 }
 
 interface PurchaseReturnConfirmedMetadata {
+  /** Gap #88: the warehouse location the goods leave from; absent = DEFAULT (sellable stock). */
+  locationCode?: string;
   /** The one receipt of an older / single-receipt return; null when its lines span several (then per line). */
   goodsReceiptId: string | null;
   warehouseId: string;
@@ -97,8 +99,8 @@ export class PurchaseReturnStockListener {
 
     try {
       const warehouseLocations = await this.locations.listByWarehouseId(db, metadata.warehouseId);
-      const defaultLocation = warehouseLocations.find((location) => location.code === DEFAULT_LOCATION_CODE);
-      if (!defaultLocation) {
+      const sourceLocation = warehouseLocations.find((location) => location.code === (metadata.locationCode ?? DEFAULT_LOCATION_CODE));
+      if (!sourceLocation) {
         throw new Error(`Warehouse "${metadata.warehouseId}" has no default location — cannot return stock.`);
       }
 
@@ -141,7 +143,7 @@ export class PurchaseReturnStockListener {
               : [];
           const pieces = await this.stockMovements.planOutgoingLots(trx, {
             productVariantId: line.productVariantId,
-            locationId: defaultLocation.id,
+            locationId: sourceLocation.id,
             quantity: line.quantity,
             ...(line.lots?.length ? { requested: line.lots } : { preferredLotIds: receivedLots.map((lot) => lot.stockLotId) }),
             blockExpired: false,
@@ -149,7 +151,7 @@ export class PurchaseReturnStockListener {
           for (const piece of pieces ?? [{ lotId: undefined, quantity: line.quantity }]) {
             const movement = await this.stockMovements.recordMovement(trx, {
               productVariantId: line.productVariantId,
-              locationId: defaultLocation.id,
+              locationId: sourceLocation.id,
               movementType: 'out',
               quantity: piece.quantity,
               lotId: piece.lotId,

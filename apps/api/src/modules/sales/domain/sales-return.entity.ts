@@ -8,7 +8,14 @@
  */
 export type SalesReturnStatus = 'draft' | 'confirmed' | 'cancelled';
 
+/** Gap #88 (migration 0154): the returned goods' condition, and what happens to them. */
+export type ReturnCondition = 'sellable' | 'damaged' | 'expired';
+/** restock → sellable stock; quarantine → the warehouse's damaged location; write_off → straight to the loss account. */
+export type ReturnDisposition = 'restock' | 'quarantine' | 'write_off';
+
 export interface SalesReturnLine {
+  condition: ReturnCondition;
+  disposition: ReturnDisposition;
   id: string;
   salesReturnId: string;
   deliveryLineId: string;
@@ -57,6 +64,10 @@ export interface SalesReturnConfirmation extends SalesReturnWithLines {
 
 /** productVariantId is always derived server-side from deliveryLineId, never taken from the caller. */
 export interface CreateSalesReturnLineInput {
+  /** Omitted = 'sellable' (back to stock). */
+  condition?: ReturnCondition;
+  /** Damaged / expired goods only: 'quarantine' (default) or 'write_off'. */
+  disposition?: ReturnDisposition;
   deliveryLineId: string;
   quantityReturned: number;
   reason?: string | null;
@@ -69,4 +80,15 @@ export interface CreateSalesReturnInput {
   returnDate?: string | null;
   notes?: string | null;
   customFields?: Record<string, unknown>;
+}
+
+/** A line's condition and disposition, defaulted and checked (sellable goods are restocked; others never are). */
+export function resolveReturnHandling(
+  condition: ReturnCondition | undefined,
+  disposition: ReturnDisposition | undefined,
+): { condition: ReturnCondition; disposition: ReturnDisposition } | null {
+  const c = condition ?? 'sellable';
+  if (c === 'sellable') return disposition === undefined || disposition === 'restock' ? { condition: c, disposition: 'restock' } : null;
+  const d = disposition ?? 'quarantine';
+  return d === 'restock' ? null : { condition: c, disposition: d };
 }

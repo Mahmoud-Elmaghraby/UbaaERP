@@ -20,6 +20,11 @@ import {
   FormLabel,
   FormMessage,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
   Table,
   TableBody,
@@ -46,15 +51,23 @@ import { SALES_RETURNS_PATH } from './sales-return-status';
 const SALES_RETURN_ENTITY_TYPE = 'sales_return';
 type HeaderFormValues = Omit<CreateSalesReturnDto, 'lines'>;
 
+type Condition = 'sellable' | 'damaged' | 'expired';
+type Disposition = 'quarantine' | 'write_off';
+
 interface LineDraft {
   quantity: string;
   reason: string;
+  /** Gap #88: the goods' condition; damaged / expired goods go to the damaged location or are written off. */
+  condition: Condition;
+  disposition: Disposition;
 }
+
+const EMPTY_DRAFT: LineDraft = { quantity: '0', reason: '', condition: 'sellable', disposition: 'quarantine' };
 type LineDrafts = Record<string, LineDraft>;
 
 function defaultDrafts(lines: ReturnableDeliveryLine[]): LineDrafts {
   const drafts: LineDrafts = {};
-  for (const line of lines) drafts[line.deliveryLineId] = { quantity: '0', reason: '' };
+  for (const line of lines) drafts[line.deliveryLineId] = { ...EMPTY_DRAFT };
   return drafts;
 }
 
@@ -70,6 +83,8 @@ function prepareLines(lines: ReturnableDeliveryLine[], drafts: LineDrafts): Crea
       deliveryLineId: line.deliveryLineId,
       quantityReturned: quantity,
       reason: draft.reason.trim() === '' ? undefined : draft.reason.trim(),
+      condition: draft.condition,
+      disposition: draft.condition === 'sellable' ? 'restock' : draft.disposition,
     });
   }
   return prepared.length > 0 ? prepared : null;
@@ -279,7 +294,7 @@ function ReturnWorksheet({
   const openLines = lines.filter((line) => line.remaining > 0);
 
   function update(lineId: string, patch: Partial<LineDraft>) {
-    const current = drafts[lineId] ?? { quantity: '0', reason: '' };
+    const current = drafts[lineId] ?? EMPTY_DRAFT;
     onChange({ ...drafts, [lineId]: { ...current, ...patch } });
   }
 
@@ -299,12 +314,13 @@ function ReturnWorksheet({
           <TableHead className="text-end">{t('sales.salesReturns.lineAlreadyReturned')}</TableHead>
           <TableHead className="text-end">{t('sales.salesReturns.lineReturnable')}</TableHead>
           <TableHead className="w-32">{t('sales.salesReturns.lineReturnNow')}</TableHead>
+          <TableHead className="w-44">{t('sales.salesReturns.lineCondition')}</TableHead>
           <TableHead className="w-48">{t('sales.salesReturns.lineReason')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {openLines.map((line, index) => {
-          const draft = drafts[line.deliveryLineId] ?? { quantity: '0', reason: '' };
+          const draft = drafts[line.deliveryLineId] ?? EMPTY_DRAFT;
           const variant = variantIndex.get(line.productVariantId);
           const qty = (value: number) => (
             <QuantityWithUnit quantity={value} productVariantId={line.productVariantId} unitOfMeasureId={line.unitOfMeasureId} />
@@ -333,6 +349,36 @@ function ReturnWorksheet({
                   onFocus={(e) => e.target.select()}
                   onChange={(e) => update(line.deliveryLineId, { quantity: e.target.value })}
                 />
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-col gap-1">
+                  <Select value={draft.condition} onValueChange={(value) => update(line.deliveryLineId, { condition: value as Condition })}>
+                    <SelectTrigger className="h-9" aria-label={t('sales.salesReturns.lineCondition')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['sellable', 'damaged', 'expired'] as const).map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {t(`sales.salesReturns.condition.${value}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {draft.condition !== 'sellable' ? (
+                    <Select value={draft.disposition} onValueChange={(value) => update(line.deliveryLineId, { disposition: value as Disposition })}>
+                      <SelectTrigger className="h-8 text-xs" aria-label={t('sales.salesReturns.lineDisposition')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(['quarantine', 'write_off'] as const).map((value) => (
+                          <SelectItem key={value} value={value}>
+                            {t(`sales.salesReturns.disposition.${value}`)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : null}
+                </div>
               </TableCell>
               <TableCell>
                 <Input value={draft.reason} onChange={(e) => update(line.deliveryLineId, { reason: e.target.value })} />

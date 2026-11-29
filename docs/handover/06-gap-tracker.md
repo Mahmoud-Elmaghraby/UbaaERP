@@ -114,7 +114,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 85 | Sales | high | A | FEFO lots never written back to the delivery | **done** (no migration): a tracked line with no lots picked takes its FEFO lots when the delivery is confirmed (`StockAvailabilityChecker.planLots`, under the item locks, leaving out lots that deliveries still in the outbox will take), written on the delivery line and moved exactly by Inventory — POS and invoices that deliver included; delivery print shows lots with expiry; setting `sales.invoiceShowLots` prints them on the sales invoice |
 | 86 | Sales | high | A | No financial (non-stock) credit note | **done** 0142 |
 | 87 | Sales | high | A | Posted receipt can't be reversed | **done** 0141 |
-| 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | open |
+| 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | **done** 0154: each sales return line is sellable / damaged / expired; damaged and expired goods go to the warehouse's «تالف ومنتهي» location (DAMAGED, auto-created, never sold from) or are written off on arrival (Dr the «تالف / هالك» / «منتهي الصلاحية» reason's account, else the default adjustment account / Cr Inventory); purchase returns can take goods from the damaged location |
 | 89 | Sales | high | A | No bulk customer import | **done** |
 | 90 | Sales | med | B | No short-close for sales orders | open |
 | 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | open |

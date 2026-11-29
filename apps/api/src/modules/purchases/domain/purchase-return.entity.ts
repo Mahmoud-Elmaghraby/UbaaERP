@@ -6,6 +6,7 @@
  * the physical/operational return, not a financial debit note.
  */
 export type PurchaseReturnStatus = 'draft' | 'confirmed' | 'cancelled';
+export type PurchaseReturnSourceLocation = 'stock' | 'damaged';
 
 export interface PurchaseReturnLine {
   id: string;
@@ -41,6 +42,8 @@ export interface PurchaseReturn {
   warehouseId: string;
   /** The invoice the return was made from, if any. */
   sourcePurchaseInvoiceId: string | null;
+  /** Migration 0154 (gap #88): sellable stock, or the warehouse's damaged location (expired goods back to the maker). */
+  sourceLocation: PurchaseReturnSourceLocation;
   status: PurchaseReturnStatus;
   returnDate: string | null;
   notes: string | null;
@@ -78,6 +81,8 @@ export interface CreatePurchaseReturnInput {
   warehouseId?: string;
   sourcePurchaseInvoiceId?: string;
   goodsReceiptId?: string;
+  /** Gap #88: 'stock' (default) or 'damaged' — where in the warehouse the goods leave from. */
+  sourceLocation?: PurchaseReturnSourceLocation;
   lines: CreatePurchaseReturnLineInput[];
   returnDate?: string | null;
   notes?: string | null;

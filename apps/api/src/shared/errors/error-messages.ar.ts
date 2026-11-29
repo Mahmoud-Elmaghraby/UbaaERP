@@ -372,6 +372,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'PURCHASE_RETURN.AT_LEAST_ONE_LINE_REQUIRED': 'يجب أن يحتوي مرتجع الشراء على سطر واحد على الأقل.',
   'PURCHASE_RETURN.GOODS_RECEIPT_NOT_CONFIRMED':
     'إذن الاستلام "{id}" في حالة "{status}" — لا يمكن إرجاع بضاعة إلا مقابل إذن استلام مؤكد (وصل فعليًا إلى المخزون).',
+  'PURCHASE_RETURN.NO_DAMAGED_STOCK': 'المخزن ده مفيهوش بضاعة تالفة أو منتهية لسه.',
+  'SALES_RETURN.INVALID_DISPOSITION': 'السطر {line}: البضاعة السليمة بترجع للمخزون، والتالفة أو المنتهية لا.',
   'PURCHASE_RETURN.MISSING_SOURCE': 'اختار المورد (أو الفاتورة أو إذن الاستلام) اللي البضاعة راجعة له.',
   'PURCHASE_RETURN.AMBIGUOUS_SOURCE': 'حدد مصدرًا واحدًا للمرتجع: مورد أو فاتورة أو إذن استلام.',
   'PURCHASE_RETURN.WAREHOUSE_REQUIRED': 'اختار المخزن اللي البضاعة هتخرج منه.',

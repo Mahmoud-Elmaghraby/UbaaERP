@@ -5,7 +5,7 @@ import type {
   SalesReturnLineRepository,
   CreateSalesReturnLineRow,
 } from '../../application/ports/sales-return-line.repository';
-import type { SalesReturnLine } from '../../domain/sales-return.entity';
+import type { SalesReturnLine, ReturnCondition, ReturnDisposition } from '../../domain/sales-return.entity';
 
 function toDomain(row: Selectable<SalesReturnLinesTable>): SalesReturnLine {
   return {
@@ -19,6 +19,8 @@ function toDomain(row: Selectable<SalesReturnLinesTable>): SalesReturnLine {
     unitOfMeasureId: row.unit_of_measure_id,
     unitFactor: Number(row.unit_factor),
     createdAt: row.created_at,
+    condition: row.condition as ReturnCondition,
+    disposition: row.disposition as ReturnDisposition,
   };
 }
 
@@ -50,6 +52,8 @@ export class KyselySalesReturnLineRepository implements SalesReturnLineRepositor
         quantity_returned: String(input.quantityReturned),
         reason: input.reason,
         notes: input.notes,
+        condition: input.condition ?? 'sellable',
+        disposition: input.disposition ?? 'restock',
       })
       .returningAll()
       .executeTakeFirstOrThrow();

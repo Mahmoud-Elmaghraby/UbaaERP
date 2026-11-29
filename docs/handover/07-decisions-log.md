@@ -2,6 +2,12 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-29: Damaged and expired customer returns (#88)
+- **Condition per line:** sellable / damaged / expired (owner's pick, recommended). Sellable goods go back to sellable stock.
+- **Damaged / expired: both ways, chosen per line** (owner's pick after the benchmark): to the warehouse's «تالف ومنتهي» location, still stock at its cost and never sold from, like Odoo (returns into another internal location; scrap is a later step); or written off at once, like Zoho / Qoyod (credit-only items that never re-enter stock).
+- **Back to the supplier from the damaged location: yes, in #88** (recommended; Odoo returns to the vendor from any internal location). Matters for a sweets distributor: makers take expired goods back.
+- Not done: an expired lot does not pre-select «منتهي» on the return page yet; the damaged location is written off through a normal stock adjustment from that location.
+
 ## 2026-11-29: FEFO lots written on the delivery (#85)
 - **When:** at confirmation, in the same transaction (owner's pick, the recommended option): the delivery says exactly which lots left and Inventory takes those — like Odoo, whose FEFO reservation puts the lots on the delivery order. Not written back later.
 - **Old deliveries: not back-filled.** The owner chose a back-fill, then noted no customer runs on real data yet (Alomda is not live), so it was dropped as an unneeded step.

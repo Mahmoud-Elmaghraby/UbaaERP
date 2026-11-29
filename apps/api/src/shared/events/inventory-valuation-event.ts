@@ -45,7 +45,9 @@ export type InventoryValuationSource =
   | 'stock_transfer'
   | 'landed_cost'
   | 'purchase_invoice'
-  | 'purchase_debit_note';
+  | 'purchase_debit_note'
+  /** Gap #88: a customer return of damaged / expired goods written off on arrival. */
+  | 'sales_return';
 
 export interface InventoryValuationEntry {
   kind: InventoryValuationKind;

@@ -1,4 +1,4 @@
-# 05: Tenant migrations (0001 → 0153)
+# 05: Tenant migrations (0001 → 0154)
 
 Auto-discovered by filename and applied in order to every tenant schema (`pnpm --filter api db:migrate`). Provisioning a new tenant runs the same path. Never edit an applied migration; add the next number. 0033 does not exist (a number skipped early on). Each line below is the first line of the file's own doc comment: open the file for the full reason.
 
@@ -156,6 +156,7 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0151_purchase_discounts` | Gap #71: discount columns (type / percentage / fixed, the 0062 CHECK) on purchase orders, purchase invoices and their lines, plus a header `currency`; `settlement_discount_amount` on supplier payments and allocations; fills «خصم مكتسب» (code 53) into `purchase_allowances_account_id` where still empty. |
 | `0152_purchase_invoice_draft_numbers` | Gap #73: `purchase_invoice_draft_seq` — a draft purchase invoice takes a temporary reference `DRAFT-000123`; its official number is allocated when it is posted, so a deleted draft leaves no gap (drafts made before keep their number) |
 | `0153_flexible_purchase_returns` | Gap #72: a purchase return belongs to a supplier + warehouse (`supplier_id`, `warehouse_id`, `source_purchase_invoice_id`; `goods_receipt_id` optional) and its lines may come from several receipts; `purchase_return_lines.lots` (picked lots / serials); `purchase_return_draft_seq` — numbered at confirmation |
+| `0154_returned_goods_condition` | Gap #88: `sales_return_lines.condition` (sellable / damaged / expired) and `disposition` (restock / quarantine / write_off); `purchase_returns.source_location` (stock / damaged) |
 
 ## Groups
 | Range | Area |
@@ -174,4 +175,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0129–0132 | Stock movement date, branch dimension, rep ↔ employee, journal-line parties |
 | 0133–0140 | Accounting phase (gross profit, depreciation, posting accounts, amortisation, permission levels, custody, liability deductions) + attendance_tracked |
 | 0141–0145 | Corrections: payment void, financial credit / debit notes, purchase-invoice cancel, HR reversals |
-| 0146–0153 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns |
+| 0146–0154 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns |

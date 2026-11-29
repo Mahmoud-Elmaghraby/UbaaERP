@@ -67,7 +67,7 @@ import { PURCHASE_RETURNS_PATH, purchaseReturnStatusLabelKey } from './purchase-
 
 const PURCHASE_RETURN_ENTITY_TYPE = 'purchase_return';
 
-type HeaderFormValues = Omit<CreatePurchaseReturnDto, 'lines' | 'sourcePurchaseInvoiceId' | 'goodsReceiptId'>;
+type HeaderFormValues = Omit<CreatePurchaseReturnDto, 'lines' | 'sourcePurchaseInvoiceId' | 'goodsReceiptId' | 'sourceLocation'>;
 
 /** One item going back, as typed: the server spreads it over the supplier's receipts (gap #72). */
 interface ReturnLineDraft {
@@ -134,6 +134,8 @@ export function PurchaseReturnCreatePage({ editing }: { editing?: PurchaseReturn
 
   const [lines, setLines] = useState<ReturnLineDraft[]>(() => (editing ? linesOf(editing) : [newLine()]));
   const [linesError, setLinesError] = useState<string | null>(null);
+  // Gap #88: the goods leave sellable stock, or the damaged location (expired goods back to the maker).
+  const [sourceLocation, setSourceLocation] = useState<'stock' | 'damaged'>(editing?.sourceLocation ?? 'stock');
   const submitIntent = useRef<'draft' | 'confirm'>('draft');
 
   const formSchema = useMemo(() => {
@@ -237,6 +239,7 @@ export function PurchaseReturnCreatePage({ editing }: { editing?: PurchaseReturn
       returnDate: values.returnDate || undefined,
       notes: values.notes || undefined,
       customFields: values.customFields,
+      sourceLocation,
       lines: prepared,
     };
     if (submitIntent.current === 'confirm' && !(await confirmDialog(t('purchases.purchaseReturns.confirmConfirm')))) return;
@@ -344,6 +347,18 @@ export function PurchaseReturnCreatePage({ editing }: { editing?: PurchaseReturn
                       </FormItem>
                     )}
                   />
+                  <FormItem>
+                    <FormLabel>{t('purchases.purchaseReturns.sourceLocation')}</FormLabel>
+                    <Select value={sourceLocation} onValueChange={(value) => setSourceLocation(value as 'stock' | 'damaged')}>
+                      <SelectTrigger aria-label={t('purchases.purchaseReturns.sourceLocation')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="stock">{t('purchases.purchaseReturns.fromStock')}</SelectItem>
+                        <SelectItem value="damaged">{t('purchases.purchaseReturns.fromDamaged')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormItem>
                   <FormField
                     control={form.control}
                     name="returnDate"

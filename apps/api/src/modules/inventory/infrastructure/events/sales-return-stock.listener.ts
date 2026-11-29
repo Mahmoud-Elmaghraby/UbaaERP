@@ -15,10 +15,15 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
 import { moneyToDto } from '../../presentation/money.mapper';
+import { InventoryValuationEventsService, type ValuationEntryInput } from '../../application/services/inventory-valuation-events.service';
+import { DAMAGED_LOCATION_CODE, DAMAGED_LOCATION_NAME, WRITE_OFF_REASON_NAME } from '../../../../shared/catalog/stock-locations';
 
 interface SalesReturnConfirmedLine {
   productVariantId: string;
   quantity: number;
+  /** Gap #88 (absent on older events = sellable, restocked). */
+  condition?: 'sellable' | 'damaged' | 'expired';
+  disposition?: 'restock' | 'quarantine' | 'write_off';
 }
 
 interface SalesReturnConfirmedMetadata {
@@ -76,6 +81,7 @@ export class SalesReturnStockListener {
     @Inject(WAREHOUSE_LOCATION_REPOSITORY) private readonly locations: WarehouseLocationRepository,
     private readonly connections: TenantConnectionManager,
     private readonly outboxWriter: OutboxWriterService,
+    private readonly valuationEvents: InventoryValuationEventsService,
   ) {}
 
   /**
@@ -117,6 +123,14 @@ export class SalesReturnStockListener {
         }
 
         const movements = [];
+        // Gap #88: damaged / expired goods go to the warehouse's damaged location (made the first time it is needed);
+        // written-off ones leave it again at once, their cost to the matching reason's loss account.
+        let damagedLocationId: string | null = null;
+        const damagedLocation = async (): Promise<string> => {
+          damagedLocationId ??= await this.ensureDamagedLocation(trx, metadata.warehouseId, warehouseLocations);
+          return damagedLocationId;
+        };
+        const writeOffs: ValuationEntryInput[] = [];
         // Service items appear on documents but never move stock.
         const stockItems = await this.stockMovements.stockItemVariantIds(
           trx,
@@ -143,11 +157,14 @@ export class SalesReturnStockListener {
             );
           }
 
-          for (const piece of await this.returnPieces(trx, metadata, line)) {
+          const disposition = line.disposition ?? 'restock';
+          const locationId = disposition === 'restock' ? defaultLocation.id : await damagedLocation();
+          const pieces = await this.returnPieces(trx, metadata, line);
+          for (const piece of pieces) {
             movements.push(
               await this.stockMovements.recordMovement(trx, {
                 productVariantId: line.productVariantId,
-                locationId: defaultLocation.id,
+                locationId,
                 movementType: 'in',
                 quantity: piece.quantity,
                 unitCost: returnCost,
@@ -157,6 +174,34 @@ export class SalesReturnStockListener {
                 movementDate: metadata.returnDate ?? null,
               }),
             );
+          }
+          if (disposition === 'write_off') {
+            const counterAccountId = await this.writeOffAccount(trx, line.condition === 'expired' ? 'expired' : 'damaged');
+            const lotted = pieces.filter((piece): piece is { quantity: number; lotNumber: string } => Boolean(piece.lotNumber));
+            const outPieces = lotted.length
+              ? await this.stockMovements.planOutgoingLots(trx, {
+                  productVariantId: line.productVariantId,
+                  locationId,
+                  quantity: line.quantity,
+                  requested: lotted.map((piece) => ({ lotNumber: piece.lotNumber, quantity: piece.quantity })),
+                  blockExpired: false,
+                })
+              : null;
+            for (const piece of outPieces ?? [{ lotId: undefined, quantity: line.quantity }]) {
+              const out = await this.stockMovements.recordMovement(trx, {
+                productVariantId: line.productVariantId,
+                locationId,
+                movementType: 'out',
+                quantity: piece.quantity,
+                lotId: piece.lotId,
+                referenceType: 'sales_return',
+                referenceId: payload.entityId,
+                movementDate: metadata.returnDate ?? null,
+              });
+              if (out.totalCost) {
+                writeOffs.push({ kind: 'adjustment_loss', amount: out.totalCost, counterAccountId, productVariantId: line.productVariantId });
+              }
+            }
           }
         }
 
@@ -181,6 +226,17 @@ export class SalesReturnStockListener {
             unitCost: moneyToDto(unitCost),
             totalCost: moneyToDto(lineCost),
           };
+        });
+
+        // Written off on arrival: Dr the reason's loss account / Cr Inventory (after the COGS reversal below put it back).
+        await this.valuationEvents.write(trx, {
+          schema: payload.schema,
+          actorUserId: payload.actorUserId,
+          sourceType: 'sales_return',
+          sourceId: payload.entityId,
+          entryDate: metadata.returnDate ?? null,
+          description: 'شطب مرتجع مبيعات تالف / منتهي',
+          entries: writeOffs,
         });
 
         await this.outboxWriter.write(trx, 'inventory.stock_restoration.recorded', {
@@ -209,6 +265,28 @@ export class SalesReturnStockListener {
       );
       throw err;
     }
+  }
+
+  /** The warehouse's damaged location, created the first time goods are sent there (gap #88). */
+  private async ensureDamagedLocation(
+    trx: Kysely<TenantDatabase>,
+    warehouseId: string,
+    known: readonly { id: string; code: string }[],
+  ): Promise<string> {
+    const existing = known.find((location) => location.code === DAMAGED_LOCATION_CODE);
+    if (existing) return existing.id;
+    const created = await this.locations.create(trx, { warehouseId, code: DAMAGED_LOCATION_CODE, name: DAMAGED_LOCATION_NAME });
+    return created.id;
+  }
+
+  /** The loss account of the stock-adjustment reason for this condition; null = the default adjustment account. */
+  private async writeOffAccount(trx: Kysely<TenantDatabase>, condition: 'damaged' | 'expired'): Promise<string | null> {
+    const reason = await trx
+      .selectFrom('stock_adjustment_reasons')
+      .select('account_id')
+      .where('name', '=', WRITE_OFF_REASON_NAME[condition])
+      .executeTakeFirst();
+    return reason?.account_id ?? null;
   }
 
   /**

@@ -2122,6 +2122,9 @@
     "purchaseReturns": {
       "subtitle": "تسجيل إرجاع بضاعة فعليًا لمورد بعد استلام مؤكد، دون التأثير على حالة استلام أمر الشراء نفسه",
       "newReturn": "مرتجع شراء جديد",
+      "sourceLocation": "البضاعة خارجة من",
+      "fromStock": "المخزون السليم",
+      "fromDamaged": "مكان «تالف ومنتهي»",
       "editReturn": "تعديل المرتجع {{number}}",
       "warehouse": "المخزن اللي البضاعة خارجة منه",
       "supplierRequired": "اختار المورد",
@@ -2787,6 +2790,10 @@
     },
     "salesReturns": {
       "subtitle": "مرتجعات البضاعة من العملاء مقابل تسليمات مؤكدة",
+      "lineCondition": "حالة البضاعة",
+      "lineDisposition": "التصرف في التالف",
+      "condition": {"sellable": "سليم — يرجع للمخزون", "damaged": "تالف", "expired": "منتهي الصلاحية"},
+      "disposition": {"restock": "للمخزون القابل للبيع", "quarantine": "لمكان «تالف ومنتهي» في المخزن", "write_off": "شطب فوري (خسارة)"},
       "newReturn": "مرتجع جديد",
       "returnNumber": "رقم المرتجع",
       "delivery": "التسليم",
