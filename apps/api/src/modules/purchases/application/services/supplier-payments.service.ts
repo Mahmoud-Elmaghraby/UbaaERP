@@ -36,6 +36,17 @@ import {
 import { BusinessRuleError, isPostgresForeignKeyViolation } from '../errors';
 import { assertDocumentDate, toIsoDay } from '../../../../shared/time/document-date-guard';
 import { assertMappingsConfigured } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
+import type { ChequeCorrectionDto, ChequeHistoryEventDto, UpdateChequeDetailsDto } from '@erp-platform/contracts';
+import {
+  assertChequeDateNotBefore,
+  assertChequeEntryNotReconciled,
+  chequeDetailChanges,
+  chequeNotInStatus,
+  lastChequeEvent,
+  listChequeHistory,
+  recordChequeEvent,
+} from '../../../../shared/cheques/cheque-history';
+import { assertTreasuryAccess } from '../../../../shared/treasury/treasury-access';
 
 type AllocationRequest = { purchaseInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
@@ -279,6 +290,8 @@ export class SupplierPaymentsService {
           treasuryId: input.treasuryId,
           paymentMethod: input.paymentMethod,
           currency: input.amount.currency,
+          userId: input.actorUserId,
+          direction: 'withdraw',
         });
     if (!input.endorsedChequeId && input.paymentMethod === 'check') await this.assertChequeBank(db, treasuryId);
 
@@ -418,26 +431,138 @@ export class SupplierPaymentsService {
           params: { number: row.cheque_number ?? row.payment_number },
         });
       }
+      if (row.treasury_id) await assertTreasuryAccess(trx, ctx.actorUserId, row.treasury_id, 'withdraw');
       await this.treasuryMovements.assertCanWithdraw(trx, row.treasury_id, BigInt(row.amount_amount));
       const clearedOn = date || localIsoDate();
-      await assertDocumentDate(trx, clearedOn);
       await trx.updateTable('supplier_payments').set({ cheque_status: 'cleared', cheque_status_date: clearedOn, updated_at: new Date() }).where('id', '=', id).execute();
-      await this.outboxWriter.write(trx, 'purchases.cheque.cleared', {
-        schema: ctx.schema,
-        entityType: 'supplier_payment',
-        entityId: id,
-        action: 'cleared',
-        actorUserId: ctx.actorUserId,
-        occurredAt: new Date(),
-        metadata: {
-          paymentNumber: row.payment_number,
-          chequeNumber: row.cheque_number,
-          date: clearedOn,
-          paymentDate: row.payment_date ? String(row.payment_date).slice(0, 10) : null,
-          treasuryId: row.treasury_id,
-          amount: { amountMinorUnits: row.amount_amount, currency: row.amount_currency },
-        },
-      });
+      const eventId = await recordChequeEvent(trx, { supplierPaymentId: id }, { action: 'cleared', date: clearedOn, treasuryId: row.treasury_id, userId: ctx.actorUserId });
+      await this.writeChequeEvent(trx, 'purchases.cheque.cleared', row, clearedOn, row.treasury_id, ctx, eventId);
+    });
+  }
+
+  /**
+   * Gap #46: our cheque was refused by the bank — the payment no longer counts, the invoices it paid are open again
+   * and the supplier is owed the amount again (Dr أوراق دفع / Cr الموردين). Pay again with a new payment.
+   */
+  async bounceCheque(db: Kysely<TenantDatabase>, id: string, input: ChequeCorrectionDto, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const row = await this.lockedIssuedCheque(trx, id);
+      if (row.status !== 'posted' || row.cheque_status !== 'issued') throw chequeNotInStatus(row, 'issued');
+      const date = input.date || localIsoDate();
+      assertChequeDateNotBefore(date, row.payment_date);
+      await trx
+        .updateTable('supplier_payments')
+        .set({ status: 'bounced', cheque_status: 'bounced', cheque_status_date: date, updated_at: new Date() })
+        .where('id', '=', id)
+        .execute();
+      const eventId = await recordChequeEvent(trx, { supplierPaymentId: id }, { action: 'bounced', date, reason: input.reason, userId: ctx.actorUserId });
+      await this.writeChequeEvent(trx, 'purchases.cheque.bounced', row, date, null, ctx, eventId);
+    });
+  }
+
+  /**
+   * Gap #46: a clearing recorded by mistake is undone — the cheque is outstanding again and the money is back in the
+   * bank it was drawn on (a mirror entry). Refused once the bank entry is reconciled with a statement line.
+   */
+  async undoClearing(db: Kysely<TenantDatabase>, id: string, input: ChequeCorrectionDto, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const row = await this.lockedIssuedCheque(trx, id);
+      if (row.status !== 'posted' || row.cheque_status !== 'cleared') throw chequeNotInStatus(row, 'cleared');
+      const cleared = await lastChequeEvent(trx, { supplierPaymentId: id }, 'cleared');
+      const date = input.date || localIsoDate();
+      assertChequeDateNotBefore(date, cleared?.event_date ?? row.cheque_status_date);
+      await assertChequeEntryNotReconciled(trx, id, 'cheque_cleared');
+      if (row.treasury_id) await assertTreasuryAccess(trx, ctx.actorUserId, row.treasury_id, 'withdraw');
+      await trx
+        .updateTable('supplier_payments')
+        .set({ cheque_status: 'issued', cheque_status_date: date, updated_at: new Date() })
+        .where('id', '=', id)
+        .execute();
+      const eventId = await recordChequeEvent(
+        trx,
+        { supplierPaymentId: id },
+        { action: 'clearing_reversed', date, treasuryId: row.treasury_id, reason: input.reason, userId: ctx.actorUserId },
+      );
+      await this.writeChequeEvent(trx, 'purchases.cheque.clearing_reversed', row, date, row.treasury_id, ctx, eventId);
+    });
+  }
+
+  /** Gap #46: number / bank / due date fixed while the cheque is outstanding. No money moves; audited and kept in the history. */
+  async updateChequeDetails(db: Kysely<TenantDatabase>, id: string, input: UpdateChequeDetailsDto, ctx: { actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const row = await this.lockedIssuedCheque(trx, id);
+      if (row.status !== 'posted' || row.cheque_status !== 'issued') throw chequeNotInStatus(row, 'issued');
+      const changes = chequeDetailChanges(
+        { number: row.cheque_number, bank: row.cheque_bank, dueDate: row.cheque_due_date ? toIsoDay(row.cheque_due_date) : null },
+        input,
+      );
+      if (Object.keys(changes).length === 0) return;
+      await trx
+        .updateTable('supplier_payments')
+        .set({
+          ...(changes.number ? { cheque_number: changes.number.to } : {}),
+          ...(changes.bank ? { cheque_bank: changes.bank.to } : {}),
+          ...(changes.dueDate ? { cheque_due_date: changes.dueDate.to } : {}),
+          updated_at: new Date(),
+        })
+        .where('id', '=', id)
+        .execute();
+      await recordChequeEvent(trx, { supplierPaymentId: id }, { action: 'details_changed', date: localIsoDate(), details: changes, userId: ctx.actorUserId });
+    });
+  }
+
+  chequeHistory(db: Kysely<TenantDatabase>, id: string): Promise<ChequeHistoryEventDto[]> {
+    return listChequeHistory(db, { supplierPaymentId: id });
+  }
+
+  /** Our own cheque (not an endorsed customer cheque), locked. */
+  private async lockedIssuedCheque(trx: Kysely<TenantDatabase>, id: string) {
+    await lockRowsForUpdate(trx, 'supplier_payments', [id]);
+    const row = await trx.selectFrom('supplier_payments').selectAll().where('id', '=', id).executeTakeFirst();
+    if (!row) throw entityNotFound('SUPPLIER_PAYMENT', id);
+    if (row.payment_method !== 'check' || row.endorsed_cheque_id || !row.cheque_status) throw chequeNotInStatus(row, 'issued');
+    return row;
+  }
+
+  /** One issued-cheque step to the Outbox (Accounting posts it, keyed by the cheque event). Never in a closed period. */
+  private async writeChequeEvent(
+    trx: Kysely<TenantDatabase>,
+    eventType: string,
+    row: {
+      id: string;
+      payment_number: string;
+      cheque_number: string | null;
+      payment_date: string | null;
+      amount_amount: string;
+      amount_currency: string;
+      settlement_discount_amount: string;
+    },
+    date: string,
+    treasuryId: string | null,
+    ctx: { schema: string; actorUserId: string | null },
+    eventId: string,
+  ): Promise<void> {
+    await assertDocumentDate(trx, date);
+    await this.outboxWriter.write(trx, eventType, {
+      schema: ctx.schema,
+      entityType: 'supplier_payment',
+      entityId: row.id,
+      action: eventType.split('.').pop()!,
+      actorUserId: ctx.actorUserId,
+      occurredAt: new Date(),
+      metadata: {
+        paymentNumber: row.payment_number,
+        chequeNumber: row.cheque_number,
+        date,
+        paymentDate: row.payment_date ? String(row.payment_date).slice(0, 10) : null,
+        treasuryId,
+        eventId,
+        amount: { amountMinorUnits: row.amount_amount, currency: row.amount_currency },
+        settlementDiscount:
+          row.settlement_discount_amount && row.settlement_discount_amount !== '0'
+            ? { amountMinorUnits: row.settlement_discount_amount, currency: row.amount_currency }
+            : null,
+      },
     });
   }
 

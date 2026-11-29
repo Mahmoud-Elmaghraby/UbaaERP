@@ -14,11 +14,14 @@ import {
 } from '@erp-platform/ui';
 
 import { useBranches } from '../settings/queries';
+import { useTreasuryTransferTargets } from '../treasury/api/queries';
 import {
   useSetUserBranchAccess,
   useSetUserManager,
+  useSetUserTreasuryAccess,
   useUserBranchAccess,
   useUserManager,
+  useUserTreasuryAccess,
   useUsers,
 } from './queries';
 import { ApiError } from '../../lib/api-client';
@@ -87,6 +90,125 @@ export function BranchAccessSection({ userId }: { userId: string }) {
           {t('common.save')}
         </Button>
       </Can>
+      </div>
+    </SectionCard>
+  );
+}
+
+const NO_DEFAULT = '__no_default__';
+type Rights = { canDeposit: boolean; canWithdraw: boolean };
+
+/**
+ * The treasuries this user may receive money into / pay out of, and their own default box (migration
+ * 0155, gaps #101 / #104 — like Daftra's Deposit / Withdraw permission per treasury). Nothing ticked =
+ * every treasury of the user's branches. Applies at once, no new login needed.
+ */
+export function TreasuryAccessSection({ userId }: { userId: string }) {
+  const { t } = useTranslation();
+  const { data: treasuries, isLoading: treasuriesLoading } = useTreasuryTransferTargets();
+  const { data: access, isLoading: accessLoading } = useUserTreasuryAccess(userId);
+  const setAccess = useSetUserTreasuryAccess(userId);
+  const [rights, setRights] = useState<Record<string, Rights>>({});
+  const [defaultId, setDefaultId] = useState<string>(NO_DEFAULT);
+
+  useEffect(() => {
+    setRights(Object.fromEntries((access?.treasuries ?? []).map((r) => [r.treasuryId, { canDeposit: r.canDeposit, canWithdraw: r.canWithdraw }])));
+    setDefaultId(access?.defaultTreasuryId ?? NO_DEFAULT);
+  }, [access]);
+
+  function toggle(treasuryId: string, key: keyof Rights, checked: boolean) {
+    setRights((prev) => {
+      const current = prev[treasuryId] ?? { canDeposit: false, canWithdraw: false };
+      return { ...prev, [treasuryId]: { ...current, [key]: checked } };
+    });
+  }
+
+  const granted = Object.entries(rights).filter(([, r]) => r.canDeposit || r.canWithdraw);
+  const defaultChoices = (treasuries ?? []).filter((tr) => granted.length === 0 || granted.some(([id]) => id === tr.id));
+
+  async function save() {
+    try {
+      await setAccess.mutateAsync({
+        treasuries: granted.map(([treasuryId, r]) => ({ treasuryId, ...r })),
+        defaultTreasuryId: defaultId === NO_DEFAULT ? null : defaultId,
+      });
+      toast.success(t('users.accessSaveSuccess'));
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('users.accessSaveError'));
+    }
+  }
+
+  const isLoading = treasuriesLoading || accessLoading;
+
+  return (
+    <SectionCard title={t('users.treasuryAccess.title')} description={t('users.treasuryAccess.hint')}>
+      <div className="grid gap-3 pt-4">
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-start font-medium">{t('users.treasuryAccess.treasury')}</th>
+                  <th className="px-3 py-2 text-center font-medium">{t('users.treasuryAccess.deposit')}</th>
+                  <th className="px-3 py-2 text-center font-medium">{t('users.treasuryAccess.withdraw')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(treasuries ?? []).map((tr) => (
+                  <tr key={tr.id} className="border-t">
+                    <td className="px-3 py-2">
+                      <span className="font-medium">{tr.name}</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        · {t(`treasury.kinds.${tr.kind}`)} · {tr.branchName}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <Checkbox
+                        aria-label={t('users.treasuryAccess.deposit')}
+                        checked={rights[tr.id]?.canDeposit ?? false}
+                        onCheckedChange={(checked) => toggle(tr.id, 'canDeposit', checked === true)}
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <Checkbox
+                        aria-label={t('users.treasuryAccess.withdraw')}
+                        checked={rights[tr.id]?.canWithdraw ?? false}
+                        onCheckedChange={(checked) => toggle(tr.id, 'canWithdraw', checked === true)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {granted.length === 0 ? t('users.treasuryAccess.allOfBranches') : t('users.treasuryAccess.onlyTicked', { count: granted.length })}
+        </p>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">{t('users.treasuryAccess.default')}</span>
+          <Select value={defaultId} onValueChange={setDefaultId}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_DEFAULT}>{t('users.treasuryAccess.branchDefault')}</SelectItem>
+              {defaultChoices.map((tr) => (
+                <SelectItem key={tr.id} value={tr.id}>
+                  {tr.name} · {tr.branchName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Can permission="users.manage">
+          <Button size="sm" onClick={save} disabled={setAccess.isPending || isLoading} className="justify-self-start">
+            {t('common.save')}
+          </Button>
+        </Can>
       </div>
     </SectionCard>
   );

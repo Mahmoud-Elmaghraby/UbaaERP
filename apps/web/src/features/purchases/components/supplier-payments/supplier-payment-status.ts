@@ -6,6 +6,8 @@ export const SUPPLIER_PAYMENT_STATUS_VARIANT: Record<SupplierPaymentStatusDto, N
   posted: 'info',
   cancelled: 'danger',
   voided: 'danger',
+  /** Migration 0156 (gap #46): our cheque bounced. */
+  bounced: 'danger',
 };
 
 export function supplierPaymentStatusLabelKey(status: SupplierPaymentStatusDto): string {

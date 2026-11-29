@@ -107,6 +107,8 @@ const SOURCE_TABLES: Record<string, SourceTable> = {
   cheque_collected: 'payments_received',
   cheque_bounced: 'payments_received',
   cheque_cleared: 'supplier_payments',
+  // Gap #46 (migration 0156): our issued cheque bounced.
+  cheque_issued_bounced: 'supplier_payments',
 };
 
 /**
@@ -134,6 +136,8 @@ const REVERSAL_SUFFIXES = ['_cancellation', '_cancel', '_reversal'] as const;
  */
 export function branchSourceType(sourceType: string): string {
   if (sourceType.startsWith('payment_fx:')) return 'payment_fx';
+  // A cheque step keyed by its event (migration 0156): 'cheque_bounced:<eventId>', 'cheque_collected_reversal:<eventId>'…
+  if (sourceType.startsWith('cheque_') && sourceType.includes(':')) return branchSourceType(sourceType.slice(0, sourceType.indexOf(':')));
   // The mirror of a voided document (migration 0141): '<type>:void' belongs to that document.
   if (sourceType.endsWith(':void')) return branchSourceType(sourceType.slice(0, -':void'.length));
   for (const suffix of REVERSAL_SUFFIXES) {

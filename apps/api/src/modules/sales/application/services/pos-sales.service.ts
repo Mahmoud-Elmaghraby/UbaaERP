@@ -255,6 +255,8 @@ export class PosSalesService {
             // Cash goes into the session's cash box (it is counted at closing); any other
             // tender goes to the treasury the cashier picked (bank, e-wallet…).
             treasuryId: tender.paymentMethod === 'cash' ? session.treasuryId : (tender.treasuryId ?? null),
+            // The drawer was checked when the shift opened; a bank / wallet tender needs the cashier's deposit right (gap #104).
+            actorUserId: tender.paymentMethod === 'cash' ? null : actorUserId,
           });
           payments.push(await this.paymentsReceived.post(trx, payment.id, schema, actorUserId));
         }

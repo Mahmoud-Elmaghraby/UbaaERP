@@ -9,7 +9,7 @@ import {
   type TreasuryMovementSource,
 } from '../../../../shared/treasury/treasury-movements';
 
-/** Purchases' money movements for the Treasury module: posted supplier payments (money out). */
+/** Purchases' money movements for the Treasury module: posted supplier payments (money out); our cheques when they clear. */
 @Injectable()
 export class PurchasesTreasuryMovements implements TreasuryMovementSource, OnModuleInit {
   constructor(private readonly registry: TreasuryMovementRegistry) {}
@@ -26,13 +26,35 @@ export class PurchasesTreasuryMovements implements TreasuryMovementSource, OnMod
       // A voided payment (migration 0141) keeps its movement; the money comes back on the void date.
       .where('p.status', 'in', ['posted', 'voided'])
       .where('p.treasury_id', 'is not', null)
-      // Our cheque leaves the bank only when it clears.
-      .where((eb) => eb.or([eb('p.payment_method', '!=', 'check'), eb('p.cheque_status', '=', 'cleared')]));
+      // Our cheque leaves the bank through its clearing events (below).
+      .where('p.payment_method', '!=', 'check');
     if (treasuryId) payments = payments.where('p.treasury_id', '=', treasuryId);
-    const rows = await payments.execute();
-    return rows.flatMap((r) => [{
+
+    // Migration 0156 (gap #46): each clearing takes the cheque's money out of the bank, each undo puts it back.
+    let cheques = db
+      .selectFrom('cheque_events as e')
+      .innerJoin('supplier_payments as p', 'p.id', 'e.supplier_payment_id')
+      .innerJoin('suppliers as s', 's.id', 'p.supplier_id')
+      .select(['e.action', 'e.event_date', 'e.treasury_id', 'e.reason', 'e.created_at', 'p.id', 'p.payment_number', 'p.amount_amount', 'p.amount_currency', 'p.cheque_number', 's.name'])
+      .where('e.action', 'in', ['cleared', 'clearing_reversed'])
+      .where('e.treasury_id', 'is not', null);
+    if (treasuryId) cheques = cheques.where('e.treasury_id', '=', treasuryId);
+    const [rows, chequeRows] = await Promise.all([payments.execute(), cheques.execute()]);
+    const chequeMovements: TreasuryMovement[] = chequeRows.map((e) => ({
+      treasuryId: e.treasury_id!,
+      date: toIsoDay(e.event_date),
+      amountMinor: e.action === 'cleared' ? -BigInt(e.amount_amount) : BigInt(e.amount_amount),
+      currency: e.amount_currency,
+      kind: e.action === 'cleared' ? 'supplier_payment' : 'cheque_clearing_reversed',
+      documentId: e.id,
+      number: e.payment_number,
+      counterparty: e.name,
+      description: e.action === 'cleared' ? e.cheque_number : e.reason,
+      sequence: e.created_at.toISOString(),
+    }));
+    return [...chequeMovements, ...rows.flatMap((r) => [{
       treasuryId: r.treasury_id!,
-      date: r.payment_method === 'check' && r.cheque_status_date ? String(r.cheque_status_date).slice(0, 10) : (r.payment_date ?? localIsoDate(r.created_at)),
+      date: r.payment_date ?? localIsoDate(r.created_at),
       amountMinor: -BigInt(r.amount_amount),
       currency: r.amount_currency,
       kind: 'supplier_payment' as const,
@@ -54,6 +76,6 @@ export class PurchasesTreasuryMovements implements TreasuryMovementSource, OnMod
           description: r.void_reason,
           sequence: `${toIsoDay(r.void_date ?? r.created_at)}T23:59:59`,
         }]
-      : [])]);
+      : [])])];
   }
 }

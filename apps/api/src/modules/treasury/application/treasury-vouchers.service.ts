@@ -21,6 +21,7 @@ import { localIsoDate } from '../../../shared/time/local-date';
 import type { PosCashMovementDto, PosCashMovementRowDto } from '@erp-platform/contracts';
 import { resolveBranchId } from '../../../shared/branches/branch-resolver';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
+import { assertTreasuryAccess } from '../../../shared/treasury/treasury-access';
 
 export const TREASURY_VOUCHER_POSTED = 'treasury.voucher.posted';
 export const TREASURY_VOUCHER_CANCELLED = 'treasury.voucher.cancelled';
@@ -65,8 +66,15 @@ export class TreasuryVouchersService {
     private readonly approvals: SupervisorApprovalService,
   ) {}
 
-  async list(db: Kysely<TenantDatabase>, query: TreasuryVoucherQueryDto): Promise<TreasuryVoucherDto[]> {
+  /**
+   * `branchIds` (a branch-limited user): the vouchers of their branches plus the transfers sent into
+   * their treasuries from elsewhere (gap #102 — the shop sees what HQ sent it, HQ what the shop sent).
+   */
+  async list(db: Kysely<TenantDatabase>, query: TreasuryVoucherQueryDto, branchIds: string[] | null = null): Promise<TreasuryVoucherDto[]> {
     let q = this.baseQuery(db);
+    if (branchIds) {
+      q = q.where((eb) => eb.or([eb('v.branch_id', 'in', branchIds), eb('tt.branch_id', 'in', branchIds)]));
+    }
     if (query.kind) q = q.where('v.kind', '=', query.kind);
     if (query.treasuryId) {
       const id = query.treasuryId;
@@ -91,6 +99,12 @@ export class TreasuryVouchersService {
     options: { posSessionId?: string | null } = {},
   ): Promise<TreasuryVoucherDto> {
     const treasury = await this.usableTreasury(db, input.treasuryId);
+    // Gap #104: income comes into the treasury, an expense / transfer goes out of it. The transfer's
+    // destination needs no right (any branch may send cash to HQ, gap #102). A POS drawer movement is
+    // checked by createForPosDrawer (supervisor approval, the approver's own right).
+    if (!options.posSessionId) {
+      await assertTreasuryAccess(db, context.actorUserId, treasury.id, input.kind === 'income' ? 'deposit' : 'withdraw');
+    }
     let toTreasuryId: string | null = null;
     let category: { id: string; name: string; chart_of_account_id: string | null } | null = null;
     let custodyTarget: TreasuryRow | null = null;
@@ -192,6 +206,10 @@ export class TreasuryVouchersService {
       if (row.status === 'cancelled') {
         throw new BusinessRuleError('The voucher is already cancelled.', { code: 'TREASURY_VOUCHER.ALREADY_CANCELLED' });
       }
+      // Cancelling needs the same right as recording it (gap #104); a drawer movement, the shift's rules.
+      if (!row.pos_session_id) {
+        await assertTreasuryAccess(trx, context.actorUserId, row.treasury_id, row.kind === 'income' ? 'deposit' : 'withdraw');
+      }
       if (row.pos_session_id) {
         const session = await trx.selectFrom('pos_sessions').select('status').where('id', '=', row.pos_session_id).executeTakeFirst();
         // A closed shift's cash count is final.
@@ -246,7 +264,7 @@ export class TreasuryVouchersService {
       await lockRowsForUpdate(trx, 'pos_sessions', [sessionId]);
       const session = await trx
         .selectFrom('pos_sessions')
-        .select(['id', 'status', 'cashier_user_id', 'treasury_id', 'currency'])
+        .select(['id', 'status', 'cashier_user_id', 'treasury_id', 'currency', 'branch_id'])
         .where('id', '=', sessionId)
         .executeTakeFirst();
       if (!session) throw entityNotFound('POS_SESSION', sessionId);
@@ -262,16 +280,33 @@ export class TreasuryVouchersService {
       if (input.amount.currency !== session.currency) {
         throw new BusinessRuleError('Drawer cash is in the shift currency.', { code: 'POS_SALE.SESSION_CURRENCY_MISMATCH', params: { currency: session.currency } });
       }
-      if (input.kind !== 'from_treasury') {
-        await this.approvals.approve(trx, context.schema, {
-          action: 'cash_out',
-          pin: input.approvalPin,
-          actorUserId: context.actorUserId,
-          actorPermissions: context.permissions,
-          posSessionId: sessionId,
-          details: { kind: input.kind, amount: input.amount },
-        });
+      // Gap #97: bringing cash in from a treasury takes it out of that treasury — a supervisor approves it,
+      // the treasury must be one of the shift's branch, and the approver must hold the right to withdraw
+      // from it (gap #104). Cash out of the drawer needs a supervisor as before.
+      if (input.kind === 'from_treasury') {
+        const source = await trx
+          .selectFrom('treasuries')
+          .select(['id', 'name', 'branch_id'])
+          .where('id', '=', requiredId(input.otherTreasuryId, 'otherTreasuryId'))
+          .executeTakeFirst();
+        if (!source) throw entityNotFound('TREASURY', input.otherTreasuryId);
+        const shiftBranch = session.branch_id ?? (await resolveBranchId(trx, { treasuryId: session.treasury_id }));
+        if (source.branch_id !== shiftBranch) {
+          throw new BusinessRuleError(`Treasury "${source.name}" belongs to another branch.`, {
+            code: 'TREASURY_VOUCHER.POS_SOURCE_OTHER_BRANCH',
+            params: { name: source.name },
+          });
+        }
       }
+      const approverId = await this.approvals.approve(trx, context.schema, {
+        action: input.kind === 'from_treasury' ? 'cash_in' : 'cash_out',
+        pin: input.approvalPin,
+        actorUserId: context.actorUserId,
+        actorPermissions: context.permissions,
+        posSessionId: sessionId,
+        details: { kind: input.kind, amount: input.amount, otherTreasuryId: input.otherTreasuryId ?? null },
+      });
+      if (input.kind === 'from_treasury') await assertTreasuryAccess(trx, approverId, input.otherTreasuryId!, 'withdraw');
       const common = {
         voucherDate: localIsoDate(new Date()),
         amountMinorUnits: input.amount.amountMinorUnits,
@@ -307,22 +342,55 @@ export class TreasuryVouchersService {
     });
   }
 
-  /** What the drawer screen offers: active expense items and the other treasuries of the shift's currency. */
+  /**
+   * What the drawer screen offers: active expense items, the treasuries cash may be sent to (any of the
+   * shift's currency — the safe at HQ included, gap #102) and the ones cash may be brought from (the
+   * shift's branch only, gap #97; the approving supervisor's right is checked when it is recorded).
+   */
   async posDrawerOptions(db: Kysely<TenantDatabase>, sessionId: string) {
-    const session = await db.selectFrom('pos_sessions').select(['treasury_id', 'currency']).where('id', '=', sessionId).executeTakeFirst();
+    const session = await db
+      .selectFrom('pos_sessions')
+      .select(['treasury_id', 'currency', 'branch_id'])
+      .where('id', '=', sessionId)
+      .executeTakeFirst();
     if (!session) throw entityNotFound('POS_SESSION', sessionId);
+    const shiftBranch = session.branch_id ?? (await resolveBranchId(db, { treasuryId: session.treasury_id }));
     const [categories, treasuries] = await Promise.all([
       db.selectFrom('treasury_categories').select(['id', 'name']).where('kind', '=', 'expense').where('is_active', '=', true).orderBy('name').execute(),
       db
-        .selectFrom('treasuries')
-        .select(['id', 'name', 'kind'])
-        .where('is_active', '=', true)
-        .where('currency', '=', session.currency)
-        .where('id', '!=', session.treasury_id ?? '00000000-0000-0000-0000-000000000000')
-        .orderBy('name')
+        .selectFrom('treasuries as t')
+        .innerJoin('branches as b', 'b.id', 't.branch_id')
+        .select(['t.id', 't.name', 't.kind', 't.branch_id as branchId', 'b.name as branchName'])
+        .where('t.is_active', '=', true)
+        .where('t.currency', '=', session.currency)
+        .where('t.id', '!=', session.treasury_id ?? '00000000-0000-0000-0000-000000000000')
+        .where('t.kind', '!=', 'custody')
+        .orderBy('t.name')
         .execute(),
     ]);
-    return { categories, treasuries };
+    const strip = ({ id, name, kind, branchName }: (typeof treasuries)[number]) => ({ id, name, kind, branchName });
+    return {
+      categories,
+      destinations: treasuries.map(strip),
+      sources: treasuries.filter((t) => t.branchId === shiftBranch).map(strip),
+    };
+  }
+
+  /**
+   * Gap #102: where a transfer may go — every active treasury of the company (cash to HQ from a shop),
+   * with its branch name. Rows carry no branchId, so the branch filter keeps them all.
+   */
+  async transferTargets(db: Kysely<TenantDatabase>) {
+    const rows = await db
+      .selectFrom('treasuries as t')
+      .innerJoin('branches as b', 'b.id', 't.branch_id')
+      .select(['t.id', 't.code', 't.name', 't.kind', 't.currency', 'b.name as branchName'])
+      .where('t.is_active', '=', true)
+      .orderBy('b.is_main', 'desc')
+      .orderBy('b.name')
+      .orderBy('t.code')
+      .execute();
+    return rows.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, currency: r.currency, branchName: r.branchName }));
   }
 
   /**

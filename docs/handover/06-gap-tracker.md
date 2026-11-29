@@ -8,14 +8,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 - **B:** the first 2 weeks after go-live (medium).
 - **C:** later (low).
 
-**Summary at `c002f50`:**
+**Summary (2026-11-29, after #97 / #101–104, #46, #74):**
 
 | Status | Count |
 |---|---|
-| Done | 43 |
-| Partly done | 2 (#19, #103) |
+| Done | 55 |
+| Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 59 |
+| Open | 46 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -72,7 +72,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 43 | POS | high | A | Till skips price rules; free unit price / price list | postponed (POS) |
 | 44 | POS | high | A | No sale on account / partial payment at POS | postponed (POS) |
 | 45 | POS | high | A | No screen to list or force-close sessions | postponed (POS) |
-| 46 | Cheques | high | A | Posted cheque can't be corrected; issued cheques have no bounce / void; bounced is a dead end | open (partly covered by the #87 voids) |
+| 46 | Cheques | high | A | Posted cheque can't be corrected; issued cheques have no bounce / void; bounced is a dead end | **done** 0156: received — undo a collection (back in hand, mirror entry, refused once the bank line is reconciled), re-present a bounced cheque (in hand again, the receipt counts again if its invoices are still open), edit number / bank / due date while in hand; issued — bounce (payment `bounced`, invoices reopen, supplier owed again), undo a clearing, edit details while outstanding (void before clearing was #69). `cheque_events` keeps every step; bank movements and party statements read it; each step's entry is keyed `<type>:<eventId>`. A bounce now also takes back the receipt's settlement discount |
 | 47 | POS | med | B | POS cheques saved without number or due date | postponed (POS) |
 | 48 | POS | med | B | Opening float not linked to the cash box | postponed (POS) |
 | 49 | POS | med | B | Return at another shop puts stock back in the original shop | postponed (POS) |
@@ -100,7 +100,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 71 | Purchases | high | A | No line or header discount on POs / invoices | **done** 0151: line + document discount (% or fixed) on purchase orders and purchase invoices (an order's discounts carry to its invoice, a fixed one in proportion); the goods receipt costs at the net (IAS 2); supplier early-payment discount on payments → «خصم مكتسب» |
 | 72 | Purchases | high | A | Returns only against one GRN, no lot choice, no return action on the invoice | **done** 0153: a return is by supplier + warehouse; each item is spread over that supplier's confirmed receipts, newest first (or only one invoice's / one receipt's goods); «مرتجع» on the purchase invoice fills its lines; lots / serials picked per line (serials required, expired lots allowed); drafts editable (PATCH, audited) and numbered at confirmation; e2e in all four purchase-order × goods-receipt module combinations |
 | 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | **done** 0152: `PATCH /purchase-invoices/:id` edits a draft whole (header, lines, line / document discounts, taxes, lots) on the create page (`/purchase-invoices/:id/edit`); a direct invoice's hidden order and draft receipt follow it in place with their numbers kept; field-level audit entry per edit. The official number is allocated at posting (drafts show «مسودة N»), so deleting a draft leaves no gap |
-| 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | open |
+| 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | **done** (with #59 / #83, confirmed 2026-11-29): server-paged, total and outstanding columns, «غير مسدد» tab with counts, date / branch / supplier filters, search, whole-result totals, Excel export |
 | 75 | Purchases | med | B | Purchase lists unpaginated | open |
 | 76 | Purchases | med | B | Lot expiry optional and unvalidated on receipt | open |
 | 77 | Purchases | med | B | Issued cheques: no cancel or return; endorsed cheque can't come back | open |
@@ -123,14 +123,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 94 | Sales | med | B | Receipt allocation ignores credit notes | open |
 | 95 | Sales | med | B | No collections per rep / rep scoping | open |
 | 96 | Sales | low | C | Drafts not editable; orders list lacks filters / export | open |
-| 97 | Treasury/Branches | crit | A | POS drawer `from_treasury` pulls from any treasury, no approval | open |
+| 97 | Treasury/Branches | crit | A | POS drawer `from_treasury` pulls from any treasury, no approval | **done** 0155: change comes only from a treasury of the shift's branch, always with a supervisor's approval (logged as `cash_in`), and the approver must hold the withdraw right on it; the drawer offers same-branch sources and any-branch destinations |
 | 98 | Treasury | high | A | Vouchers not date-guarded | **done** |
 | 99 | Treasury | high | A | Item without an account posts, then the event fails | **done** |
 | 100 | Treasury | high | A | Voucher cancellation booked to the main branch | **done** |
-| 101 | Treasury | high | A | Default cash box company-wide (shop cash lands in HQ) | open |
-| 102 | Treasury | high | A | Branch users can't send cash to HQ / see received transfers | open |
-| 103 | Treasury | high | A | Cheque registers ignore branch access | **partly done** (#59): both cheque lists and their cards are branch- (and reps' own-records-) scoped in SQL; collecting / bouncing / clearing a cheque by id is not yet branch-checked |
-| 104 | Treasury | high | A | No per-user treasury access | open |
+| 101 | Treasury | high | A | Default cash box company-wide (shop cash lands in HQ) | **done** 0155: one default per branch, kind and currency; plus a personal default box per user (`users.default_treasury_id`). A cash document with no treasury takes the user's default, else its branch's default / any box of the branch, else the main branch's (server `findDefaultTreasuryId`, web `TreasurySelect`) |
+| 102 | Treasury | high | A | Branch users can't send cash to HQ / see received transfers | **done**: `GET /treasuries/transfer-targets` lists every company treasury (with its branch) as a transfer destination; the vouchers list is branch-scoped in SQL with incoming transfers included (badge «وارد»), and the receiving branch may open / print them but not cancel. The in-transit step stays with #109 |
+| 103 | Treasury | high | A | Cheque registers ignore branch access | **done**: lists and cards scoped in SQL (#59); `/cheques/received/:id/collect|bounce` now checked against the receipt's branch by `BranchAccessInterceptor` (issued cheques act through `/supplier-payments/:id/…`, already checked) |
+| 104 | Treasury | high | A | No per-user treasury access | **done** 0155: `user_treasury_access` (deposit / withdraw per treasury, like Daftra); no rows = every treasury of the user's branches; an Owner is never limited; read fresh (no new login). Enforced on receipts, supplier payments, refunds, cheque collection, vouchers (create / cancel), POS shift open and non-cash tenders, HR loan payout / repayment / from-custody, payroll payment; the treasuries list / statement shows only usable ones; the user page has a «الخزائن المتاحة» section |
 | 105 | Treasury | med | B | Voucher cancel needs no separate permission | open |
 | 106 | Treasury | med | B | Balances load every movement in memory under a lock | open |
 | 107 | Treasury | med | B | Vouchers list: no date range / search / totals / export; stops at 1000 | open |
@@ -144,10 +144,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 2. ~~#57 / #61~~ (done 2026-11-28)
 3. ~~#58~~ (done 2026-11-28)
 4. ~~#59 / #60 / #82 / #83~~ (done 2026-11-28, 0148–0150)
-5. #71–74 (~~#71~~ done 2026-11-28, 0151; ~~#73~~ done 2026-11-28, 0152; ~~#72~~ done 2026-11-29, 0153; #74's list was done with #59/#83 — confirm and close)
+5. ~~#71–74~~ (#71 0151, #73 0152, #72 0153; #74 confirmed done with #59 / #83 on 2026-11-29)
 6. #85
 7. #88
-8. #97, #101–104
-9. #46
+8. ~~#97, #101–104~~ (done 2026-11-29, 0155)
+9. ~~#46~~ (done 2026-11-29, 0156)
 
 POS items wait until the client uses POS.

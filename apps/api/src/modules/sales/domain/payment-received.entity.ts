@@ -93,6 +93,8 @@ export interface CreatePaymentReceivedInput {
   /** Set by PosSalesService.checkout() (Stage 3) to tag this payment as belonging to a POS cash session; omitted/undefined for every non-POS payment. */
   posSessionId?: string | null;
   treasuryId?: string | null;
+  /** The acting user (gap #104: the treasury must be one they may use); absent for system-made documents. */
+  actorUserId?: string | null;
   /** Cheque details when paymentMethod is 'check'. */
   cheque?: { number: string; bank?: string | null; dueDate: string } | null;
 }

@@ -146,6 +146,7 @@ export class PaymentsReceivedController {
           allocatedAmount: moneyFromDto(allocation.allocatedAmount),
           settlementDiscount: allocation.settlementDiscount ? moneyFromDto(allocation.settlementDiscount) : undefined,
         })),
+        actorUserId: user.sub,
       },
       user.permissions,
     );

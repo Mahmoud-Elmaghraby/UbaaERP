@@ -29,8 +29,20 @@ export class SalesTreasuryMovements implements TreasuryMovementSource, OnModuleI
       .select(['p.id', 'p.payment_number', 'p.payment_date', 'p.created_at', 'p.amount_amount', 'p.amount_currency', 'p.treasury_id', 'p.reference_number', 'c.name', 'p.payment_method', 'p.cheque_status_date', 'p.cheque_number', 'p.status', 'p.void_date', 'p.void_reason'])
       // A voided receipt (migration 0141) keeps its movement; the money leaves again on the void date.
       .where('p.status', 'in', ['posted', 'voided'])
-      .where('p.treasury_id', 'is not', null);
+      .where('p.treasury_id', 'is not', null)
+      // A cheque reaches a bank through its collection events (below).
+      .where('p.payment_method', '!=', 'check');
     if (treasuryId) receipts = receipts.where('p.treasury_id', '=', treasuryId);
+
+    // Migration 0156 (gap #46): each collection puts the cheque's money in the bank, each undo takes it out again.
+    let cheques = db
+      .selectFrom('cheque_events as e')
+      .innerJoin('payments_received as p', 'p.id', 'e.payment_received_id')
+      .innerJoin('customers as c', 'c.id', 'p.customer_id')
+      .select(['e.action', 'e.event_date', 'e.treasury_id', 'e.reason', 'e.created_at', 'p.id', 'p.payment_number', 'p.amount_amount', 'p.amount_currency', 'p.cheque_number', 'c.name'])
+      .where('e.action', 'in', ['collected', 'collection_reversed'])
+      .where('e.treasury_id', 'is not', null);
+    if (treasuryId) cheques = cheques.where('e.treasury_id', '=', treasuryId);
 
     let sessions = db
       .selectFrom('pos_sessions')
@@ -62,8 +74,9 @@ export class SalesTreasuryMovements implements TreasuryMovementSource, OnModuleI
       .where('r.treasury_id', 'is not', null);
     if (treasuryId) refunds = refunds.where('r.treasury_id', '=', treasuryId);
 
-    const [receiptRows, sessionRows, feeRows, refundRows] = await Promise.all([
+    const [receiptRows, chequeRows, sessionRows, feeRows, refundRows] = await Promise.all([
       receipts.execute(),
+      cheques.execute(),
       sessions.execute(),
       fees.execute(),
       refunds.execute(),
@@ -71,11 +84,7 @@ export class SalesTreasuryMovements implements TreasuryMovementSource, OnModuleI
     return [
       ...receiptRows.map((r) => ({
         treasuryId: r.treasury_id!,
-        // A cheque enters the bank on the day it was collected.
-        date:
-          r.payment_method === 'check' && r.cheque_status_date
-            ? String(r.cheque_status_date).slice(0, 10)
-            : (r.payment_date ?? localIsoDate(r.created_at)),
+        date: r.payment_date ?? localIsoDate(r.created_at),
         amountMinor: BigInt(r.amount_amount),
         currency: r.amount_currency,
         kind: 'payment_received' as const,
@@ -99,6 +108,18 @@ export class SalesTreasuryMovements implements TreasuryMovementSource, OnModuleI
           description: r.void_reason,
           sequence: `${toIsoDay(r.void_date ?? r.created_at)}T23:59:59`,
         })),
+      ...chequeRows.map((e) => ({
+        treasuryId: e.treasury_id!,
+        date: toIsoDay(e.event_date),
+        amountMinor: e.action === 'collected' ? BigInt(e.amount_amount) : -BigInt(e.amount_amount),
+        currency: e.amount_currency,
+        kind: e.action === 'collected' ? ('payment_received' as const) : ('cheque_collection_reversed' as const),
+        documentId: e.id,
+        number: e.payment_number,
+        counterparty: e.name,
+        description: e.action === 'collected' ? e.cheque_number : e.reason,
+        sequence: e.created_at.toISOString(),
+      })),
       ...sessionRows.map((s) => ({
         treasuryId: s.treasury_id!,
         date: localIsoDate(s.closed_at ?? new Date()),

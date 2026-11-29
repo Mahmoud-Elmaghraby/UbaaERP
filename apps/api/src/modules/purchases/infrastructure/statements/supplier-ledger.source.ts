@@ -145,8 +145,8 @@ export class SupplierLedgerSource implements PartyLedgerSource {
 
     let payments = db
       .selectFrom('supplier_payments')
-      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason', 'settlement_discount_amount'])
-      .where('status', 'in', ['posted', 'voided']);
+      .select(['id', 'payment_number', 'supplier_id', 'payment_date', 'reference_number', 'amount_amount', 'amount_currency', 'created_at', 'status', 'void_date', 'void_reason', 'settlement_discount_amount', 'cheque_number', 'cheque_status_date'])
+      .where('status', 'in', ['posted', 'voided', 'bounced']);
     if (ids) payments = payments.where('supplier_id', 'in', ids);
     for (const payment of await payments.execute()) {
       entries.push({
@@ -175,6 +175,23 @@ export class SupplierLedgerSource implements PartyLedgerSource {
           amountMinor: -discount,
           dueDate: null,
           sequence: `${payment.created_at.toISOString()}~`,
+        });
+      }
+      // Our cheque bounced (migration 0156, gap #46): the payment stays on the statement; we owe the amount (and its
+      // discount) again from the bounce date.
+      if (payment.status === 'bounced') {
+        const bounceDate = toIsoDay(payment.cheque_status_date ?? payment.created_at);
+        entries.push({
+          partyId: payment.supplier_id,
+          currency: payment.amount_currency,
+          date: bounceDate,
+          kind: 'issued_cheque_bounced',
+          documentId: payment.id,
+          number: payment.payment_number,
+          reference: payment.cheque_number,
+          amountMinor: BigInt(payment.amount_amount) + discount,
+          dueDate: null,
+          sequence: `${bounceDate}T23:59:59`,
         });
       }
       // A voided payment (migration 0141) stays on the statement; we owe the amount (and its discount) again from the void date.

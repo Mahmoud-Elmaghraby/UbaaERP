@@ -61,6 +61,29 @@ export const treasuryLookupSchema = z.object({
 });
 export type TreasuryLookupDto = z.infer<typeof treasuryLookupSchema>;
 
+/**
+ * GET /treasuries/lookup (migration 0155): what the signed-in user may do with each treasury of their
+ * branches — receive money into it (gap #104) / pay money out of it — and whether it is their own default
+ * box (gap #101). Forms offer only the treasuries usable for the document's direction.
+ */
+export const treasuryLookupItemSchema = treasuryLookupSchema.extend({
+  canDeposit: z.boolean(),
+  canWithdraw: z.boolean(),
+  isMyDefault: z.boolean(),
+});
+export type TreasuryLookupItemDto = z.infer<typeof treasuryLookupItemSchema>;
+
+/** GET /treasuries/transfer-targets (gap #102): every active treasury of the company a transfer may go to. */
+export const treasuryTransferTargetSchema = z.object({
+  id: z.string().uuid(),
+  code: z.string(),
+  name: z.string(),
+  kind: treasuryKindSchema,
+  currency: z.string(),
+  branchName: z.string(),
+});
+export type TreasuryTransferTargetDto = z.infer<typeof treasuryTransferTargetSchema>;
+
 export const createTreasurySchema = z.object({
   code: z.string().trim().min(1).max(30),
   name: z.string().trim().min(1).max(120),
@@ -196,6 +219,9 @@ export const treasuryMovementKindSchema = z.enum([
   'payment_received_void',
   'supplier_payment_void',
   'supplier_payment',
+  /** Migration 0156 (gap #46): a cheque collection / clearing undone. */
+  'cheque_collection_reversed',
+  'cheque_clearing_reversed',
   'pos_variance',
   'customer_refund',
   'marketplace_fees',

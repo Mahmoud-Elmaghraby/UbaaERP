@@ -6,9 +6,11 @@ import { useTreasuryLookup } from '../../features/treasury/api/queries';
 
 /**
  * "Received into / paid from" treasury for a receipt, a payment or a POS
- * session — only treasuries holding the document's currency. For a cash
- * method the default cash box is preselected; for other methods the default
- * of the matching kind (bank) when there is one.
+ * session — only treasuries holding the document's currency that the user
+ * may use for the money's direction (migration 0155, gap #104: deposit for
+ * money coming in, withdraw for money going out). Preselected: the user's own
+ * default box (cash documents), else the default of the matching kind in the
+ * document's branch, else the company's (gap #101).
  */
 export function TreasurySelect({
   value,
@@ -16,27 +18,38 @@ export function TreasurySelect({
   currency,
   paymentMethod,
   label,
+  direction = 'deposit',
+  branchId,
 }: {
   value: string | null | undefined;
   onChange: (treasuryId: string | null) => void;
   currency: string;
   paymentMethod?: string;
   label?: string;
+  direction?: 'deposit' | 'withdraw';
+  /** The document's branch, when known (POS shift's warehouse…). */
+  branchId?: string | null;
 }) {
   const { t } = useTranslation();
   const { data } = useTreasuryLookup();
-  const treasuries = (data ?? []).filter((treasury) => treasury.currency === currency);
+  const treasuries = (data ?? []).filter(
+    (treasury) => treasury.currency === currency && (direction === 'deposit' ? treasury.canDeposit : treasury.canWithdraw),
+  );
 
   useEffect(() => {
     if (value && treasuries.some((treasury) => treasury.id === value)) return;
     const wantedKind = !paymentMethod || paymentMethod === 'cash' ? 'cash' : 'bank';
+    const inBranch = (treasury: (typeof treasuries)[number]) => !branchId || treasury.branchId === branchId;
     const preferred =
+      (wantedKind === 'cash' ? treasuries.find((treasury) => treasury.isMyDefault && inBranch(treasury)) : undefined) ??
+      treasuries.find((treasury) => treasury.kind === wantedKind && treasury.isDefault && inBranch(treasury)) ??
+      treasuries.find((treasury) => treasury.kind === wantedKind && inBranch(treasury)) ??
       treasuries.find((treasury) => treasury.kind === wantedKind && treasury.isDefault) ??
       treasuries.find((treasury) => treasury.kind === wantedKind) ??
       (wantedKind === 'cash' ? treasuries[0] : undefined);
     const next = preferred?.id ?? null;
     if (next !== (value ?? null)) onChange(next);
-  }, [data, currency, paymentMethod]);
+  }, [data, currency, paymentMethod, direction, branchId]);
 
   if (treasuries.length === 0) return null;
   return (

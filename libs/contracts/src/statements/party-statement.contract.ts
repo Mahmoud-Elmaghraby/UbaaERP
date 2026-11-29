@@ -26,6 +26,9 @@ export const partyLedgerKindSchema = z.enum([
   'financial_debit_note',
   'financial_debit_note_void',
   'cheque_bounced',
+  /** Migration 0156 (gap #46): a bounced cheque re-presented; our issued cheque bounced. */
+  'cheque_represented',
+  'issued_cheque_bounced',
   /** Migration 0135: settlement (early-payment) discount given with a receipt. */
   'settlement_discount',
   'customer_refund',

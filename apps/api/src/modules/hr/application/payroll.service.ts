@@ -22,6 +22,7 @@ import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { OutboxWriterService } from '../../../shared/outbox/application/services/outbox-writer.service';
 import { TreasuryMovementRegistry } from '../../../shared/treasury/treasury-movements';
 import { findTreasury } from '../../../shared/treasury/treasury-reader';
+import { assertTreasuryAccess } from '../../../shared/treasury/treasury-access';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { addDays, datesBetween, scheduledMinutes } from '../domain/attendance';
 import { countLeaveDays } from '../domain/leave';
@@ -448,6 +449,7 @@ export class PayrollService {
     const run = await this.requireRun(db, id, 'posted');
     const treasury = await findTreasury(db, input.treasuryId);
     if (!treasury) throw entityNotFound('TREASURY', input.treasuryId);
+    await assertTreasuryAccess(db, ctx.userId, treasury.id, 'withdraw');
     if (!treasury.isActive) throw new BusinessRuleError(`Treasury "${treasury.name}" is inactive.`, { code: 'TREASURY.INACTIVE', params: { name: treasury.name } });
     if (treasury.currency !== run.currency) {
       throw new BusinessRuleError(`Treasury "${treasury.name}" is in ${treasury.currency}.`, {

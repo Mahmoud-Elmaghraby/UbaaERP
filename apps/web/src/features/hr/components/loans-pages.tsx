@@ -393,7 +393,7 @@ function LoanDialog({ id, onClose }: { id: string | null; onClose: () => void })
                 <div className="grid gap-3 rounded-lg border p-3">
                   <p className="font-medium">{t(money.mode === 'disburse' ? 'hr.loans.disburseTitle' : 'hr.loans.repayTitle')}</p>
                   <div className="grid grid-cols-3 gap-3">
-                    <TreasurySelect value={money.treasuryId} onChange={(v) => setMoney({ ...money, treasuryId: v })} currency={loan.currency} paymentMethod="cash" />
+                    <TreasurySelect value={money.treasuryId} onChange={(v) => setMoney({ ...money, treasuryId: v })} currency={loan.currency} paymentMethod="cash" direction={money.mode === 'disburse' ? 'withdraw' : 'deposit'} />
                     <Input type="date" value={money.date} onChange={(e) => setMoney({ ...money, date: e.target.value })} />
                     {money.mode === 'repay' ? (
                       <Input dir="ltr" inputMode="decimal" value={money.amount} onChange={(e) => setMoney({ ...money, amount: e.target.value })} />

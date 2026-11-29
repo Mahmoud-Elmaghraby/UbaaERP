@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import {
   changePasswordSchema,
   posPinStatusSchema,
@@ -11,6 +11,7 @@ import {
   createUserSchema,
   disableTotpSchema,
   setBranchAccessSchema,
+  userTreasuryAccessSchema,
   setManagerSchema,
   setUserPasswordSchema,
   updateUserSchema,
@@ -20,6 +21,7 @@ import {
   type CreateUserDto,
   type DisableTotpDto,
   type SetBranchAccessDto,
+  type UserTreasuryAccessDto,
   type SetManagerDto,
   type SetUserPasswordDto,
   type TotpEnabledResponseDto,
@@ -38,6 +40,7 @@ import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { UsersService } from '../application/services/users.service';
 import { UserBranchAccessService } from '../application/services/user-branch-access.service';
+import { UserTreasuryAccessService } from '../application/services/user-treasury-access.service';
 import { ApprovalChainsService } from '../application/services/approval-chains.service';
 import { AccountAccessService } from '../application/services/account-access.service';
 import { TwoFactorService } from '../application/services/two-factor.service';
@@ -48,13 +51,14 @@ import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-change
 // Every Zod pipe below is bound directly to @Body(), not via a
 // method-level @UsePipes() — see auth.controller.ts's class comment for
 // why (a method-level pipe validates every parameter, not just the body).
-@AuditedByEvents('UsersService, TwoFactorService, AccountAccessService and UserBranchAccessService record every account change; the POS PIN has @AuditAction')
+@AuditedByEvents('UsersService, TwoFactorService, AccountAccessService, UserBranchAccessService and UserTreasuryAccessService record every account change; the POS PIN has @AuditAction')
 @Controller('users')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class UsersController {
   constructor(
     private readonly service: UsersService,
     private readonly branchAccess: UserBranchAccessService,
+    private readonly treasuryAccess: UserTreasuryAccessService,
     private readonly approvalChains: ApprovalChainsService,
     private readonly accountAccess: AccountAccessService,
     private readonly twoFactor: TwoFactorService,
@@ -167,6 +171,27 @@ export class UsersController {
     const db = this.connections.getClient(schema);
     await this.branchAccess.setForUser(db, id, body.branchIds, actor.sub);
     return { branchIds: body.branchIds };
+  }
+
+  /** Treasuries the user may receive into / pay out of, and their default box (migration 0155, gaps #101 / #104). */
+  @Get(':id/treasury-access')
+  @RequirePermissions('users.manage')
+  getTreasuryAccess(
+    @CurrentTenantSchema() schema: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<UserTreasuryAccessDto> {
+    return this.treasuryAccess.get(this.connections.getClient(schema), id);
+  }
+
+  @Put(':id/treasury-access')
+  @RequirePermissions('users.manage')
+  setTreasuryAccess(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() actor: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(userTreasuryAccessSchema)) body: UserTreasuryAccessDto,
+  ): Promise<UserTreasuryAccessDto> {
+    return this.treasuryAccess.set(this.connections.getClient(schema), id, body, actor.sub);
   }
 
   // Sends an invite token so a user can set their OWN password,

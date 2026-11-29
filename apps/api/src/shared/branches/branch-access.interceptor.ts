@@ -181,6 +181,10 @@ export class BranchAccessInterceptor implements NestInterceptor {
       docId = segments[2];
     } else if (segments[0] === 'pos-drawer') {
       docKey = 'pos-sessions';
+    } else if (segments[0] === 'cheques' && segments[1] === 'received') {
+      // A received cheque is its customer receipt: collecting / bouncing it by id is the receipt's branch's (gap #103).
+      docKey = 'payments-received';
+      docId = segments[2];
     }
     const doc = docKey ? DOCUMENTS[docKey] : undefined;
     if (doc && docId && UUID.test(docId)) {
@@ -264,7 +268,18 @@ export class BranchAccessInterceptor implements NestInterceptor {
               .executeTakeFirst()) as { branch_id: string | null } | undefined
           )?.branch_id;
     if (branch === undefined) return true; // not found → the handler answers 404
-    return allowed.includes(branch ?? (await mainBranchId(db)));
+    if (allowed.includes(branch ?? (await mainBranchId(db)))) return true;
+    // A transfer sent into one of the user's treasuries may be opened / printed there too (gap #102).
+    if (doc.table === 'treasury_vouchers' && method === 'GET') {
+      const target = await db
+        .selectFrom('treasury_vouchers as v')
+        .innerJoin('treasuries as t', 't.id', 'v.to_treasury_id')
+        .select('t.branch_id')
+        .where('v.id', '=', id)
+        .executeTakeFirst();
+      return target !== undefined && allowed.includes(target.branch_id);
+    }
+    return false;
   }
 
   /** Drops rows of other branches from a list: by the row's own branchId / warehouseId / treasuryId, else its document table. */
@@ -275,6 +290,8 @@ export class BranchAccessInterceptor implements NestInterceptor {
     rows: unknown[],
   ): Promise<unknown[]> {
     if (rows.length === 0 || typeof rows[0] !== 'object' || rows[0] === null) return rows;
+    // Scoped in SQL by the handler, incoming transfers included (gap #102).
+    if (segments.length === 1 && segments[0] === 'treasury-vouchers') return rows;
     const sample = rows[0] as Record<string, unknown>;
     if (segments.length === 1 && segments[0] === 'branches') {
       return rows.filter((row) => allowed.includes((row as { id: string }).id));

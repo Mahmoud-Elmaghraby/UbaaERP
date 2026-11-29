@@ -68,6 +68,21 @@ export const setBranchAccessSchema = z.object({
 });
 export type SetBranchAccessDto = z.infer<typeof setBranchAccessSchema>;
 
+/**
+ * GET / PUT /users/:id/treasury-access (migration 0155, gaps #101 / #104): the treasuries the user may
+ * receive money into / pay out of (empty → every treasury of their branches) and their own default box.
+ */
+export const userTreasuryAccessSchema = z
+  .object({
+    treasuries: z
+      .array(z.object({ treasuryId: z.string().uuid(), canDeposit: z.boolean(), canWithdraw: z.boolean() }))
+      .max(500)
+      .refine((rows) => new Set(rows.map((r) => r.treasuryId)).size === rows.length, { message: 'duplicate treasury' }),
+    defaultTreasuryId: z.string().uuid().nullable(),
+  })
+  .transform((v) => ({ ...v, treasuries: v.treasuries.filter((r) => r.canDeposit || r.canWithdraw) }));
+export type UserTreasuryAccessDto = z.infer<typeof userTreasuryAccessSchema>;
+
 export const setManagerSchema = z.object({
   managerId: z.string().uuid().nullable(),
 });

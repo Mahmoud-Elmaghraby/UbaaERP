@@ -1,4 +1,5 @@
 import { resolvePaymentTreasury } from '../../../../shared/treasury/treasury-reader';
+import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
@@ -91,6 +92,11 @@ export class PosSessionsService {
         treasuryId: input.treasuryId,
         paymentMethod: 'cash',
         currency: input.openingCashAmount.currency,
+        // The cashier takes the sales cash into this drawer (gap #104); with none chosen, the shift's
+        // branch default (gap #101).
+        userId: input.cashierUserId,
+        direction: 'deposit',
+        branchId: await resolveBranchId(db, { warehouseId: input.warehouseId }),
       })) ?? null;
     try {
       return await this.repository.create(db, { ...input, treasuryId });

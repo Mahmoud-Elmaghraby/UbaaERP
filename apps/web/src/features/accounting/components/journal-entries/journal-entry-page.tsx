@@ -58,6 +58,10 @@ const SOURCE_ROUTES: Record<string, (id: string) => string> = {
   cheque_collected: ENTITY_ROUTES.payment_received,
   cheque_bounced: ENTITY_ROUTES.payment_received,
   cheque_cleared: ENTITY_ROUTES.supplier_payment,
+  cheque_collected_reversal: ENTITY_ROUTES.payment_received,
+  cheque_bounced_reversal: ENTITY_ROUTES.payment_received,
+  cheque_cleared_reversal: ENTITY_ROUTES.supplier_payment,
+  cheque_issued_bounced: ENTITY_ROUTES.supplier_payment,
   hr_payroll: (id) => `/hr/payroll/${id}`,
 };
 

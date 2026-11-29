@@ -145,6 +145,7 @@ export function ChequeActionDialog({
   confirmLabel,
   tone = 'default',
   treasuryCurrency,
+  askReason,
   busy,
   onConfirm,
 }: {
@@ -156,17 +157,21 @@ export function ChequeActionDialog({
   tone?: 'default' | 'danger';
   /** Set to ask for the bank treasury (collect): only treasuries in this currency are offered. */
   treasuryCurrency?: string;
+  /** Gap #46: corrections (undo, re-present, an issued cheque's bounce) need a reason. */
+  askReason?: boolean;
   busy?: boolean;
-  onConfirm: (input: { date: string; treasuryId: string | null }) => Promise<boolean>;
+  onConfirm: (input: { date: string; treasuryId: string | null; reason: string }) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [date, setDate] = useState(todayIso());
   const [treasuryId, setTreasuryId] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setDate(todayIso());
+      setReason('');
       setError(null);
     }
   }, [open]);
@@ -176,7 +181,11 @@ export function ChequeActionDialog({
       setError(t('cheques.treasuryRequired'));
       return;
     }
-    if (await onConfirm({ date, treasuryId })) onOpenChange(false);
+    if (askReason && !reason.trim()) {
+      setError(t('cheques.reasonRequired'));
+      return;
+    }
+    if (await onConfirm({ date, treasuryId, reason: reason.trim() })) onOpenChange(false);
   }
 
   return (
@@ -200,6 +209,12 @@ export function ChequeActionDialog({
             <Label htmlFor="cheque-action-date">{t('cheques.actionDate')}</Label>
             <Input id="cheque-action-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
           </div>
+          {askReason ? (
+            <div className="grid gap-2">
+              <Label htmlFor="cheque-action-reason">{t('cheques.reason')}</Label>
+              <Input id="cheque-action-reason" value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
+            </div>
+          ) : null}
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
         <DialogFooter>

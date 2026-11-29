@@ -1,4 +1,5 @@
 import { resolvePaymentTreasury } from '../../../../shared/treasury/treasury-reader';
+import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
@@ -107,6 +108,23 @@ export class PaymentsReceivedService {
 
   list(db: Kysely<TenantDatabase>): Promise<PaymentReceived[]> {
     return this.payments.list(db);
+  }
+
+  /**
+   * Gap #46: a bounced cheque re-presented counts again — only while each invoice it was allocated to still has
+   * that much outstanding (another receipt may have settled it since the bounce).
+   */
+  async assertAllocationsStillOpen(db: Kysely<TenantDatabase>, paymentId: string): Promise<void> {
+    const payment = await this.payments.findById(db, paymentId);
+    if (!payment) throw entityNotFound('PAYMENT', paymentId);
+    const allocations = await this.allocations.listByPaymentReceivedId(db, paymentId);
+    await this.validateAllocations(
+      db,
+      payment.customerId,
+      payment.amount.currency,
+      payment.amount,
+      allocations.map((a) => ({ salesInvoiceId: a.salesInvoiceId, allocatedAmount: a.allocatedAmount, settlementDiscount: a.settlementDiscount })),
+    );
   }
 
   listByCustomerId(db: Kysely<TenantDatabase>, customerId: string): Promise<PaymentReceived[]> {
@@ -306,6 +324,9 @@ export class PaymentsReceivedService {
           treasuryId: input.treasuryId,
           paymentMethod: input.paymentMethod,
           currency: input.amount.currency,
+          userId: input.actorUserId,
+          direction: 'deposit',
+          branchId: input.posSessionId ? await resolveBranchId(db, { posSessionId: input.posSessionId }) : null,
         });
 
     try {

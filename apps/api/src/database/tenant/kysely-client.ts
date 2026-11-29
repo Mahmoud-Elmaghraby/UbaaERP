@@ -149,6 +149,8 @@ export interface UsersTable {
   totp_enabled: boolean;
   /** Migration 0113 — a supervisor's POS approval PIN (bcrypt). */
   pos_pin_hash: Generated<string | null>;
+  /** Migration 0155 (gap #101): the user's own default treasury. */
+  default_treasury_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -156,6 +158,28 @@ export interface UsersTable {
 export interface UserBranchAccessTable {
   user_id: string;
   branch_id: string;
+}
+
+/** Migration 0155 (gap #104): the treasuries a user may receive into / pay out of. No rows → all of their branches'. */
+/** Migration 0156 (gap #46): one row per step of a cheque's life, never updated. Exactly one of the two payment ids. */
+export interface ChequeEventsTable {
+  id: Generated<string>;
+  payment_received_id: string | null;
+  supplier_payment_id: string | null;
+  action: 'collected' | 'collection_reversed' | 'bounced' | 'represented' | 'cleared' | 'clearing_reversed' | 'details_changed';
+  event_date: string;
+  treasury_id: string | null;
+  reason: string | null;
+  details: unknown | null;
+  created_by_user_id: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface UserTreasuryAccessTable {
+  user_id: string;
+  treasury_id: string;
+  can_deposit: Generated<boolean>;
+  can_withdraw: Generated<boolean>;
 }
 
 export interface ApprovalChainsTable {
@@ -1852,6 +1876,8 @@ export interface TenantDatabase {
   role_permissions: RolePermissionsTable;
   users: UsersTable;
   user_branch_access: UserBranchAccessTable;
+  user_treasury_access: UserTreasuryAccessTable;
+  cheque_events: ChequeEventsTable;
   approval_chains: ApprovalChainsTable;
   audit_logs: AuditLogsTable;
   refresh_tokens: RefreshTokensTable;

@@ -123,7 +123,14 @@ export class CustomerRefundsService {
         });
       }
 
-      const treasuryId = await resolvePaymentTreasury(trx, { treasuryId: input.treasuryId, paymentMethod: input.paymentMethod, currency });
+      const treasuryId = await resolvePaymentTreasury(trx, {
+        treasuryId: input.treasuryId,
+        paymentMethod: input.paymentMethod,
+        currency,
+        userId: context.actorUserId,
+        direction: 'withdraw',
+        branchId: input.posSessionId ? await resolveBranchId(trx, { posSessionId: input.posSessionId }) : null,
+      });
       if (!treasuryId) {
         throw new BusinessRuleError('Choose the treasury the refund is paid from.', { code: 'CUSTOMER_REFUND.TREASURY_REQUIRED' });
       }

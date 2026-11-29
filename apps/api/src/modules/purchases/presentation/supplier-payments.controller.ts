@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -58,7 +59,14 @@ import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { assertFeatureOn } from '../../../shared/auth/assert-feature-on';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
-import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import {
+  chequeCorrectionSchema,
+  updateChequeDetailsSchema,
+  type ChequeCorrectionDto,
+  type ChequeHistoryEventDto,
+  type UpdateChequeDetailsDto,
+} from '@erp-platform/contracts';
 
 function paymentToDto(payment: SupplierPayment): SupplierPaymentDto {
   return supplierPaymentSchema.parse({ ...payment, amount: moneyToDto(payment.amount), settlementDiscount: moneyToDto(payment.settlementDiscount) });
@@ -93,7 +101,7 @@ function outstandingToDto(invoice: SupplierOutstandingInvoice): SupplierOutstand
  * document-chain step PlanFeatureGuard gates (see feature-catalog.ts).
  */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
-@AuditedByEvents('every write publishes a purchases.supplier_payment event; post / allocate / void / cheque clearing through the Outbox')
+@AuditedByEvents('every write publishes a purchases.supplier_payment event; post / allocate / void / cheque clearing, bounce and its undo through the Outbox; cheque details has @AuditAction')
 @Controller('supplier-payments')
 export class SupplierPaymentsController {
   constructor(
@@ -210,6 +218,7 @@ export class SupplierPaymentsController {
         allocatedAmount: moneyFromDto(a.allocatedAmount),
         settlementDiscount: a.settlementDiscount ? moneyFromDto(a.settlementDiscount) : undefined,
       })),
+      actorUserId: user.sub,
     });
     this.events.publish('supplier_payment', 'created', { schema, entityId: payment.id, actorUserId: user.sub });
     return paymentWithAllocationsToDto(payment);
@@ -227,6 +236,56 @@ export class SupplierPaymentsController {
     @Body(new ZodValidationPipe(chequeDateSchema)) body: ChequeDateDto,
   ): Promise<void> {
     await this.service.clearCheque(this.connections.getClient(schema), id, body.date, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: our cheque was refused by the bank — the payment stops counting, the supplier is owed again. */
+  @Post(':id/bounce-cheque')
+  @RequireFeature(FEATURE_KEYS.CHEQUES)
+  @RequirePermissions(PU.post)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async bounceCheque(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(chequeCorrectionSchema)) body: ChequeCorrectionDto,
+  ): Promise<void> {
+    await this.service.bounceCheque(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: a clearing recorded by mistake — the cheque is outstanding again. */
+  @Post(':id/undo-clear-cheque')
+  @RequireFeature(FEATURE_KEYS.CHEQUES)
+  @RequirePermissions(PU.post)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async undoClearCheque(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(chequeCorrectionSchema)) body: ChequeCorrectionDto,
+  ): Promise<void> {
+    await this.service.undoClearing(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: number / bank / due date while the cheque is outstanding. */
+  @Patch(':id/cheque-details')
+  @RequireFeature(FEATURE_KEYS.CHEQUES)
+  @RequirePermissions(PU.post)
+  @AuditAction('purchases', 'issued_cheque', { table: 'supplier_payments' })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async updateChequeDetails(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateChequeDetailsSchema)) body: UpdateChequeDetailsDto,
+  ): Promise<void> {
+    await this.service.updateChequeDetails(this.connections.getClient(schema), id, body, { actorUserId: user.sub });
+  }
+
+  @Get(':id/cheque-history')
+  @RequireFeature(FEATURE_KEYS.CHEQUES)
+  @RequirePermissions(PU.view)
+  chequeHistory(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<ChequeHistoryEventDto[]> {
+    return this.service.chequeHistory(this.connections.getClient(schema), id);
   }
 
   @Post(':id/post')

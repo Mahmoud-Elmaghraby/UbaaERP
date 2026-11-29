@@ -1,7 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChequeDateDto, ChequeSummaryDto, CollectChequeDto, IssuedChequeDto, ReceivedChequeDto } from '@erp-platform/contracts';
+import type {
+  ChequeCorrectionDto,
+  ChequeDateDto,
+  ChequeHistoryEventDto,
+  ChequeSummaryDto,
+  CollectChequeDto,
+  IssuedChequeDto,
+  ReceivedChequeDto,
+  UpdateChequeDetailsDto,
+} from '@erp-platform/contracts';
 
-import { apiGet, apiPost } from '../../../../lib/api-client';
+import { apiGet, apiPatch, apiPost } from '../../../../lib/api-client';
 
 export type ReceivedChequeStatus = ReceivedChequeDto['status'];
 export type IssuedChequeStatus = IssuedChequeDto['status'];
@@ -89,5 +98,42 @@ export function useClearIssuedCheque() {
     mutationFn: ({ id, input }: { id: string; input: ChequeDateDto }) =>
       apiPost<void>(`/supplier-payments/${id}/clear-cheque`, input),
     onSuccess: () => invalidate(),
+  });
+}
+
+/** Gap #46 (migration 0156): the corrections, one endpoint each — dated, with a reason. */
+export type ChequeCorrectionKind = 'undoCollect' | 'represent' | 'bounceIssued' | 'undoClear';
+const CORRECTION_PATHS: Record<ChequeCorrectionKind, (id: string) => string> = {
+  undoCollect: (id) => `/cheques/received/${id}/undo-collection`,
+  represent: (id) => `/cheques/received/${id}/represent`,
+  bounceIssued: (id) => `/supplier-payments/${id}/bounce-cheque`,
+  undoClear: (id) => `/supplier-payments/${id}/undo-clear-cheque`,
+};
+
+export function useChequeCorrection() {
+  const invalidate = useInvalidateAfterChequeAction();
+  return useMutation({
+    mutationFn: ({ kind, id, input }: { kind: ChequeCorrectionKind; id: string; input: ChequeCorrectionDto }) =>
+      apiPost<void>(CORRECTION_PATHS[kind](id), input),
+    onSuccess: () => invalidate(),
+  });
+}
+
+/** Number / bank / due date while the cheque is in hand (received) or outstanding (issued). */
+export function useUpdateChequeDetails() {
+  const invalidate = useInvalidateAfterChequeAction();
+  return useMutation({
+    mutationFn: ({ side, id, input }: { side: 'received' | 'issued'; id: string; input: UpdateChequeDetailsDto }) =>
+      apiPatch<void>(side === 'received' ? `/cheques/received/${id}/details` : `/supplier-payments/${id}/cheque-details`, input),
+    onSuccess: () => invalidate(),
+  });
+}
+
+/** Every step of one cheque, oldest first. */
+export function useChequeHistory(side: 'received' | 'issued', id: string | null) {
+  return useQuery({
+    queryKey: ['cheques', side, 'history', id],
+    queryFn: () => apiGet<ChequeHistoryEventDto[]>(side === 'received' ? `/cheques/received/${id}/history` : `/supplier-payments/${id}/cheque-history`),
+    enabled: Boolean(id),
   });
 }

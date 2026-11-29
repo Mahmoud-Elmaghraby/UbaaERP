@@ -12,6 +12,20 @@ import { BusinessRuleError } from '../errors';
 import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
 import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { chequeSummary, pageDocuments, toDocumentPageDto, type DocumentListSpec, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ChequeCorrectionDto, ChequeHistoryEventDto, UpdateChequeDetailsDto } from '@erp-platform/contracts';
+import {
+  assertChequeDateNotBefore,
+  assertChequeEntryNotReconciled,
+  chequeDetailChanges,
+  chequeNotInStatus,
+  lastChequeEvent,
+  listChequeHistory,
+  recordChequeEvent,
+} from '../../../../shared/cheques/cheque-history';
+import { assertTreasuryAccess } from '../../../../shared/treasury/treasury-access';
+import { TreasuryMovementRegistry } from '../../../../shared/treasury/treasury-movements';
+import { toIsoDay } from '../../../../shared/time/document-date-guard';
+import { PaymentsReceivedService } from './payments-received.service';
 
 /**
  * Received cheques as a server-paged list (gap #59): receipts paid by cheque, not voided; the tabs count by cheque
@@ -88,7 +102,11 @@ function toChequeDto(r: ChequeRow): ReceivedChequeDto {
  */
 @Injectable()
 export class ReceivedChequesService {
-  constructor(private readonly outbox: OutboxWriterService) {}
+  constructor(
+    private readonly outbox: OutboxWriterService,
+    private readonly movements: TreasuryMovementRegistry,
+    private readonly receipts: PaymentsReceivedService,
+  ) {}
 
   async list(db: Kysely<TenantDatabase>, filters: { status?: string; customerId?: string } = {}): Promise<ReceivedChequeDto[]> {
     let query = db
@@ -159,14 +177,21 @@ export class ReceivedChequesService {
   async collect(db: Kysely<TenantDatabase>, id: string, input: { treasuryId: string; date?: string | null }, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
     await withTransaction(db, async (trx) => {
       const cheque = await this.inHand(trx, id);
-      const treasuryId = await resolvePaymentTreasury(trx, { treasuryId: input.treasuryId, paymentMethod: 'bank_transfer', currency: cheque.amount_currency });
+      const treasuryId = await resolvePaymentTreasury(trx, {
+        treasuryId: input.treasuryId,
+        paymentMethod: 'bank_transfer',
+        currency: cheque.amount_currency,
+        userId: ctx.actorUserId,
+        direction: 'deposit',
+      });
       const date = input.date || localIsoDate();
       await trx
         .updateTable('payments_received')
         .set({ cheque_status: 'collected', cheque_status_date: date, treasury_id: treasuryId, updated_at: new Date() })
         .where('id', '=', id)
         .execute();
-      await this.event(trx, 'sales.cheque.collected', cheque, date, treasuryId, ctx);
+      const eventId = await recordChequeEvent(trx, { paymentReceivedId: id }, { action: 'collected', date, treasuryId, userId: ctx.actorUserId });
+      await this.event(trx, 'sales.cheque.collected', cheque, date, treasuryId, ctx, eventId);
     });
   }
 
@@ -180,8 +205,95 @@ export class ReceivedChequesService {
         .set({ status: 'bounced', cheque_status: 'bounced', cheque_status_date: date, updated_at: new Date() })
         .where('id', '=', id)
         .execute();
-      await this.event(trx, 'sales.cheque.bounced', cheque, date, null, ctx);
+      const eventId = await recordChequeEvent(trx, { paymentReceivedId: id }, { action: 'bounced', date, userId: ctx.actorUserId });
+      await this.event(trx, 'sales.cheque.bounced', cheque, date, null, ctx, eventId);
     });
+  }
+
+  /**
+   * Gap #46: a collection recorded by mistake is undone — the cheque is in hand again and the money leaves the bank
+   * it went into (a mirror entry). Refused once the bank entry is reconciled with a statement line.
+   */
+  async undoCollection(db: Kysely<TenantDatabase>, id: string, input: ChequeCorrectionDto, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const cheque = await this.lockedCheque(trx, id);
+      if (cheque.status !== 'posted' || cheque.cheque_status !== 'collected' || !cheque.treasury_id) {
+        throw chequeNotInStatus(cheque, 'collected');
+      }
+      const collected = await lastChequeEvent(trx, { paymentReceivedId: id }, 'collected');
+      const date = input.date || localIsoDate();
+      assertChequeDateNotBefore(date, collected?.event_date ?? cheque.cheque_status_date);
+      await assertChequeEntryNotReconciled(trx, id, 'cheque_collected');
+      await assertTreasuryAccess(trx, ctx.actorUserId, cheque.treasury_id, 'deposit');
+      await this.movements.assertCanWithdraw(trx, cheque.treasury_id, BigInt(cheque.amount_amount));
+      await trx
+        .updateTable('payments_received')
+        .set({ cheque_status: 'in_hand', cheque_status_date: date, treasury_id: null, updated_at: new Date() })
+        .where('id', '=', id)
+        .execute();
+      const eventId = await recordChequeEvent(
+        trx,
+        { paymentReceivedId: id },
+        { action: 'collection_reversed', date, treasuryId: cheque.treasury_id, reason: input.reason, userId: ctx.actorUserId },
+      );
+      await this.event(trx, 'sales.cheque.collection_reversed', cheque, date, cheque.treasury_id, ctx, eventId);
+    });
+  }
+
+  /**
+   * Gap #46: a bounced cheque presented to the bank again — it is in hand once more, its receipt counts again and the
+   * customer's debt drops back (a mirror of the bounce). The history keeps the bounce.
+   */
+  async represent(db: Kysely<TenantDatabase>, id: string, input: ChequeCorrectionDto, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const cheque = await this.lockedCheque(trx, id);
+      if (cheque.status !== 'bounced' || cheque.cheque_status !== 'bounced') throw chequeNotInStatus(cheque, 'bounced');
+      const date = input.date || localIsoDate();
+      assertChequeDateNotBefore(date, cheque.cheque_status_date);
+      await this.receipts.assertAllocationsStillOpen(trx, id);
+      await trx
+        .updateTable('payments_received')
+        .set({ status: 'posted', cheque_status: 'in_hand', cheque_status_date: date, updated_at: new Date() })
+        .where('id', '=', id)
+        .execute();
+      const eventId = await recordChequeEvent(trx, { paymentReceivedId: id }, { action: 'represented', date, reason: input.reason, userId: ctx.actorUserId });
+      await this.event(trx, 'sales.cheque.represented', cheque, date, null, ctx, eventId);
+    });
+  }
+
+  /** Gap #46: number / bank / due date fixed while the cheque is in hand. No money moves; audited and kept in the history. */
+  async updateDetails(db: Kysely<TenantDatabase>, id: string, input: UpdateChequeDetailsDto, ctx: { schema: string; actorUserId: string | null }): Promise<void> {
+    await withTransaction(db, async (trx) => {
+      const cheque = await this.lockedCheque(trx, id);
+      if (cheque.status !== 'posted' || cheque.cheque_status !== 'in_hand') throw chequeNotInStatus(cheque, 'in_hand');
+      const changes = chequeDetailChanges(
+        { number: cheque.cheque_number, bank: cheque.cheque_bank, dueDate: cheque.cheque_due_date ? toIsoDay(cheque.cheque_due_date) : null },
+        input,
+      );
+      if (Object.keys(changes).length === 0) return;
+      await trx
+        .updateTable('payments_received')
+        .set({
+          ...(changes.number ? { cheque_number: changes.number.to } : {}),
+          ...(changes.bank ? { cheque_bank: changes.bank.to } : {}),
+          ...(changes.dueDate ? { cheque_due_date: changes.dueDate.to } : {}),
+          updated_at: new Date(),
+        })
+        .where('id', '=', id)
+        .execute();
+      await recordChequeEvent(trx, { paymentReceivedId: id }, { action: 'details_changed', date: localIsoDate(), details: changes, userId: ctx.actorUserId });
+    });
+  }
+
+  history(db: Kysely<TenantDatabase>, id: string): Promise<ChequeHistoryEventDto[]> {
+    return listChequeHistory(db, { paymentReceivedId: id });
+  }
+
+  private async lockedCheque(trx: Kysely<TenantDatabase>, id: string) {
+    await lockRowsForUpdate(trx, 'payments_received', [id]);
+    const cheque = await trx.selectFrom('payments_received').selectAll().where('id', '=', id).where('payment_method', '=', 'check').executeTakeFirst();
+    if (!cheque) throw entityNotFound('PAYMENT', id);
+    return cheque;
   }
 
   /** Called when a supplier payment that endorses this cheque is posted. */
@@ -228,10 +340,21 @@ export class ReceivedChequesService {
   private async event(
     trx: Kysely<TenantDatabase>,
     eventType: string,
-    cheque: { id: string; payment_number: string; cheque_number: string | null; payment_date: string | null; amount_amount: string; amount_currency: string; customer_id: string },
+    cheque: {
+      id: string;
+      payment_number: string;
+      cheque_number: string | null;
+      payment_date: string | null;
+      amount_amount: string;
+      amount_currency: string;
+      customer_id: string;
+      settlement_discount_amount: string;
+    },
     date: string,
     treasuryId: string | null,
     ctx: { schema: string; actorUserId: string | null },
+    /** The cheque_events row (migration 0156): its journal entry is keyed by it. */
+    eventId: string,
   ): Promise<void> {
     // Collect / bounce dated inside a closed accounting period never reach the books (the transaction rolls back).
     await assertDocumentDate(trx, date);
@@ -248,6 +371,11 @@ export class ReceivedChequesService {
         date,
         paymentDate: cheque.payment_date ? String(cheque.payment_date).slice(0, 10) : null,
         treasuryId,
+        eventId,
+        settlementDiscount:
+          cheque.settlement_discount_amount && cheque.settlement_discount_amount !== '0'
+            ? { amountMinorUnits: cheque.settlement_discount_amount, currency: cheque.amount_currency }
+            : null,
         customerId: cheque.customer_id,
         amount: { amountMinorUnits: cheque.amount_amount, currency: cheque.amount_currency },
       },

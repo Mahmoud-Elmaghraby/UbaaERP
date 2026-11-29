@@ -37,7 +37,7 @@ import { entityRoute } from '../../lib/entity-routes';
 import { confirmDialog } from '../../components/feedback/confirm-dialog';
 import { auditActionLabel, auditEntityLabel } from '../../components/audit/audit-format';
 import { DocumentBody, DocumentHeaderBar, InfoGrid, SectionCard } from '../../components/document/document-layout';
-import { BranchAccessSection, ManagerSection } from './user-access-sections';
+import { BranchAccessSection, ManagerSection, TreasuryAccessSection } from './user-access-sections';
 import { PasswordInput } from './password-input';
 import { ROLES_PATH, USERS_PATH } from './user-paths';
 import { DocumentHistory } from '../../components/document/document-history';
@@ -222,6 +222,7 @@ function UserDetails({ user }: { user: UserDto }) {
               />
             </SectionCard>
             <BranchAccessSection userId={user.id} />
+            <TreasuryAccessSection userId={user.id} />
             <ManagerSection userId={user.id} />
           </>
         }

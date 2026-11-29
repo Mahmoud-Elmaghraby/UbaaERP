@@ -3,7 +3,8 @@ import { moneySchema, positiveMoneySchema, nonNegativeMoneySchema } from '../inv
 import { paymentMethodSchema, paymentVoidSchema } from '../sales/payment-received.contract';
 
 /** Supplier Payments — the Purchases mirror of Sales' Payments Received (migration 0090). */
-export const supplierPaymentStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'voided']);
+/** 'bounced' (migration 0156, gap #46): our cheque was refused by the bank — the payment no longer counts. */
+export const supplierPaymentStatusSchema = z.enum(['draft', 'posted', 'cancelled', 'voided', 'bounced']);
 export type SupplierPaymentStatusDto = z.infer<typeof supplierPaymentStatusSchema>;
 
 export const supplierPaymentAllocationSchema = z.object({
@@ -35,7 +36,7 @@ export const supplierPaymentSchema = z.object({
   treasuryId: z.string().uuid().nullable(),
   /** Our own cheque (payment method 'check'); null otherwise. */
   cheque: z
-    .object({ number: z.string().nullable(), bank: z.string().nullable(), dueDate: z.string().nullable(), status: z.enum(['issued', 'cleared']).nullable(), statusDate: z.string().nullable() })
+    .object({ number: z.string().nullable(), bank: z.string().nullable(), dueDate: z.string().nullable(), status: z.enum(['issued', 'cleared', 'bounced']).nullable(), statusDate: z.string().nullable() })
     .nullable()
     .default(null),
   /** The customer cheque endorsed over as this payment. */
@@ -117,7 +118,7 @@ export const issuedChequeSchema = z.object({
   chequeNumber: z.string().nullable(),
   bank: z.string().nullable(),
   dueDate: z.string().nullable(),
-  status: z.enum(['issued', 'cleared']),
+  status: z.enum(['issued', 'cleared', 'bounced']),
   statusDate: z.string().nullable(),
   amount: moneySchema,
   treasuryName: z.string().nullable(),

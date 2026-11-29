@@ -435,7 +435,7 @@ function SupplierPaymentEditor() {
                       </p>
                     </div>
                   ) : (
-                    <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={paymentMethod} />
+                    <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={paymentMethod} direction="withdraw" />
                   )}
                   {isCheque && !endorsing ? <ChequeFields value={cheque} onChange={setCheque} errors={chequeErrors} /> : null}
                   <FormField

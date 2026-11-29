@@ -371,7 +371,7 @@ export function PosReturnDialog({
                             </SelectContent>
                           </Select>
                         </div>
-                        <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={method} />
+                        <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={method} direction="withdraw" />
                       </div>
                     ) : null}
                   </div>

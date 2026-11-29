@@ -36,6 +36,7 @@ import {
   useCreateTreasuryVoucher,
   useTreasuryCategories,
   useTreasuryLookup,
+  useTreasuryTransferTargets,
   useTreasuryVouchers,
 } from '../api/queries';
 import { decimalToMinorUnits, formatAmount } from '../../../lib/money';
@@ -62,6 +63,9 @@ export function TreasuryVouchersPage() {
   const { data: allBranches = [] } = useBranches();
   const branchNames = useMemo(() => new Map(allBranches.map((b) => [b.id, b.name])), [allBranches]);
   const { data: treasuries } = useTreasuryLookup();
+  // Gap #102: a transfer sent into one of my treasuries from a treasury I can't use (another branch's) is incoming.
+  const mine = useMemo(() => new Set((treasuries ?? []).filter((x) => x.canDeposit || x.canWithdraw).map((x) => x.id)), [treasuries]);
+  const isIncoming = (v: TreasuryVoucherDto) => v.kind === 'transfer' && !mine.has(v.treasuryId) && Boolean(v.toTreasuryId && mine.has(v.toTreasuryId));
   const [creating, setCreating] = useState<TreasuryVoucherKindDto | null>(null);
   const [cancelling, setCancelling] = useState<TreasuryVoucherDto | null>(null);
 
@@ -154,6 +158,7 @@ export function TreasuryVouchersPage() {
                     <Badge variant={v.kind === 'expense' ? 'danger' : v.kind === 'income' ? 'success' : 'info'}>
                       {t(`treasury.vouchers.kinds.${v.kind}`)}
                     </Badge>
+                    {isIncoming(v) ? <Badge variant="success" className="ms-1">{t('treasury.vouchers.incoming')}</Badge> : null}
                     {v.status === 'cancelled' ? <Badge variant="neutral" className="ms-1">{t('treasury.vouchers.cancelled')}</Badge> : null}
                   </TableCell>
                   <TableCell>{v.treasuryName}</TableCell>
@@ -172,7 +177,7 @@ export function TreasuryVouchersPage() {
                     <Button variant="ghost" size="icon" title={t('printing.print')} onClick={() => openPrint('treasury_voucher', v.id)}>
                       <Printer className="h-4 w-4" />
                     </Button>
-                    {v.status === 'posted' ? (
+                    {v.status === 'posted' && !isIncoming(v) ? (
                       <Can permission="treasury.vouchers.manage">
                         <Button variant="ghost" size="icon" title={t('treasury.vouchers.cancel')} onClick={() => setCancelling(v)}>
                           <Ban className="h-4 w-4" />
@@ -195,7 +200,13 @@ export function TreasuryVouchersPage() {
 
 function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null; onClose: () => void }) {
   const { t } = useTranslation();
-  const { data: treasuries } = useTreasuryLookup();
+  const { data: lookup } = useTreasuryLookup();
+  // Gap #104: income comes into a treasury the user may deposit into; an expense / transfer leaves one they may withdraw from.
+  const treasuries = useMemo(
+    () => (lookup ?? []).filter((x) => (kind === 'income' ? x.canDeposit : x.canWithdraw)),
+    [lookup, kind],
+  );
+  const { data: transferTargets } = useTreasuryTransferTargets(kind === 'transfer');
   const { data: categories } = useTreasuryCategories(kind === 'expense' || kind === 'income' ? kind : undefined);
   const create = useCreateTreasuryVoucher();
   const [date, setDate] = useState(today());
@@ -215,7 +226,9 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
   useEffect(() => {
     if (!kind) return;
     setDate(today());
-    setTreasuryId((treasuries ?? []).find((x) => x.kind === 'cash' && x.isDefault)?.id ?? treasuries?.[0]?.id ?? '');
+    setTreasuryId(
+      treasuries.find((x) => x.isMyDefault)?.id ?? treasuries.find((x) => x.kind === 'cash' && x.isDefault)?.id ?? treasuries[0]?.id ?? '',
+    );
     setToTreasuryId('');
     setCategoryId('');
     setCostCenterId('');
@@ -225,10 +238,11 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
     setReference('');
   }, [kind, treasuries]);
 
-  const source = (treasuries ?? []).find((x) => x.id === treasuryId);
+  const source = treasuries.find((x) => x.id === treasuryId);
+  // Any treasury of the company, another branch's (HQ's safe) included — gap #102.
   const targets = useMemo(
-    () => (treasuries ?? []).filter((x) => x.id !== treasuryId && x.currency === source?.currency),
-    [treasuries, treasuryId, source],
+    () => (transferTargets ?? []).filter((x) => x.id !== treasuryId && x.currency === source?.currency),
+    [transferTargets, treasuryId, source],
   );
   const activeCategories = (categories ?? []).filter((c) => c.isActive && c.kind === kind);
 
@@ -292,7 +306,7 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
                 <SelectValue placeholder={t('treasury.select.placeholder')} />
               </SelectTrigger>
               <SelectContent>
-                {(treasuries ?? []).map((x) => (
+                {treasuries.map((x) => (
                   <SelectItem key={x.id} value={x.id}>
                     {x.name} — {t(`treasury.kinds.${x.kind}`)} ({x.currency})
                   </SelectItem>
@@ -310,7 +324,7 @@ function VoucherDialog({ kind, onClose }: { kind: TreasuryVoucherKindDto | null;
                 <SelectContent>
                   {targets.map((x) => (
                     <SelectItem key={x.id} value={x.id}>
-                      {x.name} — {t(`treasury.kinds.${x.kind}`)}
+                      {x.name} — {t(`treasury.kinds.${x.kind}`)} · {x.branchName}
                     </SelectItem>
                   ))}
                 </SelectContent>

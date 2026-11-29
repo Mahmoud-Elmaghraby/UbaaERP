@@ -16,6 +16,8 @@ export type PartyLedgerKind =
   | 'sales_credit_note'
   | 'payment_received'
   | 'cheque_bounced'
+  | 'cheque_represented'
+  | 'issued_cheque_bounced'
   /** Migration 0141: a voided receipt / supplier payment — the amount counts again from the void date. */
   | 'payment_received_void'
   | 'supplier_payment_void'

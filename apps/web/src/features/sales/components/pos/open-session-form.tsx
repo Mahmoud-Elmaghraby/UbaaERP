@@ -156,6 +156,7 @@ export function OpenSessionForm() {
               currency={form.watch('currency')}
               paymentMethod="cash"
               label={t('pos.openSession.treasury')}
+              branchId={(warehouses ?? []).find((warehouse) => warehouse.id === form.watch('warehouseId'))?.branchId ?? null}
             />
             <div className="grid grid-cols-2 gap-4">
               <FormField

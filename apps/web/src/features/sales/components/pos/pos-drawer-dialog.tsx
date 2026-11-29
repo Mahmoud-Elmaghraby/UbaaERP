@@ -33,8 +33,9 @@ const KINDS: Kind[] = ['expense', 'to_treasury', 'from_treasury'];
 
 /**
  * حركة نقدية — cash in / out of this shift's drawer: an expense paid from it,
- * cash taken to the safe / bank, or change brought in. The first two may
- * need a supervisor's PIN (asked only when the API says so). The shift's
+ * cash taken to the safe / bank (any branch's), or change brought in from a
+ * treasury of the shift's branch. Each may need a supervisor's PIN (asked only
+ * when the API says so; change brought in always does — gap #97). The shift's
  * movements are listed underneath.
  */
 export function PosDrawerDialog({
@@ -59,7 +60,9 @@ export function PosDrawerDialog({
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const otherTreasuries = (options?.treasuries ?? []).filter((tr) => tr.id !== session.treasuryId);
+  const otherTreasuries = ((kind === 'from_treasury' ? options?.sources : options?.destinations) ?? []).filter(
+    (tr) => tr.id !== session.treasuryId,
+  );
 
   function reset() {
     setAmount('');
@@ -122,7 +125,13 @@ export function PosDrawerDialog({
             <DialogDescription>{t('pos.drawer.description')}</DialogDescription>
           </DialogHeader>
 
-          <Tabs value={kind} onValueChange={(v) => setKind(v as Kind)}>
+          <Tabs
+            value={kind}
+            onValueChange={(v) => {
+              setKind(v as Kind);
+              setOtherTreasuryId(undefined);
+            }}
+          >
             <TabsList className="grid h-auto w-full grid-cols-3">
               {KINDS.map((k) => (
                 <TabsTrigger key={k} value={k} className="h-10">
@@ -161,7 +170,7 @@ export function PosDrawerDialog({
                   <SelectContent>
                     {otherTreasuries.map((tr) => (
                       <SelectItem key={tr.id} value={tr.id}>
-                        {tr.name} — {t(`treasury.kinds.${tr.kind}`)}
+                        {tr.name} — {t(`treasury.kinds.${tr.kind}`)} · {tr.branchName}
                       </SelectItem>
                     ))}
                   </SelectContent>

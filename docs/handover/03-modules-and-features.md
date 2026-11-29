@@ -69,13 +69,13 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
 - **Customer refunds.**
 - **Activities (each a switch):**
   - **Installments:** collection plans on invoices, with an installments-due list.
-  - **Cheques:** received and issued registers under Treasury (`/treasury/cheques`); collect / bounce / endorse.
+  - **Cheques:** received and issued registers under Treasury (`/treasury/cheques`); collect / bounce / endorse; corrections (0156): undo a collection / clearing, re-present a bounced cheque, bounce an issued cheque, edit number / bank / due date, and each cheque's history («السجل»).
   - **Sales reps** (`/sales/sales-reps`), with an optional link to an employee (0131).
   - **Marketplace channels:** Jumia / Amazon / Noon, channel price lists, settlements with fees and refunds.
   - **POS** (`/sales/pos`):
     - sessions per warehouse and treasury, opening float, X/Z reports;
     - several tenders by treasury, held carts, returns and exchanges;
-    - the cash drawer (`from_treasury` / `to_treasury`);
+    - the cash drawer (`from_treasury` from the shift's branch with a supervisor / `to_treasury` to any branch);
     - a walk-in customer.
 - **Price lists:** signed ± % lists, category rules, per-item prices, Excel in and out.
 - **Reports:** sales analysis by product / category / size-colour / cashier / channel / rep / branch; receivables aging and statements.
@@ -86,6 +86,7 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
   - A custody belongs to an employee and has a limit, a settlement deadline and an optional standing float. It may be overspent, which means the company owes the holder.
   - The unreturned balance can become a salary-deducted loan (`POST /hr/loans/from-custody`).
 - **Vouchers:** expense, income and transfer vouchers. They are date-guarded, need an item account, and carry a cost centre. A cancelled voucher's reversal goes to the voucher's own branch.
+- **Access (0155):** per user, deposit / withdraw rights per treasury and a personal default box (user page «الخزائن المتاحة»); the default cash / bank box is per branch. Any branch can transfer to any company treasury (cash to HQ); incoming transfers show in the receiving branch («وارد»).
 - **Statements:** each treasury statement shows every source through the movement registry: receipts, payments, vouchers, POS, loans, payroll, manual journal lines, and the voids of all of these.
 - **Also here:** expense / income categories, bank reconciliation (statement import, duplicate check, matching), the cheque registers.
 

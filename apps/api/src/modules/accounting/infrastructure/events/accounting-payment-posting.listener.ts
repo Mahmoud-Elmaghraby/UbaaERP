@@ -79,6 +79,10 @@ export interface ChequeEventMetadata {
   paymentDate: string | null;
   treasuryId: string | null;
   amount: { amountMinorUnits: string; currency: string };
+  /** Migration 0156: the cheque_events row — each step's entry is keyed by it (absent on older events). */
+  eventId?: string;
+  /** The receipt's / payment's settlement discount, undone with a bounce and restored with a re-presentation. */
+  settlementDiscount?: { amountMinorUnits: string; currency: string } | null;
 }
 
 /**
@@ -326,6 +330,43 @@ export class AccountingPaymentPostingListener {
     await this.postCheque(db, payload, m, bank, required(settings.notesReceivableAccountId, 'حساب أوراق القبض'), 'cheque_collected', `تحصيل شيك ${m.chequeNumber ?? ''} — ${m.paymentNumber}`);
   }
 
+  /** Gap #46: a collection undone — the money leaves the bank, the cheque is back in أوراق قبض. */
+  @OnOutboxEvent('sales.cheque.collection_reversed', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  async handleChequeCollectionReversed(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as ChequeEventMetadata;
+    const db = this.connections.getClient(payload.schema);
+    const settings = await this.accountingSettings.get(db);
+    const bank = await this.treasuryAccount(db, settings, { treasuryId: m.treasuryId, paymentMethod: 'bank_transfer' });
+    await this.postCheque(
+      db,
+      payload,
+      m,
+      required(settings.notesReceivableAccountId, 'حساب أوراق القبض'),
+      bank,
+      'cheque_collected_reversal',
+      `تراجع عن تحصيل شيك ${m.chequeNumber ?? ''} — ${m.paymentNumber}`,
+    );
+  }
+
+  /** Gap #46: a bounced cheque re-presented — back in أوراق قبض, the customer's debt (and the discount it carried) settled again. */
+  @OnOutboxEvent('sales.cheque.represented', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  async handleChequeRepresented(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as ChequeEventMetadata;
+    const db = this.connections.getClient(payload.schema);
+    const settings = await this.accountingSettings.get(db);
+    const receivable = await receivableAccountFor(db, await paymentCustomerId(db, payload.entityId), required(settings.accountsReceivableAccountId, 'حساب العملاء'));
+    await this.postCheque(
+      db,
+      payload,
+      m,
+      required(settings.notesReceivableAccountId, 'حساب أوراق القبض'),
+      receivable,
+      'cheque_bounced_reversal',
+      `إعادة تقديم شيك ${m.chequeNumber ?? ''} — ${m.paymentNumber}`,
+      { accountId: () => required(settings.salesDiscountAccountId, 'خصم مسموح به'), side: 'debit' },
+    );
+  }
+
   /** A received cheque bounced: the customer owes it again (أوراق قبض → العملاء). */
   @OnOutboxEvent('sales.cheque.bounced', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
   async handleChequeBounced(payload: DomainEventPayload): Promise<void> {
@@ -344,6 +385,8 @@ export class AccountingPaymentPostingListener {
       required(settings.notesReceivableAccountId, 'حساب أوراق القبض'),
       'cheque_bounced',
       `شيك مرتد ${m.chequeNumber ?? ''} — ${m.paymentNumber}`,
+      // The settlement discount given with the receipt no longer stands: the customer owes it again too.
+      { accountId: () => required(settings.salesDiscountAccountId, 'خصم مسموح به'), side: 'credit' },
     );
   }
 
@@ -357,7 +400,42 @@ export class AccountingPaymentPostingListener {
     await this.postCheque(db, payload, m, required(settings.notesPayableAccountId, 'حساب أوراق الدفع'), bank, 'cheque_cleared', `صرف شيك ${m.chequeNumber ?? ''} — ${m.paymentNumber}`);
   }
 
-  /** One cheque status entry: debit / credit the cheque amount, at the original payment's rate. */
+  /** Gap #46: a clearing undone — the money is back in the bank, the cheque outstanding in أوراق دفع again. */
+  @OnOutboxEvent('purchases.cheque.clearing_reversed', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  async handleChequeClearingReversed(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as ChequeEventMetadata;
+    const db = this.connections.getClient(payload.schema);
+    const settings = await this.accountingSettings.get(db);
+    const bank = await this.treasuryAccount(db, settings, { treasuryId: m.treasuryId, paymentMethod: 'bank_transfer' });
+    await this.postCheque(db, payload, m, bank, required(settings.notesPayableAccountId, 'حساب أوراق الدفع'), 'cheque_cleared_reversal', `تراجع عن صرف شيك ${m.chequeNumber ?? ''} — ${m.paymentNumber}`);
+  }
+
+  /**
+   * Gap #46: our issued cheque bounced — it leaves أوراق دفع and the supplier is owed again, with the early-payment
+   * discount that came with the payment (Dr أوراق دفع + خصم مكتسب / Cr الموردين).
+   */
+  @OnOutboxEvent('purchases.cheque.bounced', { requiresFeature: FEATURE_KEYS.ACCOUNTING })
+  async handleIssuedChequeBounced(payload: DomainEventPayload): Promise<void> {
+    const m = payload.metadata as unknown as ChequeEventMetadata;
+    const db = this.connections.getClient(payload.schema);
+    const settings = await this.accountingSettings.get(db);
+    await this.postCheque(
+      db,
+      payload,
+      m,
+      required(settings.notesPayableAccountId, 'حساب أوراق الدفع'),
+      required(settings.accountsPayableAccountId, 'حساب الموردين'),
+      'cheque_issued_bounced',
+      `شيك صادر مرتد ${m.chequeNumber ?? ''} — ${m.paymentNumber}`,
+      { accountId: () => required(settings.purchaseAllowancesAccountId, 'خصم مكتسب'), side: 'debit' },
+    );
+  }
+
+  /**
+   * One cheque status entry: debit / credit the cheque amount, at the original payment's rate. With a settlement
+   * discount (bounce / re-presentation), the party line carries amount + discount and the discount account the rest
+   * on `side`. Keyed by the cheque event (migration 0156), so each bounce / re-presentation / undo is its own entry.
+   */
   private async postCheque(
     db: Kysely<TenantDatabase>,
     payload: DomainEventPayload,
@@ -366,17 +444,34 @@ export class AccountingPaymentPostingListener {
     creditAccountId: string,
     sourceReferenceType: string,
     description: string,
+    discount?: { accountId: () => string; side: 'debit' | 'credit' },
   ): Promise<void> {
     if (!m?.amount || m.amount.amountMinorUnits === '0') return;
-    const { amountMinorUnits } = await this.ledgerAmounts.toLedger(db, m.amount, m.paymentDate ?? m.date);
+    const rateDate = m.paymentDate ?? m.date;
+    const { amountMinorUnits } = await this.ledgerAmounts.toLedger(db, m.amount, rateDate);
+    const discountMinor = discount ? await this.settlementDiscountInLedger(db, m.settlementDiscount, rateDate) : '0';
+    const lines =
+      discount && discountMinor !== '0'
+        ? discount.side === 'credit'
+          ? [
+              { accountId: debitAccountId, debitAmountMinorUnits: (BigInt(amountMinorUnits) + BigInt(discountMinor)).toString(), creditAmountMinorUnits: '0' },
+              { accountId: creditAccountId, debitAmountMinorUnits: '0', creditAmountMinorUnits: amountMinorUnits },
+              { accountId: discount.accountId(), debitAmountMinorUnits: '0', creditAmountMinorUnits: discountMinor },
+            ]
+          : [
+              { accountId: debitAccountId, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
+              { accountId: discount.accountId(), debitAmountMinorUnits: discountMinor, creditAmountMinorUnits: '0' },
+              { accountId: creditAccountId, debitAmountMinorUnits: '0', creditAmountMinorUnits: (BigInt(amountMinorUnits) + BigInt(discountMinor)).toString() },
+            ]
+        : [
+            { accountId: debitAccountId, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
+            { accountId: creditAccountId, debitAmountMinorUnits: '0', creditAmountMinorUnits: amountMinorUnits },
+          ];
     await this.journalEntries.createAuto(db, {
       entryDate: m.date,
       description,
-      lines: [
-        { accountId: debitAccountId, debitAmountMinorUnits: amountMinorUnits, creditAmountMinorUnits: '0' },
-        { accountId: creditAccountId, debitAmountMinorUnits: '0', creditAmountMinorUnits: amountMinorUnits },
-      ],
-      sourceReferenceType,
+      lines,
+      sourceReferenceType: m.eventId ? `${sourceReferenceType}:${m.eventId}` : sourceReferenceType,
       sourceReferenceId: payload.entityId,
     });
   }

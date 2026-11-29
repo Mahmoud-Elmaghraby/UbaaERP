@@ -25,6 +25,7 @@ import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { OutboxWriterService } from '../../../shared/outbox/application/services/outbox-writer.service';
 import { TreasuryMovementRegistry } from '../../../shared/treasury/treasury-movements';
 import { findTreasury } from '../../../shared/treasury/treasury-reader';
+import { assertTreasuryAccess, type TreasuryDirection } from '../../../shared/treasury/treasury-access';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { addMonths, buildSchedule, monthStart } from '../domain/loan';
 import { assertDocumentDate } from '../../../shared/time/document-date-guard';
@@ -194,7 +195,7 @@ export class LoansService {
   /** Pays the approved loan out of a treasury (a cash box can't go below zero). */
   async disburse(db: Kysely<TenantDatabase>, id: string, input: DisburseLoanDto, ctx: Context): Promise<LoanDto> {
     const loan = await this.requireStatus(db, id, ['approved']);
-    const treasury = await this.usableTreasury(db, input.treasuryId, loan.currency);
+    const treasury = await this.usableTreasury(db, input.treasuryId, loan.currency, ctx.userId, 'withdraw');
     await withTransaction(db, async (trx) => {
       await assertDocumentDate(trx, input.date);
       await this.treasuryMovements.assertCanWithdraw(trx, treasury.id, BigInt(loan.amount_minor));
@@ -228,6 +229,7 @@ export class LoansService {
     if (treasury.kind !== 'custody' || !treasury.employeeId) {
       throw new BusinessRuleError(`Treasury "${treasury.name}" is not a custody.`, { code: 'HR_LOAN.NOT_A_CUSTODY', params: { name: treasury.name } });
     }
+    await assertTreasuryAccess(db, ctx.userId, treasury.id, 'withdraw');
     const employee = await db.selectFrom('employees').select(['id', 'full_name']).where('id', '=', treasury.employeeId).executeTakeFirstOrThrow();
     const currency = await companyCurrency(db);
     if (treasury.currency !== currency) {
@@ -289,7 +291,7 @@ export class LoansService {
   /** Cash paid back by the employee, oldest open installments first; the loan closes when nothing is left. */
   async repay(db: Kysely<TenantDatabase>, id: string, input: RepayLoanDto, ctx: Context): Promise<LoanDto> {
     const loan = await this.requireStatus(db, id, ['active']);
-    const treasury = await this.usableTreasury(db, input.treasuryId, loan.currency);
+    const treasury = await this.usableTreasury(db, input.treasuryId, loan.currency, ctx.userId, 'deposit');
     if (input.date < loan.disbursed_on!) {
       throw new BusinessRuleError('A repayment cannot come before the loan was paid out.', { code: 'HR_LOAN.REPAY_BEFORE_DISBURSE' });
     }
@@ -539,9 +541,16 @@ export class LoansService {
     return loan;
   }
 
-  private async usableTreasury(db: Kysely<TenantDatabase>, treasuryId: string, currency: string) {
+  private async usableTreasury(
+    db: Kysely<TenantDatabase>,
+    treasuryId: string,
+    currency: string,
+    userId: string | null,
+    direction: TreasuryDirection,
+  ) {
     const treasury = await findTreasury(db, treasuryId);
     if (!treasury) throw entityNotFound('TREASURY', treasuryId);
+    await assertTreasuryAccess(db, userId, treasury.id, direction);
     if (!treasury.isActive) {
       throw new BusinessRuleError(`Treasury "${treasury.name}" is inactive.`, { code: 'TREASURY.INACTIVE', params: { name: treasury.name } });
     }

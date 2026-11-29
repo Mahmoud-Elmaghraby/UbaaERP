@@ -38,6 +38,8 @@ const DOCUMENT_LINKS: Partial<Record<PartyStatementRowDto['kind'], (id: string) 
   purchase_invoice: ENTITY_ROUTES.purchase_invoice,
   payment_received: ENTITY_ROUTES.payment_received,
   cheque_bounced: ENTITY_ROUTES.payment_received,
+  cheque_represented: ENTITY_ROUTES.payment_received,
+  issued_cheque_bounced: ENTITY_ROUTES.supplier_payment,
   settlement_discount: ENTITY_ROUTES.payment_received,
   payment_received_void: ENTITY_ROUTES.payment_received,
   supplier_payment: ENTITY_ROUTES.supplier_payment,

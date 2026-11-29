@@ -5,7 +5,7 @@ import type {
   CreateTreasuryDto,
   TreasuryDto,
   TreasuryKindDto,
-  TreasuryLookupDto,
+  TreasuryLookupItemDto,
   UpdateTreasuryDto,
 } from '@erp-platform/contracts';
 import type { TenantDatabase, TreasuriesTable } from '../../../database/tenant/kysely-client';
@@ -19,6 +19,7 @@ import { mainBranchId } from '../../../shared/branches/branch-resolver';
 import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { assertPostableAccountOfType } from '../../../shared/accounting-mappings/accounting-mapping-guard';
+import { canUseTreasury, treasuryAccessOf } from '../../../shared/treasury/treasury-access';
 
 export const TREASURY_OPENING_BALANCE_EVENT = 'treasury.treasury.opening_balance_set';
 
@@ -42,16 +43,25 @@ export class TreasuriesService {
     private readonly features: FeatureAvailabilityService,
   ) {}
 
-  async list(db: Kysely<TenantDatabase>): Promise<TreasuryDto[]> {
-    const [rows, balances] = await Promise.all([
+  /** The treasuries (with balances) the user may use at all — a user limited to some treasuries sees only those (gap #104). */
+  async list(db: Kysely<TenantDatabase>, userId: string | null = null): Promise<TreasuryDto[]> {
+    const access = await treasuryAccessOf(db, userId);
+    const [all, balances] = await Promise.all([
       db.selectFrom('treasuries').selectAll().orderBy('kind').orderBy('code').execute(),
       this.balances(db),
     ]);
+    const rows = all.filter((row) => canUseTreasury(access, { id: row.id, branchId: row.branch_id }, 'any'));
     const custody = await this.custodyInfo(db, rows);
     return rows.map((row) => toDto(row, balances.get(row.id) ?? 0n, custody.get(row.id)));
   }
 
-  async lookup(db: Kysely<TenantDatabase>): Promise<TreasuryLookupDto[]> {
+  /**
+   * Active treasuries for the pickers, each with what the user may do with it (gap #104) and whether it
+   * is their own default box (gap #101). Treasuries the user may not use stay in the list (so a document's
+   * treasury name still shows) with both rights false; the pickers offer only the usable ones.
+   */
+  async lookup(db: Kysely<TenantDatabase>, userId: string | null = null): Promise<TreasuryLookupItemDto[]> {
+    const access = await treasuryAccessOf(db, userId);
     const rows = await db
       .selectFrom('treasuries')
       .select(['id', 'code', 'name', 'kind', 'currency', 'is_default', 'branch_id'])
@@ -60,7 +70,29 @@ export class TreasuriesService {
       .orderBy('kind')
       .orderBy('code')
       .execute();
-    return rows.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind as TreasuryKindDto, currency: r.currency, isDefault: r.is_default, branchId: r.branch_id }));
+    return rows.map((r) => {
+      const place = { id: r.id, branchId: r.branch_id };
+      return {
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        kind: r.kind as TreasuryKindDto,
+        currency: r.currency,
+        isDefault: r.is_default,
+        branchId: r.branch_id,
+        canDeposit: canUseTreasury(access, place, 'deposit'),
+        canWithdraw: canUseTreasury(access, place, 'withdraw'),
+        isMyDefault: access.defaultTreasuryId === r.id,
+      };
+    });
+  }
+
+  /** A treasury the user may not use at all is not theirs to open (balance, statement) — gap #104. */
+  async assertVisible(db: Kysely<TenantDatabase>, userId: string | null, id: string): Promise<void> {
+    const row = await this.findRow(db, id);
+    if (!canUseTreasury(await treasuryAccessOf(db, userId), { id: row.id, branchId: row.branch_id }, 'any')) {
+      throw new BusinessRuleError(`You may not use treasury "${row.name}".`, { code: 'TREASURY.ACCESS_DENIED', params: { name: row.name } });
+    }
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<TreasuryDto> {
@@ -99,7 +131,8 @@ export class TreasuriesService {
     }
     try {
       await withTransaction(db, async (trx) => {
-        if (input.isDefault) await this.clearDefault(trx, input.kind, input.currency);
+        const branchId = input.branchId ?? (await mainBranchId(trx));
+        if (input.isDefault) await this.clearDefault(trx, input.kind, input.currency, branchId);
         await trx
           .insertInto('treasuries')
           .values({
@@ -112,7 +145,7 @@ export class TreasuriesService {
             account_number: input.accountNumber ?? null,
             iban: input.iban ?? null,
             chart_of_account_id: input.chartOfAccountId ?? null,
-            branch_id: input.branchId ?? (await mainBranchId(trx)),
+            branch_id: branchId,
             opening_balance_amount: input.openingBalanceMinorUnits ?? '0',
             opening_balance_date: input.openingBalanceDate ?? null,
             is_default: input.isDefault ?? false,
@@ -160,7 +193,12 @@ export class TreasuriesService {
           );
         }
         if (custody && input.chartOfAccountId !== undefined) await this.assertCustodyAccount(trx, context.schema, input.chartOfAccountId);
-        if (input.isDefault) await this.clearDefault(trx, existing.kind, existing.currency);
+        // One default per branch, kind and currency (gap #101): moving a default box to another branch
+        // takes over that branch's default.
+        const branchId = input.branchId ?? existing.branch_id;
+        if (input.isDefault ?? (existing.is_default && branchId !== existing.branch_id)) {
+          await this.clearDefault(trx, existing.kind, existing.currency, branchId, id);
+        }
         await trx
           .updateTable('treasuries')
           .set({
@@ -296,14 +334,16 @@ export class TreasuriesService {
     return out;
   }
 
-  private async clearDefault(db: Kysely<TenantDatabase>, kind: string, currency: string): Promise<void> {
-    await db
+  private async clearDefault(db: Kysely<TenantDatabase>, kind: string, currency: string, branchId: string, exceptId?: string): Promise<void> {
+    let q = db
       .updateTable('treasuries')
       .set({ is_default: false, updated_at: new Date() })
       .where('kind', '=', kind)
       .where('currency', '=', currency)
-      .where('is_default', '=', true)
-      .execute();
+      .where('branch_id', '=', branchId)
+      .where('is_default', '=', true);
+    if (exceptId) q = q.where('id', '!=', exceptId);
+    await q.execute();
   }
 
   private async writeOpeningBalanceEvent(

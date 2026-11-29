@@ -756,7 +756,7 @@ function PayDialog({ run, open, onClose }: { run: PayrollRunDto; open: boolean; 
               </SelectContent>
             </Select>
           </div>
-          <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={run.currency} paymentMethod={method === 'cash' || method === 'all' ? 'cash' : 'bank_transfer'} label={t('hr.payroll.fromTreasury')} />
+          <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={run.currency} paymentMethod={method === 'cash' || method === 'all' ? 'cash' : 'bank_transfer'} label={t('hr.payroll.fromTreasury')} direction="withdraw" />
           <div className="grid gap-1.5">
             <Label htmlFor="pay-date">{t('hr.payroll.payDate')}</Label>
             <Input id="pay-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />

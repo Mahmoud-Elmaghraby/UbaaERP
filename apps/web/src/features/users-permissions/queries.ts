@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  UserTreasuryAccessDto,
   AuditLogDto,
   ChangePasswordDto,
   ConfirmTotpDto,
@@ -19,7 +20,7 @@ import type {
   UserDto,
 } from '@erp-platform/contracts';
 
-import { apiDelete, apiGet, apiPatch, apiPost } from '../../lib/api-client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../../lib/api-client';
 
 export function useUsers(enabled = true) {
   return useQuery({ queryKey: ['users'], queryFn: () => apiGet<UserDto[]>('/users'), enabled });
@@ -161,6 +162,27 @@ export function useSetUserBranchAccess(userId: string) {
       apiPatch<{ branchIds: string[] }>(`/users/${userId}/branch-access`, input),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['user-branch-access', userId] }),
+  });
+}
+
+// --- Treasury access (migration 0155, gaps #101 / #104) ------------------------
+
+export function useUserTreasuryAccess(userId: string) {
+  return useQuery({
+    queryKey: ['user-treasury-access', userId],
+    queryFn: () => apiGet<UserTreasuryAccessDto>(`/users/${userId}/treasury-access`),
+    enabled: !!userId,
+  });
+}
+
+export function useSetUserTreasuryAccess(userId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UserTreasuryAccessDto) => apiPut<UserTreasuryAccessDto>(`/users/${userId}/treasury-access`, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['user-treasury-access', userId] });
+      queryClient.invalidateQueries({ queryKey: ['treasury'] });
+    },
   });
 }
 

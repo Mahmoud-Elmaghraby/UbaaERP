@@ -47,7 +47,7 @@ const RECEIVED_FILTERS: readonly ReceivedFilter[] = [
   "bounced",
   "endorsed",
 ];
-const ISSUED_FILTERS: readonly IssuedFilter[] = ["all", "issued", "cleared"];
+const ISSUED_FILTERS: readonly IssuedFilter[] = ["all", "issued", "cleared", "bounced"];
 
 function Sums({ sums }: { sums: Map<string, bigint> }) {
   if (sums.size === 0) return <Amount value="0" zeroAsDash />;
@@ -110,7 +110,7 @@ export function ChequesPage() {
       : "received";
   const { data: receivedSummary, isLoading: receivedLoading } = useChequeSummary("received", canSales);
   const { data: issuedSummary, isLoading: issuedLoading } = useChequeSummary("issued", canPurchases);
-  const { open: openAction, dialog: actionDialog } = useChequeActions();
+  const { open: openAction, editDetails, showHistory, dialog: actionDialog } = useChequeActions();
 
   // The cards, from the server's summary over every cheque the user may see (gap #59).
   const kpis = useMemo(() => {
@@ -223,40 +223,78 @@ export function ChequesPage() {
         enableSorting: false,
         cell: ({ row }) => {
           const cheque = row.original;
-          if (cheque.status !== "in_hand") return null;
           const target = {
             id: cheque.id,
             currency: cheque.amount.currency,
             chequeNumber: cheque.chequeNumber,
+            bank: cheque.bank,
+            dueDate: cheque.dueDate,
           };
           return (
-            <Can permission={SALES.paymentsPost}>
-              <div
-                className="flex justify-end gap-1.5"
-                onClick={(event) => event.stopPropagation()}
+            <div
+              className="flex justify-end gap-1.5"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <Can permission={SALES.paymentsPost}>
+                {cheque.status === "in_hand" ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openAction("collect", target)}
+                    >
+                      {t("cheques.actions.collect")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger hover:bg-danger-soft hover:text-danger"
+                      onClick={() => openAction("bounce", target)}
+                    >
+                      {t("cheques.actions.bounce")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => editDetails("received", target)}
+                    >
+                      {t("cheques.actions.editDetails")}
+                    </Button>
+                  </>
+                ) : null}
+                {cheque.status === "collected" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-danger hover:bg-danger-soft hover:text-danger"
+                    onClick={() => openAction("undoCollect", target)}
+                  >
+                    {t("cheques.actions.undoCollect")}
+                  </Button>
+                ) : null}
+                {cheque.status === "bounced" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openAction("represent", target)}
+                  >
+                    {t("cheques.actions.represent")}
+                  </Button>
+                ) : null}
+              </Can>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => showHistory("received", target)}
               >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openAction("collect", target)}
-                >
-                  {t("cheques.actions.collect")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-danger hover:bg-danger-soft hover:text-danger"
-                  onClick={() => openAction("bounce", target)}
-                >
-                  {t("cheques.actions.bounce")}
-                </Button>
-              </div>
-            </Can>
+                {t("cheques.actions.history")}
+              </Button>
+            </div>
           );
         },
       },
     ],
-    [t, openAction],
+    [t, openAction, editDetails, showHistory],
   );
 
   const issuedColumns = useMemo<ColumnDef<IssuedChequeDto>[]>(
@@ -328,7 +366,7 @@ export function ChequesPage() {
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-0.5">
             <ChequeStatusBadge status={row.original.status} />
-            {row.original.status === "cleared" && row.original.statusDate ? (
+            {row.original.status !== "issued" && row.original.statusDate ? (
               <span className="text-xs text-muted-foreground">
                 {formatDate(row.original.statusDate)}
               </span>
@@ -342,33 +380,69 @@ export function ChequesPage() {
         enableSorting: false,
         cell: ({ row }) => {
           const cheque = row.original;
-          if (cheque.status !== "issued") return null;
+          const target = {
+            id: cheque.id,
+            currency: cheque.amount.currency,
+            chequeNumber: cheque.chequeNumber,
+            bank: cheque.bank,
+            dueDate: cheque.dueDate,
+          };
           return (
-            <Can permission={PURCH.post}>
-              <div
-                className="flex justify-end"
-                onClick={(event) => event.stopPropagation()}
+            <div
+              className="flex justify-end gap-1.5"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <Can permission={PURCH.post}>
+                {cheque.status === "issued" ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openAction("clear", target)}
+                    >
+                      {t("cheques.actions.clear")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger hover:bg-danger-soft hover:text-danger"
+                      onClick={() => openAction("bounceIssued", target)}
+                    >
+                      {t("cheques.actions.bounceIssued")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => editDetails("issued", target)}
+                    >
+                      {t("cheques.actions.editDetails")}
+                    </Button>
+                  </>
+                ) : null}
+                {cheque.status === "cleared" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-danger hover:bg-danger-soft hover:text-danger"
+                    onClick={() => openAction("undoClear", target)}
+                  >
+                    {t("cheques.actions.undoClear")}
+                  </Button>
+                ) : null}
+              </Can>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => showHistory("issued", target)}
               >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    openAction("clear", {
-                      id: cheque.id,
-                      currency: cheque.amount.currency,
-                      chequeNumber: cheque.chequeNumber,
-                    })
-                  }
-                >
-                  {t("cheques.actions.clear")}
-                </Button>
-              </div>
-            </Can>
+                {t("cheques.actions.history")}
+              </Button>
+            </div>
           );
         },
       },
     ],
-    [t, openAction],
+    [t, openAction, editDetails, showHistory],
   );
 
   function setSide(next: string) {

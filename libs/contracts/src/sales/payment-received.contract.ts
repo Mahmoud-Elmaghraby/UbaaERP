@@ -171,3 +171,37 @@ export type CollectChequeDto = z.infer<typeof collectChequeSchema>;
 
 export const chequeDateSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
 export type ChequeDateDto = z.infer<typeof chequeDateSchema>;
+
+/**
+ * Gap #46 (migration 0156): undoing a collection / clearing, re-presenting a bounced cheque, bouncing an issued one —
+ * dated (default today) and with a reason, kept in the cheque's history.
+ */
+export const chequeCorrectionSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  reason: z.string().trim().min(1).max(500),
+});
+export type ChequeCorrectionDto = z.infer<typeof chequeCorrectionSchema>;
+
+/** Gap #46: fixing a cheque's number / bank / due date while it is in hand (received) or issued. Audited. */
+export const updateChequeDetailsSchema = z
+  .object({
+    number: z.string().trim().min(1).max(60).optional(),
+    bank: z.string().trim().max(120).nullable().optional(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  })
+  .refine((v) => v.number !== undefined || v.bank !== undefined || v.dueDate !== undefined, { message: 'nothing to change' });
+export type UpdateChequeDetailsDto = z.infer<typeof updateChequeDetailsSchema>;
+
+/** One step of a cheque's life (migration 0156), oldest first. */
+export const chequeHistoryEventSchema = z.object({
+  id: z.string().uuid(),
+  action: z.enum(['collected', 'collection_reversed', 'bounced', 'represented', 'cleared', 'clearing_reversed', 'details_changed']),
+  date: z.string(),
+  treasuryName: z.string().nullable(),
+  reason: z.string().nullable(),
+  /** details_changed: { field: { from, to } }. */
+  details: z.record(z.unknown()).nullable(),
+  userName: z.string().nullable(),
+  createdAt: z.coerce.date(),
+});
+export type ChequeHistoryEventDto = z.infer<typeof chequeHistoryEventSchema>;

@@ -6,11 +6,11 @@
    2. ~~#57 / #61 sales role separation and reps' "own records only"~~ (done 2026-11-28, 0146)
    3. ~~#58 audit trail gaps~~ (done 2026-11-28, 0147)
    4. ~~#59 / #60 / #82 / #83 large-data lists and paging~~ (done 2026-11-28, 0148–0150)
-   5. ~~#71–74 purchases~~: discounts (0151), draft editing (#73, 0152), flexible returns (#72, 0153) — done 2026-11-28/29; the invoice list (#74) came with #59
+   5. ~~#71–74 purchases~~: discounts (0151), draft editing (#73, 0152), flexible returns (#72, 0153) — done 2026-11-28/29; the invoice list (#74) came with #59 (confirmed 2026-11-29)
    6. ~~#85 FEFO lots written back to the delivery~~ (done 2026-11-29)
    7. ~~#88 returns to a damaged / expired location~~ (done 2026-11-29, 0154)
-   8. #97, #101–104 treasury and branches: POS drawer, branch cash boxes, cash to HQ, cheque scoping, per-user treasury access
-   9. #46 cheque corrections
+   8. ~~#97, #101–104 treasury and branches~~ (done 2026-11-29, 0155)
+   9. ~~#46 cheque corrections~~ (done 2026-11-29, 0156)
 
    For each one: benchmark, discuss the design, build, test, deliver. See [06-gap-tracker.md](06-gap-tracker.md).
 2. **Reps:** commissions (a fixed % or tiers), monthly targets, a commission report, a payroll link (the rep ↔ employee link exists, 0131), commission expense / payable accounts. **Design discussion first.**

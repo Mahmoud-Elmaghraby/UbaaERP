@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../database/tenant/kysely-client';
 import { BusinessRuleError } from '../errors/domain-errors';
+import { assertTreasuryAccess, findDefaultTreasuryId, type TreasuryDirection } from './treasury-access';
 
 /**
  * Read access to treasuries (cash boxes, banks, e-wallets — the Treasury
@@ -42,29 +43,25 @@ export async function findTreasury(db: Kysely<TenantDatabase>, id: string): Prom
     : null;
 }
 
-/** The default cash box for a currency (where a cash receipt goes when none is chosen). */
-export async function findDefaultCashTreasuryId(db: Kysely<TenantDatabase>, currency: string): Promise<string | null> {
-  const row = await db
-    .selectFrom('treasuries')
-    .select('id')
-    .where('kind', '=', 'cash')
-    .where('currency', '=', currency)
-    .where('is_active', '=', true)
-    .orderBy('is_default', 'desc')
-    .orderBy('created_at')
-    .executeTakeFirst();
-  return row?.id ?? null;
-}
-
 /**
- * The treasury a receipt / payment goes through: the chosen one (must exist,
- * be active and hold the document's currency), else — for cash — the default
- * cash box. A non-cash document without one stays null (Accounting then uses
- * the default bank mapping, as before treasuries existed).
+ * The treasury a receipt / payment goes through: the chosen one (must exist, be active, hold the
+ * document's currency and — when the acting user is known — be one they may use for `direction`, gap
+ * #104), else — for cash — the default cash box of the user / the document's branch (gap #101). A
+ * non-cash document without one stays null (Accounting then uses the default bank mapping, as before
+ * treasuries existed).
  */
 export async function resolvePaymentTreasury(
   db: Kysely<TenantDatabase>,
-  input: { treasuryId?: string | null; paymentMethod: string; currency: string },
+  input: {
+    treasuryId?: string | null;
+    paymentMethod: string;
+    currency: string;
+    /** The acting user; absent for system-made documents (never limited). */
+    userId?: string | null;
+    direction?: TreasuryDirection;
+    /** The document's branch, when known before the treasury (POS shift, a chosen branch). */
+    branchId?: string | null;
+  },
 ): Promise<string | null> {
   if (input.treasuryId) {
     const treasury = await findTreasury(db, input.treasuryId);
@@ -79,7 +76,15 @@ export async function resolvePaymentTreasury(
         { code: 'PAYMENT.TREASURY_CURRENCY', params: { name: treasury.name, treasuryCurrency: treasury.currency, currency: input.currency } },
       );
     }
+    if (input.direction) await assertTreasuryAccess(db, input.userId, treasury.id, input.direction);
     return treasury.id;
   }
-  return input.paymentMethod === 'cash' ? findDefaultCashTreasuryId(db, input.currency) : null;
+  if (input.paymentMethod !== 'cash') return null;
+  return findDefaultTreasuryId(db, {
+    kind: 'cash',
+    currency: input.currency,
+    branchId: input.branchId,
+    userId: input.userId,
+    direction: input.direction,
+  });
 }

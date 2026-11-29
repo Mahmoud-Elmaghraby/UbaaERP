@@ -33,7 +33,10 @@ export type TreasuryMovementKind =
   | 'employee_loan_repayment_void'
   | 'payroll_void'
   /** Migration 0132: a manual journal line naming the treasury. */
-  | 'journal_entry';
+  | 'journal_entry'
+  /** Migration 0156 (gap #46): a cheque collection / clearing undone, on the undo date. */
+  | 'cheque_collection_reversed'
+  | 'cheque_clearing_reversed';
 
 export interface TreasuryMovement {
   treasuryId: string;

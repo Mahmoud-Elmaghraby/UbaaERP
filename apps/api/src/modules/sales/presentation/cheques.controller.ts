@@ -1,5 +1,10 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
+  chequeCorrectionSchema,
+  updateChequeDetailsSchema,
+  type ChequeCorrectionDto,
+  type ChequeHistoryEventDto,
+  type UpdateChequeDetailsDto,
   chequeDateSchema,
   collectChequeSchema,
   type ChequeDateDto,
@@ -26,12 +31,12 @@ import { ReceivedChequesService } from '../application/services/received-cheques
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
-import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 
 /** أوراق القبض: received cheques and their collection / bounce. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)
 @RequireFeature(FEATURE_KEYS.CHEQUES)
-@AuditedByEvents('collect / bounce write sales.cheque.collected / bounced Outbox events')
+@AuditedByEvents('collect / bounce / undo-collection / represent write sales.cheque.* Outbox events; details has @AuditAction')
 @Controller('cheques/received')
 export class ReceivedChequesController {
   constructor(
@@ -87,5 +92,51 @@ export class ReceivedChequesController {
     @Body(new ZodValidationPipe(chequeDateSchema)) body: ChequeDateDto,
   ): Promise<void> {
     await this.service.bounce(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: a collection recorded by mistake — the cheque is in hand again, the money leaves the bank. */
+  @Post(':id/undo-collection')
+  @RequirePermissions(S.paymentsPost)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async undoCollection(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(chequeCorrectionSchema)) body: ChequeCorrectionDto,
+  ): Promise<void> {
+    await this.service.undoCollection(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: a bounced cheque presented again — in hand, the receipt counts again. */
+  @Post(':id/represent')
+  @RequirePermissions(S.paymentsPost)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async represent(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(chequeCorrectionSchema)) body: ChequeCorrectionDto,
+  ): Promise<void> {
+    await this.service.represent(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  /** Gap #46: number / bank / due date while in hand. */
+  @Patch(':id/details')
+  @RequirePermissions(S.paymentsPost)
+  @AuditAction('sales', 'received_cheque', { table: 'payments_received' })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async updateDetails(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateChequeDetailsSchema)) body: UpdateChequeDetailsDto,
+  ): Promise<void> {
+    await this.service.updateDetails(this.connections.getClient(schema), id, body, { schema, actorUserId: user.sub });
+  }
+
+  @Get(':id/history')
+  @RequirePermissions(S.view)
+  history(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<ChequeHistoryEventDto[]> {
+    return this.service.history(this.connections.getClient(schema), id);
   }
 }

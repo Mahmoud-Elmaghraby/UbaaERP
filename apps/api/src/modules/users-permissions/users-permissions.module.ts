@@ -24,6 +24,7 @@ import { PermissionsService } from './application/services/permissions.service';
 import { RolesService } from './application/services/roles.service';
 import { UsersService } from './application/services/users.service';
 import { UserBranchAccessService } from './application/services/user-branch-access.service';
+import { UserTreasuryAccessService } from './application/services/user-treasury-access.service';
 import { ApprovalChainsService } from './application/services/approval-chains.service';
 import { AuditLogsService } from './application/services/audit-logs.service';
 import { AuthService } from './application/services/auth.service';
@@ -65,6 +66,7 @@ import { DomainAuditListener } from './infrastructure/listeners/domain-audit.lis
     RolesService,
     UsersService,
     UserBranchAccessService,
+    UserTreasuryAccessService,
     ApprovalChainsService,
     AuditLogsService,
     AuthService,

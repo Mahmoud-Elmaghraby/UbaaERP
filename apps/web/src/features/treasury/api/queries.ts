@@ -9,7 +9,8 @@ import type {
   TreasuryCategoryDto,
   TreasuryCategoryKindDto,
   TreasuryDto,
-  TreasuryLookupDto,
+  TreasuryLookupItemDto,
+  TreasuryTransferTargetDto,
   TreasuryStatementDto,
   TreasuryVoucherDto,
   TreasuryVoucherKindDto,
@@ -38,7 +39,17 @@ export function useTreasuries(enabled = true) {
 
 /** Active treasuries for pickers (receipts, payments, vouchers, POS). */
 export function useTreasuryLookup() {
-  return useQuery({ queryKey: ['treasury', 'lookup'], queryFn: () => apiGet<TreasuryLookupDto[]>('/treasuries/lookup'), staleTime: 60_000 });
+  return useQuery({ queryKey: ['treasury', 'lookup'], queryFn: () => apiGet<TreasuryLookupItemDto[]>('/treasuries/lookup'), staleTime: 60_000 });
+}
+
+/** Every treasury of the company a transfer may go to, HQ's included (gap #102). */
+export function useTreasuryTransferTargets(enabled = true) {
+  return useQuery({
+    queryKey: ['treasury', 'transfer-targets'],
+    queryFn: () => apiGet<TreasuryTransferTargetDto[]>('/treasuries/transfer-targets'),
+    staleTime: 60_000,
+    enabled,
+  });
 }
 
 export function useTreasury(id: string | undefined) {

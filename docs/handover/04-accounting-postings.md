@@ -19,7 +19,7 @@ Accounting books **only** from outbox events (`@OnOutboxEvent(..., { requiresFea
 | `sales.financial_credit_note.posted` / `.voided` | Dr sales returns & allowances (per line, with its cost centre) + output VAT + table tax / Cr AR + withholding. The void is the mirror, on the void date | financial-note |
 | `sales.payment_received.posted` / `.allocated` | Dr treasury (cash / bank) or notes receivable (cheque) + Dr discount allowed (settlement discount) / Cr AR; realised FX on allocation (`payment_fx:*`) | payment |
 | `sales.payment_received.voided` | the mirror of every entry of the receipt, including FX, on the void date | payment |
-| `sales.cheque.collected` / `.bounced` | collected: Dr bank / Cr notes receivable. Bounced: back to AR | payment |
+| `sales.cheque.collected` / `.bounced` / `.collection_reversed` / `.represented` | collected: Dr bank / Cr notes receivable. Bounced: Dr AR (amount + the receipt's settlement discount) / Cr notes receivable + discount allowed. Collection undone (0156): Dr notes receivable / Cr bank. Re-presented (0156): the mirror of the bounce. Each keyed `<type>:<cheque event id>` | payment |
 | `sales.customer_refund.posted` / `.cancelled` | Dr AR / Cr treasury, and its reverse | payment |
 | `sales.customer.opening_balance_set` | Dr AR / Cr opening-balance equity (or the other way round) | opening-balance |
 | `sales.channel_settlement.posted` | marketplace settlement: Dr treasury + Dr fee expenses / Cr AR, with refunds | auto-posting |
@@ -30,7 +30,7 @@ Accounting books **only** from outbox events (`@OnOutboxEvent(..., { requiresFea
 | `purchases.purchase_debit_note.issued` (from a return) | the mirror of the invoice: Dr AP / Cr GRNI + input VAT | auto-posting |
 | `purchases.financial_debit_note.posted` / `.voided` | Dr AP (+ withholding) / Cr purchase allowances «خصم مكتسب» (mapping `purchase_allowances_account_id`, default account 53) + input VAT. The void is the mirror | financial-note |
 | `purchases.supplier_payment.posted` / `.allocated` / `.voided` | Dr AP / Cr treasury or notes payable (cheque), plus FX; an early-payment discount (0151) adds Dr AP / Cr «خصم مكتسب» (`purchase_allowances_account_id`). The void is the mirror | payment |
-| `purchases.cheque.cleared` | Dr notes payable / Cr bank | payment |
+| `purchases.cheque.cleared` / `.clearing_reversed` / `.bounced` | cleared: Dr notes payable / Cr bank. Clearing undone (0156): Dr bank / Cr notes payable. Issued cheque bounced (0156): Dr notes payable + «خصم مكتسب» (the payment's discount) / Cr AP. Each keyed `<type>:<cheque event id>` | payment |
 | `purchases.supplier.opening_balance_set` | Dr opening-balance equity / Cr AP | opening-balance |
 | Inventory valuation kinds: `adjustment_gain/loss`, `opening`, `landed_cost_inventory/cogs`, counts | Dr/Cr inventory against the reason / adjustment account, the opening balances, or landed-cost clearing | inventory |
 | `treasury.voucher.posted` | expense: Dr item account / Cr treasury. Income: Dr treasury / Cr item account. Transfer: Dr destination / Cr source. With the voucher's cost centre and branch | treasury |

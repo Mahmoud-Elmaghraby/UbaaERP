@@ -154,7 +154,7 @@ export class CustomerLedgerSource implements PartyLedgerSource {
         sequence: payment.created_at.toISOString(),
       });
       // Settlement (early-payment) discount given with the receipt (migration 0135): settles like
-      // cash, no money moved. It stays even if a cheque bounces — only the cheque amount comes back.
+      // cash, no money moved. A bounce takes it back with the cheque (gap #46): the invoices reopen in full.
       const discount = BigInt(payment.settlement_discount_amount ?? '0');
       if (discount !== 0n) {
         entries.push({
@@ -187,22 +187,31 @@ export class CustomerLedgerSource implements PartyLedgerSource {
           sequence: `${voidDate}T23:59:59`,
         });
       }
-      // A bounced cheque: the receipt stays on the statement, and the customer owes it again from the bounce date.
-      if (payment.status === 'bounced') {
-        const bounceDate = payment.cheque_status_date ? String(payment.cheque_status_date).slice(0, 10) : localIsoDate(payment.created_at);
-        entries.push({
-          partyId: payment.customer_id,
-          currency: payment.amount_currency,
-          date: bounceDate,
-          kind: 'cheque_bounced',
-          documentId: payment.id,
-          number: payment.payment_number,
-          reference: payment.cheque_number,
-          amountMinor: BigInt(payment.amount_amount),
-          dueDate: null,
-          sequence: `${bounceDate}T23:59:59`,
-        });
-      }
+    }
+
+    // Migration 0156 (gap #46): every bounce (the customer owes the cheque and its discount again) and every
+    // re-presentation (settled again), on their own dates — the receipt itself stays on the statement.
+    let chequeSteps = db
+      .selectFrom('cheque_events as e')
+      .innerJoin('payments_received as p', 'p.id', 'e.payment_received_id')
+      .select(['e.action', 'e.event_date', 'e.created_at', 'e.reason', 'p.id', 'p.payment_number', 'p.customer_id', 'p.amount_amount', 'p.amount_currency', 'p.cheque_number', 'p.settlement_discount_amount'])
+      .where('e.action', 'in', ['bounced', 'represented']);
+    if (ids) chequeSteps = chequeSteps.where('p.customer_id', 'in', ids);
+    for (const step of await chequeSteps.execute()) {
+      const amount = BigInt(step.amount_amount) + BigInt(step.settlement_discount_amount ?? '0');
+      const date = toIsoDay(step.event_date);
+      entries.push({
+        partyId: step.customer_id,
+        currency: step.amount_currency,
+        date,
+        kind: step.action === 'bounced' ? 'cheque_bounced' : 'cheque_represented',
+        documentId: step.id,
+        number: step.payment_number,
+        reference: step.action === 'bounced' ? step.cheque_number : step.reason,
+        amountMinor: step.action === 'bounced' ? amount : -amount,
+        dueDate: null,
+        sequence: `${date}T23:59:59~${step.created_at.toISOString()}`,
+      });
     }
 
     // Money paid back to the customer (migration 0113) — raises what they owe back toward zero.

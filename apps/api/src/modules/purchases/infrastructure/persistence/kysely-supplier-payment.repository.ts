@@ -48,7 +48,7 @@ function toDomain(row: Selectable<SupplierPaymentsTable>): SupplierPayment {
             number: row.cheque_number ?? null,
             bank: row.cheque_bank ?? null,
             dueDate: row.cheque_due_date ? String(row.cheque_due_date).slice(0, 10) : null,
-            status: (row.cheque_status ?? null) as 'issued' | 'cleared' | null,
+            status: (row.cheque_status ?? null) as 'issued' | 'cleared' | 'bounced' | null,
             statusDate: row.cheque_status_date ? String(row.cheque_status_date).slice(0, 10) : null,
           }
         : null,

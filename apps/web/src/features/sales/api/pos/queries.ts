@@ -186,7 +186,10 @@ export function usePosDrawerMovements(sessionId: string, enabled = true) {
 
 export interface PosDrawerOptions {
   categories: Array<{ id: string; name: string }>;
-  treasuries: Array<{ id: string; name: string; kind: string }>;
+  /** Where cash may be sent: any treasury of the company (gap #102). */
+  destinations: Array<{ id: string; name: string; kind: string; branchName: string }>;
+  /** Where change may come from: the shift's branch only, with a supervisor's approval (gap #97). */
+  sources: Array<{ id: string; name: string; kind: string; branchName: string }>;
 }
 
 export function usePosDrawerOptions(sessionId: string, enabled = true) {

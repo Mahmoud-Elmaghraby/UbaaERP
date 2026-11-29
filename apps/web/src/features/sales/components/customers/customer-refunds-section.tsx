@@ -173,7 +173,7 @@ function CustomerRefundDialog({
               <Input type="date" value={refundDate} onChange={(e) => setRefundDate(e.target.value)} />
             </div>
           </div>
-          <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={method} />
+          <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={method} direction="withdraw" />
           <div className="grid gap-2">
             <span className="text-sm font-medium">{t('sales.customerRefunds.reference')}</span>
             <Input value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />

@@ -2,6 +2,21 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-29: Cheque corrections (#46)
+- **Undo a collection / clearing: with a reason and a mirror entry** (owner's pick, recommended), like Odoo's void / reverse of a check entry. Refused once the bank line is reconciled.
+- **A bounced received cheque: re-present** (owner's pick). Handing it back to the customer was not chosen; a bank charge on bounce is a separate design if wanted.
+- **Issued cheques: bounce + undo clearing** (recommended); a bounce reopens the invoices and the supplier is owed again — pay with a new payment.
+- **Cheque number / bank / due date editable while in hand or outstanding, audited** (recommended); amounts and parties stay locked (void + new document).
+- Built on a cheque history (`cheque_events`, Qoyod-style cheque log): each step shows in the bank statement and party statement on its own date. A bounce now also takes back the receipt's settlement discount (before, the statement kept it while the invoice reopened in full).
+- #74 confirmed done with #59 / #83, no new work.
+
+## 2026-11-29: Treasury access and branches (#97, #101, #102, #103, #104)
+- **Per-user treasury access: deposit / withdraw per treasury** (owner's pick, recommended), like Daftra (Deposit / Withdraw permissions on each treasury) and Qoyod (per user, the accounts to pay from / collect into). No rows = every treasury of the user's branches; Owner never limited.
+- **Default box: per branch + per user** (recommended): one default per branch, kind and currency, and an optional personal default (a rep's custody, a shop's drawer). Order: the user's default → the document branch's default → the main branch's.
+- **Cash to HQ: a direct transfer now** (recommended), as in Daftra and Wafeq; any company treasury is a destination and the receiving branch sees the transfer. The in-transit step with a receipt confirmation stays with #109 (wave B).
+- **POS «فكة من خزينة»: permission + supervisor** (recommended): only from a treasury of the shift's branch, always with a supervisor's approval, and the approver must hold the withdraw right on that treasury.
+- #103 finished as a plain branch check on the received-cheque actions by id (no design choice needed).
+
 ## 2026-11-29: Damaged and expired customer returns (#88)
 - **Condition per line:** sellable / damaged / expired (owner's pick, recommended). Sellable goods go back to sellable stock.
 - **Damaged / expired: both ways, chosen per line** (owner's pick after the benchmark): to the warehouse's «تالف ومنتهي» location, still stock at its cost and never sold from, like Odoo (returns into another internal location; scrap is a later step); or written off at once, like Zoho / Qoyod (credit-only items that never re-enter stock).

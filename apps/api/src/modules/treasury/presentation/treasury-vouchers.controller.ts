@@ -18,6 +18,7 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { TreasuryVouchersService } from '../application/treasury-vouchers.service';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { allowedBranchIds } from '../../../shared/branches/branch-access.interceptor';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('treasury.vouchers.manage')
@@ -34,9 +35,11 @@ export class TreasuryVouchersController {
   @RequireAnyPermission('treasury.view', 'treasury.vouchers.manage')
   list(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(treasuryVoucherQuerySchema)) query: TreasuryVoucherQueryDto,
   ): Promise<TreasuryVoucherDto[]> {
-    return this.service.list(this.connections.getClient(schema), query);
+    // Branch-scoped in SQL, incoming transfers included (gap #102); BranchAccessInterceptor leaves this list alone.
+    return this.service.list(this.connections.getClient(schema), query, allowedBranchIds(user));
   }
 
   @Get(':id')

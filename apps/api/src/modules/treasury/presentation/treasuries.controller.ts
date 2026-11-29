@@ -5,7 +5,8 @@ import {
   updateTreasurySchema,
   type CreateTreasuryDto,
   type TreasuryDto,
-  type TreasuryLookupDto,
+  type TreasuryLookupItemDto,
+  type TreasuryTransferTargetDto,
   type TreasuryStatementDto,
   type TreasuryStatementQueryDto,
   type UpdateTreasuryDto,
@@ -21,6 +22,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { TreasuriesService } from '../application/treasuries.service';
 import { TreasuryStatementService } from '../application/treasury-statement.service';
 import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
+import { TreasuryVouchersService } from '../application/treasury-vouchers.service';
 
 /**
  * Treasuries (cash boxes, banks, e-wallets). Core module, not plan-gated:
@@ -35,33 +37,51 @@ export class TreasuriesController {
   constructor(
     private readonly service: TreasuriesService,
     private readonly statements: TreasuryStatementService,
+    private readonly vouchers: TreasuryVouchersService,
     private readonly connections: TenantConnectionManager,
   ) {}
 
   @Get()
-  list(@CurrentTenantSchema() schema: string): Promise<TreasuryDto[]> {
-    return this.service.list(this.connections.getClient(schema));
+  list(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<TreasuryDto[]> {
+    return this.service.list(this.connections.getClient(schema), user.sub);
   }
 
   @Get('lookup')
   @RequirePermissions()
   @RequireAnyPermission('treasury.view', 'sales.view', 'pos.use', 'purchases.view', 'accounting.manage')
-  lookup(@CurrentTenantSchema() schema: string): Promise<TreasuryLookupDto[]> {
-    return this.service.lookup(this.connections.getClient(schema));
+  lookup(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<TreasuryLookupItemDto[]> {
+    return this.service.lookup(this.connections.getClient(schema), user.sub);
+  }
+
+  /** Where a transfer may go: every treasury of the company, HQ's included (gap #102). */
+  @Get('transfer-targets')
+  @RequirePermissions()
+  @RequireAnyPermission('treasury.vouchers.manage', 'pos.use', 'users.manage')
+  transferTargets(@CurrentTenantSchema() schema: string): Promise<TreasuryTransferTargetDto[]> {
+    return this.vouchers.transferTargets(this.connections.getClient(schema)) as Promise<TreasuryTransferTargetDto[]>;
   }
 
   @Get(':id')
-  getById(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<TreasuryDto> {
-    return this.service.getById(this.connections.getClient(schema), id);
+  async getById(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<TreasuryDto> {
+    const db = this.connections.getClient(schema);
+    await this.service.assertVisible(db, user.sub, id);
+    return this.service.getById(db, id);
   }
 
   @Get(':id/statement')
-  statement(
+  async statement(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query(new ZodValidationPipe(treasuryStatementQuerySchema)) query: TreasuryStatementQueryDto,
   ): Promise<TreasuryStatementDto> {
-    return this.statements.getStatement(this.connections.getClient(schema), id, query);
+    const db = this.connections.getClient(schema);
+    await this.service.assertVisible(db, user.sub, id);
+    return this.statements.getStatement(db, id, query);
   }
 
   @Post()
