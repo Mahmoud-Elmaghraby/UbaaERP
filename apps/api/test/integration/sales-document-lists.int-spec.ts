@@ -60,7 +60,7 @@ describe('Sales document lists, server-paged (integration, real Postgres)', () =
     otherBranch = randomUUID();
     await db.insertInto('branches').values({ id: otherBranch, name: `LB ${s}`, code: `LB-${s}`, address: null, is_active: true, custom_fields: '{}' }).execute();
     rep = randomUUID();
-    await db.insertInto('sales_reps').values({ id: rep, code: `LR-${s}`, name: 'Rep', phone: null, user_id: null, commission_percentage: null }).execute();
+    await db.insertInto('sales_reps').values({ id: rep, code: `LR-${s}`, name: 'Rep', phone: null, user_id: null }).execute();
     const newCustomer = async (name: string, repId: string | null) => {
       const id = randomUUID();
       await db

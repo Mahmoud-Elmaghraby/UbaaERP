@@ -32,6 +32,8 @@ const MOVEMENT_LABELS: Record<string, string> = {
   employee_loan_repayment_void: 'إلغاء سداد سلفة',
   payroll_void: 'إلغاء صرف مرتبات',
   journal_entry: 'قيد يومية',
+  commission_payment: 'صرف عمولات مناديب',
+  commission_payment_void: 'إلغاء صرف عمولات',
 };
 
 /** سند صرف / قبض / تحويل — A4 or the 80 mm roll. */

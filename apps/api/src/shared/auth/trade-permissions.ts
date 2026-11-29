@@ -24,6 +24,10 @@ export const SALES_PERMISSIONS = {
   posUse: 'pos.use',
   posSupervise: 'pos.supervise',
   overrideCreditLimit: 'sales.override_credit_limit',
+  /** Migration 0157: reps' commissions. */
+  commissionsView: 'sales.commissions.view',
+  commissionsManage: 'sales.commissions.manage',
+  commissionsApprove: 'sales.commissions.approve',
 } as const;
 
 export const PURCHASES_PERMISSIONS = {

@@ -52,6 +52,9 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'sales.invoices.post',
       'sales.payments.post',
       'sales.reports.view',
+      // Migration 0157: prepares and pays the reps' commission sheets (approval stays with the owner / manager).
+      'sales.commissions.view',
+      'sales.commissions.manage',
       'purchases.view',
       'purchases.post',
       'purchases.reports.view',

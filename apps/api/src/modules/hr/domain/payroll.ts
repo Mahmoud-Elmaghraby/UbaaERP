@@ -30,6 +30,8 @@ export interface PayrollInput {
   unpaidLeaveDays: number;
   bonuses: { amount: Money | null; days: number | null }[];
   penalties: { amount: Money | null; days: number | null }[];
+  /** Migration 0157: approved sales commissions paid with this month's pay (zero when absent). */
+  commissions?: Money;
   /** Open loan installments due up to this month. */
   loanDue: Money;
   overrides: { absence?: Money; late?: Money; overtime?: Money };
@@ -41,6 +43,8 @@ export interface PayrollResult {
   allowances: Money;
   overtime: Money;
   bonuses: Money;
+  /** Sales commissions (part of gross). In the books they clear commissions payable, not the salaries expense. */
+  commissions: Money;
   gross: Money;
   componentDeductions: Money;
   absence: Money;
@@ -94,7 +98,8 @@ export function computePayroll(input: PayrollInput, rules: PayrollRules): Payrol
   const bonuses = valued(input.bonuses);
   const penalties = valued(input.penalties);
 
-  const gross = basic.add(allowances).add(overtime).add(bonuses);
+  const commissions = input.commissions ?? zero;
+  const gross = basic.add(allowances).add(overtime).add(bonuses).add(commissions);
   // A positive hand adjustment pays more; a negative one is one more deduction.
   const extraPay = input.manualAdjustment.isNegative() ? zero : input.manualAdjustment;
   const payable = gross.add(extraPay);
@@ -130,6 +135,7 @@ export function computePayroll(input: PayrollInput, rules: PayrollRules): Payrol
     allowances,
     overtime,
     bonuses,
+    commissions,
     gross,
     componentDeductions: capped.componentDeductions,
     absence: capped.absence,

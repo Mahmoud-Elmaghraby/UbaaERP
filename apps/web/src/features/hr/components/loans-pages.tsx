@@ -532,7 +532,9 @@ export function PayAdjustmentsPage() {
       {
         id: 'kind',
         header: t('hr.adjustments.kind'),
-        cell: ({ row }) => <Badge variant={row.original.kind === 'bonus' ? 'success' : 'danger'}>{t(`hr.adjustments.kinds.${row.original.kind}`)}</Badge>,
+        cell: ({ row }) => (
+          <Badge variant={row.original.kind === 'penalty' ? 'danger' : row.original.kind === 'commission' ? 'info' : 'success'}>{t(`hr.adjustments.kinds.${row.original.kind}`)}</Badge>
+        ),
       },
       {
         id: 'value',
@@ -551,6 +553,8 @@ export function PayAdjustmentsPage() {
         cell: ({ row }) =>
           row.original.settled ? (
             <Badge variant="neutral">{t('hr.adjustments.settled')}</Badge>
+          ) : row.original.kind === 'commission' ? (
+            <span className="text-xs text-muted-foreground">{t('hr.adjustments.fromCommission')}</span>
           ) : (
             <Can permission={HR.salariesManage}>
               <Button variant="ghost" size="sm" className="text-destructive" aria-label={t('common.delete')} onClick={() => onDelete(row.original)}>
@@ -591,7 +595,7 @@ function NewAdjustmentDialog({ open, month, onClose }: { open: boolean; month: s
   const create = useCreatePayAdjustments();
   const { data: employees } = useEmployees({ status: 'active' });
   const { data: departments } = useDepartments();
-  const blank = { kind: 'bonus' as PayAdjustmentKindDto, target: 'employee' as 'employee' | 'department' | 'all', employeeId: '', departmentId: '', by: 'amount' as 'amount' | 'days', value: '', reason: '', month };
+  const blank = { kind: 'bonus' as Exclude<PayAdjustmentKindDto, 'commission'>, target: 'employee' as 'employee' | 'department' | 'all', employeeId: '', departmentId: '', by: 'amount' as 'amount' | 'days', value: '', reason: '', month };
   const [form, setForm] = useState(blank);
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
@@ -634,7 +638,7 @@ function NewAdjustmentDialog({ open, month, onClose }: { open: boolean; month: s
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>{t('hr.adjustments.kind')}</Label>
-              <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v as PayAdjustmentKindDto })}>
+              <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v as Exclude<PayAdjustmentKindDto, 'commission'> })}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

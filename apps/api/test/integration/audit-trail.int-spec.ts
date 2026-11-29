@@ -54,7 +54,7 @@ describe('Audit trail — field-level before / after (integration, real Postgres
 
   async function rep(name: string): Promise<string> {
     const id = randomUUID();
-    await db.insertInto('sales_reps').values({ id, code: `R-${uniqueSuffix()}`, name, phone: null, user_id: null, commission_percentage: null }).execute();
+    await db.insertInto('sales_reps').values({ id, code: `R-${uniqueSuffix()}`, name, phone: null, user_id: null }).execute();
     return id;
   }
 

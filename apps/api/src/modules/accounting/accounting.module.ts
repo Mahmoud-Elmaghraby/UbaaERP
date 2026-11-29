@@ -39,6 +39,7 @@ import { AccountingFinancialNotePostingListener } from './infrastructure/events/
 import { AccountingOpeningBalanceListener } from './infrastructure/events/accounting-opening-balance.listener';
 import { AccountingTreasuryPostingListener } from './infrastructure/events/accounting-treasury-posting.listener';
 import { AccountingHrPostingListener } from './infrastructure/events/accounting-hr-posting.listener';
+import { AccountingCommissionPostingListener } from './infrastructure/events/accounting-commission-posting.listener';
 import { ExchangeRatesService } from './application/services/exchange-rates.service';
 import { ExchangeRateSyncService } from './application/services/exchange-rate-sync.service';
 import { CurrencyConversionService } from './application/services/currency-conversion.service';
@@ -234,6 +235,7 @@ import { LedgerIntegrityController } from './presentation/ledger-integrity.contr
     AccountingOpeningBalanceListener,
     AccountingTreasuryPostingListener,
     AccountingHrPostingListener,
+    AccountingCommissionPostingListener,
     { provide: CHART_OF_ACCOUNT_REPOSITORY, useClass: KyselyChartOfAccountRepository },
     { provide: FISCAL_YEAR_REPOSITORY, useClass: KyselyFiscalYearRepository },
     { provide: ACCOUNTING_PERIOD_REPOSITORY, useClass: KyselyAccountingPeriodRepository },

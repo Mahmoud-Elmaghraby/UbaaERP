@@ -12,8 +12,9 @@ export const salesRepSchema = z.object({
   /** The HR employee this rep is (optional). */
   employeeId: z.string().uuid().nullable().default(null),
   employeeName: z.string().nullable().default(null),
-  /** Stored for a later commission report; nothing computes with it yet. */
-  commissionPercentage: z.number().nullable(),
+  /** Migration 0157: the rep's commission plan (one at a time). */
+  commissionPlanId: z.string().uuid().nullable().default(null),
+  commissionPlanName: z.string().nullable().default(null),
   isActive: z.boolean(),
 });
 export type SalesRepDto = z.infer<typeof salesRepSchema>;
@@ -24,7 +25,8 @@ export const saveSalesRepSchema = z.object({
   phone: z.string().trim().max(30).nullable().optional(),
   userId: z.string().uuid().nullable().optional(),
   employeeId: z.string().uuid().nullable().optional(),
-  commissionPercentage: z.number().min(0).max(100).nullable().optional(),
+  /** Left out → unchanged. */
+  commissionPlanId: z.string().uuid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type SaveSalesRepDto = z.infer<typeof saveSalesRepSchema>;

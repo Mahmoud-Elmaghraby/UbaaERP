@@ -40,6 +40,8 @@ function toDomain(row: Selectable<AccountingSettingsTable>): AccountingSettings 
     showDiscountsGross: row.show_discounts_gross ?? false,
     salesDiscountAccountId: row.sales_discount_account_id ?? null,
     purchaseAllowancesAccountId: row.purchase_allowances_account_id ?? null,
+    commissionExpenseAccountId: row.commission_expense_account_id ?? null,
+    commissionsPayableAccountId: row.commissions_payable_account_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -80,6 +82,9 @@ const DEFAULT_CODES = {
   salaries_payable_account_id: '214',
   // «خصم مكتسب» — financial debit notes (0143) and supplier early-payment discounts (0151).
   purchase_allowances_account_id: '53',
+  // Migration 0157: reps' commissions.
+  commission_expense_account_id: '5295',
+  commissions_payable_account_id: '2111',
 } as const;
 
 export class KyselyAccountingSettingsRepository implements AccountingSettingsRepository {
@@ -122,6 +127,8 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
           notes_receivable_account_id: accountIdByCode.get(DEFAULT_CODES.notes_receivable_account_id) ?? null,
           notes_payable_account_id: accountIdByCode.get(DEFAULT_CODES.notes_payable_account_id) ?? null,
           purchase_allowances_account_id: accountIdByCode.get(DEFAULT_CODES.purchase_allowances_account_id) ?? null,
+          commission_expense_account_id: accountIdByCode.get(DEFAULT_CODES.commission_expense_account_id) ?? null,
+          commissions_payable_account_id: accountIdByCode.get(DEFAULT_CODES.commissions_payable_account_id) ?? null,
           default_bank_account_id: accountIdByCode.get(DEFAULT_CODES.default_bank_account_id) ?? null,
           vat_output_account_id: accountIdByCode.get(DEFAULT_CODES.vat_output_account_id) ?? null,
           vat_input_account_id: accountIdByCode.get(DEFAULT_CODES.vat_input_account_id) ?? null,
@@ -194,6 +201,8 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
         ...(input.showDiscountsGross !== undefined ? { show_discounts_gross: input.showDiscountsGross } : {}),
         ...(input.salesDiscountAccountId !== undefined ? { sales_discount_account_id: input.salesDiscountAccountId } : {}),
         ...(input.purchaseAllowancesAccountId !== undefined ? { purchase_allowances_account_id: input.purchaseAllowancesAccountId } : {}),
+        ...(input.commissionExpenseAccountId !== undefined ? { commission_expense_account_id: input.commissionExpenseAccountId } : {}),
+        ...(input.commissionsPayableAccountId !== undefined ? { commissions_payable_account_id: input.commissionsPayableAccountId } : {}),
         ...(input.landedCostClearingAccountId !== undefined
           ? { landed_cost_clearing_account_id: input.landedCostClearingAccountId }
           : {}),

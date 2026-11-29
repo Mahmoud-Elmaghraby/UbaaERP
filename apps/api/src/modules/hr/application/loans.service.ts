@@ -519,8 +519,11 @@ export class LoansService {
 
   /** Only while no payroll run has taken it. */
   async deleteAdjustment(db: Kysely<TenantDatabase>, id: string): Promise<void> {
-    const row = await db.selectFrom('hr_pay_adjustments').select(['payroll_run_id']).where('id', '=', id).executeTakeFirst();
+    const row = await db.selectFrom('hr_pay_adjustments').select(['payroll_run_id', 'kind']).where('id', '=', id).executeTakeFirst();
     if (!row) throw entityNotFound('HR_PAY_ADJUSTMENT', id);
+    if (row.kind === 'commission') {
+      throw new BusinessRuleError('This line comes from an approved commission sheet — void the sheet instead.', { code: 'HR_PAY_ADJUSTMENT.FROM_COMMISSION' });
+    }
     if (row.payroll_run_id) {
       throw new BusinessRuleError('This line is already in a payroll run.', { code: 'HR_PAY_ADJUSTMENT.SETTLED' });
     }

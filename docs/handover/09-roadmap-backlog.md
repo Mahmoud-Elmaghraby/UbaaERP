@@ -13,7 +13,7 @@
    9. ~~#46 cheque corrections~~ (done 2026-11-29, 0156)
 
    For each one: benchmark, discuss the design, build, test, deliver. See [06-gap-tracker.md](06-gap-tracker.md).
-2. **Reps:** commissions (a fixed % or tiers), monthly targets, a commission report, a payroll link (the rep ↔ employee link exists, 0131), commission expense / payable accounts. **Design discussion first.**
+2. ~~**Reps:** commissions (a fixed % or tiers), monthly targets, a commission report, a payroll link, commission expense / payable accounts~~ (done 2026-11-29, 0157). Later, if wanted: commission by product category or margin, quarterly targets, team / manager overrides, clawback of a collection voided after approval, a rep's own view of their commission.
 3. **The rep's van as a warehouse:** loading from the main warehouse and an end-of-day count.
 4. **Light fleet:**
    - a vehicle file (plate, licence and insurance renewals, driver);

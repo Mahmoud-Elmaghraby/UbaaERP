@@ -64,6 +64,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { to: '/sales/price-lists', permission: [SALES.view, SALES.settingsManage], labelKey: 'priceLists.nav' },
           { to: '/sales/customer-groups', permission: [SALES.view, SALES.settingsManage], labelKey: 'customerGroups.nav' },
           { to: '/sales/sales-reps', permission: [SALES.view, SALES.settingsManage], labelKey: 'salesReps.nav', feature: 'sales.reps' },
+          { to: '/sales/commissions', permission: [SALES.commissionsView, SALES.commissionsManage, SALES.commissionsApprove], labelKey: 'commissions.nav', feature: 'sales.reps' },
           { to: '/sales/quotations', permission: SALES.view, labelKey: 'sales.tabs.quotations', feature: 'sales.quotations' },
           { to: '/sales/sales-orders', permission: SALES.view, labelKey: 'sales.tabs.salesOrders', feature: 'sales.sales_orders' },
           { to: '/sales/deliveries', permission: [SALES.view, SALES.deliveriesView], labelKey: 'sales.tabs.deliveries', feature: 'sales.deliveries' },

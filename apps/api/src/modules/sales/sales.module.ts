@@ -5,6 +5,10 @@ import { CustomerGroupsController } from './presentation/customer-groups.control
 import { CustomerGroupsService } from './application/services/customer-groups.service';
 import { SalesChannelsService } from './application/services/sales-channels.service';
 import { SalesRepsController } from './presentation/sales-reps.controller';
+import { CommissionsController } from './presentation/commissions.controller';
+import { CommissionPlansService } from './application/services/commission-plans.service';
+import { CommissionSheetsService } from './application/services/commission-sheets.service';
+import { CommissionMovements } from './infrastructure/commission-movements';
 import { SalesRepsService } from './application/services/sales-reps.service';
 import { SalesAnalysisService } from './application/services/sales-analysis.service';
 import { ChannelSettlementsService } from './application/services/channel-settlements.service';
@@ -231,6 +235,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesChannelsController,
     CustomerGroupsController,
     SalesRepsController,
+    CommissionsController,
     PriceListsController,
     PurchasePriceListsController,
     CustomerStatementsController,
@@ -252,6 +257,9 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesChannelsService,
     CustomerGroupsService,
     SalesRepsService,
+    CommissionPlansService,
+    CommissionSheetsService,
+    CommissionMovements,
     SalesAnalysisService,
     PriceListsService,
     ChannelSettlementsService,

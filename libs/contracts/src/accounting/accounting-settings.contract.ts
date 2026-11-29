@@ -37,6 +37,9 @@ export const accountingSettingsSchema = z.object({
   salesDiscountAccountId: z.string().uuid().nullable(),
   /** Migration 0143: purchase allowances / discounts earned (financial debit notes). */
   purchaseAllowancesAccountId: z.string().uuid().nullable(),
+  /** Migration 0157: reps' commissions — expense and payable. */
+  commissionExpenseAccountId: z.string().uuid().nullable().default(null),
+  commissionsPayableAccountId: z.string().uuid().nullable().default(null),
   notesPayableAccountId: z.string().uuid().nullable(),
   requireEntryApproval: z.boolean(),
   reviewAutoEntries: z.boolean(),
@@ -75,6 +78,8 @@ export const updateAccountingSettingsSchema = z.object({
   showDiscountsGross: z.boolean().optional(),
   salesDiscountAccountId: z.string().uuid().nullable().optional(),
   purchaseAllowancesAccountId: z.string().uuid().nullable().optional(),
+  commissionExpenseAccountId: z.string().uuid().nullable().optional(),
+  commissionsPayableAccountId: z.string().uuid().nullable().optional(),
   notesPayableAccountId: z.string().uuid().nullable().optional(),
   requireEntryApproval: z.boolean().optional(),
   reviewAutoEntries: z.boolean().optional(),

@@ -13,7 +13,7 @@ import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entit
 /**
  * Sales representatives (المندوبين) — who a sale counts for. Plain CRUD
  * (CLAUDE.md §2.1: lookup table, no aggregate). A rep may be linked to a
- * system user; the commission percentage is stored for a later report.
+ * system user and an HR employee, and carries its commission plan (migration 0157).
  */
 @Injectable()
 export class SalesRepsService {
@@ -36,8 +36,7 @@ export class SalesRepsService {
       user_id: input.userId ?? null,
       // Left out → unchanged (a client that doesn't know the field must not drop the link).
       ...(input.employeeId === undefined ? {} : { employee_id: input.employeeId }),
-      commission_percentage:
-        input.commissionPercentage === null || input.commissionPercentage === undefined ? null : String(input.commissionPercentage),
+      ...(input.commissionPlanId === undefined ? {} : { commission_plan_id: input.commissionPlanId }),
       is_active: input.isActive ?? true,
     };
     const repId = id ?? randomUUID();
@@ -59,6 +58,7 @@ export class SalesRepsService {
         if (constraintOf(err).includes('employee')) {
           throw new BusinessRuleError('The selected employee does not exist.', { code: 'SALES_REP.EMPLOYEE_NOT_FOUND' });
         }
+        if (constraintOf(err).includes('commission_plan')) throw entityNotFound('COMMISSION_PLAN', input.commissionPlanId ?? '');
         throw new BusinessRuleError('The selected user does not exist.', { code: 'SALES_REP.USER_NOT_FOUND' });
       }
       throw err;
@@ -86,8 +86,9 @@ export class SalesRepsService {
       .selectFrom('sales_reps as r')
       .leftJoin('users as u', 'u.id', 'r.user_id')
       .leftJoin('employees as e', 'e.id', 'r.employee_id')
+      .leftJoin('commission_plans as cp', 'cp.id', 'r.commission_plan_id')
       .selectAll('r')
-      .select(['u.full_name as user_name', 'e.full_name as employee_name']);
+      .select(['u.full_name as user_name', 'e.full_name as employee_name', 'cp.name as commission_plan_name']);
   }
 }
 
@@ -124,7 +125,8 @@ function toDto(row: {
   user_name: string | null;
   employee_id: string | null;
   employee_name: string | null;
-  commission_percentage: string | null;
+  commission_plan_id: string | null;
+  commission_plan_name: string | null;
   is_active: boolean;
 }): SalesRepDto {
   return {
@@ -136,7 +138,8 @@ function toDto(row: {
     userName: row.user_name,
     employeeId: row.employee_id,
     employeeName: row.employee_name,
-    commissionPercentage: row.commission_percentage === null ? null : Number(row.commission_percentage),
+    commissionPlanId: row.commission_plan_id,
+    commissionPlanName: row.commission_plan_name,
     isActive: row.is_active,
   };
 }

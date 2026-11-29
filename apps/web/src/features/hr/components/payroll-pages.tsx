@@ -308,6 +308,7 @@ export function PayrollRunPage() {
         t('hr.salary.earnings'),
         t('hr.attendance.overtime'),
         t('hr.adjustments.kinds.bonus'),
+        t('hr.adjustments.kinds.commission'),
         t('hr.payroll.gross'),
         t('hr.salary.deductions'),
         t('hr.payroll.absence'),
@@ -326,6 +327,7 @@ export function PayrollRunPage() {
         n(l.allowancesMinorUnits),
         n(l.overtimeMinorUnits),
         n(l.bonusesMinorUnits),
+        n(l.commissionMinorUnits),
         n(l.grossMinorUnits),
         n(l.componentDeductionsMinorUnits),
         n(l.absenceMinorUnits),
@@ -365,6 +367,9 @@ export function PayrollRunPage() {
     { id: 'basic', header: t('hr.salary.basic'), cell: ({ row }) => amount((BigInt(row.original.basicMinorUnits) + BigInt(row.original.allowancesMinorUnits)).toString()) },
     { id: 'overtime', header: t('hr.attendance.overtime'), cell: ({ row }) => amount(row.original.overtimeMinorUnits) },
     { id: 'bonuses', header: t('hr.adjustments.kinds.bonus'), cell: ({ row }) => amount(row.original.bonusesMinorUnits) },
+    ...(run.lines.some((l) => l.commissionMinorUnits !== '0')
+      ? [{ id: 'commission', header: t('hr.adjustments.kinds.commission'), cell: ({ row }: { row: { original: PayrollLineDto } }) => amount(row.original.commissionMinorUnits) }]
+      : []),
     { id: 'gross', header: t('hr.payroll.gross'), cell: ({ row }) => amount(row.original.grossMinorUnits) },
     { id: 'deductions', header: t('hr.salary.deductions'), cell: ({ row }) => <span className="text-destructive">{amount(deductionsOf(row.original))}</span> },
     { id: 'loan', header: t('hr.payroll.loan'), cell: ({ row }) => amount(row.original.loanMinorUnits) },
@@ -663,6 +668,7 @@ function LineDialog({ run, line, onClose }: { run: PayrollRunDto; line: PayrollL
             ))}
             {row(t('hr.attendance.overtime'), `+ ${formatAmount(line.overtimeMinorUnits)}`)}
             {row(t('hr.adjustments.kinds.bonus'), `+ ${formatAmount(line.bonusesMinorUnits)}`)}
+            {line.commissionMinorUnits !== '0' ? row(t('hr.adjustments.kinds.commission'), `+ ${formatAmount(line.commissionMinorUnits)}`) : null}
             {row(t('hr.payroll.absence'), `− ${formatAmount(line.absenceMinorUnits)}`, 'minus')}
             {row(t('hr.payroll.lateEarly'), `− ${formatAmount(line.lateMinorUnits)}`, 'minus')}
             {row(t('hr.payroll.unpaidLeave'), `− ${formatAmount(line.unpaidLeaveMinorUnits)}`, 'minus')}

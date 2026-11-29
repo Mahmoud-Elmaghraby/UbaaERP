@@ -35,6 +35,10 @@ export const SALES = {
   settingsManage: 'sales.settings.manage',
   posUse: 'pos.use',
   posSupervise: 'pos.supervise',
+  /** Migration 0157: reps' commissions. */
+  commissionsView: 'sales.commissions.view',
+  commissionsManage: 'sales.commissions.manage',
+  commissionsApprove: 'sales.commissions.approve',
 } as const;
 
 export const PURCH = {
@@ -72,7 +76,7 @@ export const ANY_HR_PERMISSION: string[] = Object.values(HR);
 export const SALES_WRITE: string[] = [SALES.create, SALES.ordersConfirm, SALES.deliveriesConfirm, SALES.invoicesPost, SALES.paymentsPost, SALES.cancel];
 export const PURCH_WRITE: string[] = [PURCH.create, PURCH.post, PURCH.cancel];
 /** Shows the module in the sidebar. */
-export const ANY_SALES_PERMISSION: string[] = [SALES.view, SALES.reportsView, SALES.settingsManage, SALES.deliveriesView];
+export const ANY_SALES_PERMISSION: string[] = [SALES.view, SALES.reportsView, SALES.settingsManage, SALES.deliveriesView, SALES.commissionsView, SALES.commissionsManage, SALES.commissionsApprove];
 export const ANY_PURCHASES_PERMISSION: string[] = [PURCH.view, PURCH.reportsView, PURCH.settingsManage];
 
 /** Any inventory permission at all — shows the Inventory section in the sidebar. */

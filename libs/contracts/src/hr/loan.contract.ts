@@ -131,8 +131,11 @@ export type LoanQueryDto = z.infer<typeof loanQuerySchema>;
 
 // ── bonuses and penalties (المكافآت والجزاءات) ─────────────────────────────
 
-export const payAdjustmentKindSchema = z.enum(['bonus', 'penalty']);
+/** Migration 0157: 'commission' lines come from an approved sales commission sheet (read-only in HR). */
+export const payAdjustmentKindSchema = z.enum(['bonus', 'penalty', 'commission']);
 export type PayAdjustmentKindDto = z.infer<typeof payAdjustmentKindSchema>;
+/** What HR enters by hand. */
+export const manualPayAdjustmentKindSchema = z.enum(['bonus', 'penalty']);
 
 export const payAdjustmentSchema = z.object({
   id: z.string().uuid(),
@@ -157,7 +160,7 @@ export const createPayAdjustmentsSchema = z
   .object({
     /** One or many employees get the same line (a holiday bonus for a whole department). */
     employeeIds: z.array(z.string().uuid()).min(1).max(5000),
-    kind: payAdjustmentKindSchema,
+    kind: manualPayAdjustmentKindSchema,
     month: payMonthSchema,
     amountMinorUnits: minorUnits.nullable().optional(),
     days: z.number().min(0.25).max(60).multipleOf(0.25).nullable().optional(),

@@ -935,6 +935,8 @@ export interface HrPayAdjustmentsTable {
   payroll_run_id: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  /** Migration 0157: kind 'commission' — the approved commission sheet line it pays. */
+  commission_sheet_line_id: Generated<string | null>;
 }
 
 export interface HrPayrollRunsTable {
@@ -968,6 +970,8 @@ export interface HrPayrollLinesTable {
   allowances_minor: Generated<string>;
   overtime_minor: Generated<string>;
   bonuses_minor: Generated<string>;
+  /** Migration 0157: sales commissions paid through this payslip (part of gross; booked to commissions payable). */
+  commission_minor: Generated<string>;
   gross_minor: Generated<string>;
   component_deductions_minor: Generated<string>;
   absence_minor: Generated<string>;
@@ -1017,11 +1021,105 @@ export interface SalesRepsTable {
   user_id: string | null;
   /** The HR employee this rep is (migration 0131, optional). */
   employee_id: Generated<string | null>;
-  /** NUMERIC(6,3) — string in/out. Stored for a later commission report. */
-  commission_percentage: string | null;
+  /** Migration 0157: the rep's commission plan (one at a time). */
+  commission_plan_id: Generated<string | null>;
   is_active: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+/** Migration 0157 — reps' commissions. */
+export interface CommissionPlansTable {
+  id: string;
+  name: string;
+  basis: string;
+  kind: string;
+  /** NUMERIC(6,3) — string in/out; fixed plans only. */
+  rate: string | null;
+  is_active: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CommissionPlanTiersTable {
+  id: string;
+  plan_id: string;
+  /** NUMERIC(7,2) — string out. */
+  from_percent: string;
+  /** NUMERIC(6,3) — string out. */
+  rate: string;
+}
+
+export interface SalesRepTargetsTable {
+  id: string;
+  sales_rep_id: string;
+  month: string;
+  target_minor: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CommissionSheetsTable {
+  id: string;
+  number: string;
+  month: string;
+  status: Generated<string>;
+  currency: string;
+  notes: string | null;
+  approved_by: string | null;
+  approved_at: Date | null;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CommissionSheetLinesTable {
+  id: string;
+  sheet_id: string;
+  sales_rep_id: string;
+  employee_id: string | null;
+  plan_id: string | null;
+  plan_name: string;
+  basis: string;
+  kind: string;
+  base_minor: string;
+  document_count: Generated<number>;
+  target_minor: string | null;
+  /** NUMERIC(9,2) — string out. */
+  achievement_percent: string | null;
+  /** NUMERIC(6,3) — string out. */
+  rate: string;
+  computed_minor: string;
+  adjustment_minor: Generated<string>;
+  adjustment_note: string | null;
+  commission_minor: string;
+  /** [{ branchId, baseMinor }] — the base per branch, for the expense split. */
+  branch_split: Generated<unknown>;
+  warnings: Generated<string[]>;
+  settlement: string | null;
+  payment_id: string | null;
+}
+
+export interface CommissionPaymentsTable {
+  id: string;
+  number: string;
+  sheet_id: string;
+  treasury_id: string;
+  paid_on: string;
+  amount_minor: string;
+  currency: string;
+  line_ids: string[];
+  status: Generated<string>;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
 }
 
 /** Migration 0099. */
@@ -1923,6 +2021,12 @@ export interface TenantDatabase {
   purchase_returns: PurchaseReturnsTable;
   sales_channels: SalesChannelsTable;
   sales_reps: SalesRepsTable;
+  commission_plans: CommissionPlansTable;
+  commission_plan_tiers: CommissionPlanTiersTable;
+  sales_rep_targets: SalesRepTargetsTable;
+  commission_sheets: CommissionSheetsTable;
+  commission_sheet_lines: CommissionSheetLinesTable;
+  commission_payments: CommissionPaymentsTable;
   hr_departments: HrDepartmentsTable;
   hr_job_titles: HrJobTitlesTable;
   employees: EmployeesTable;
@@ -2200,6 +2304,9 @@ export interface AccountingSettingsTable {
   sales_discount_account_id: Generated<string | null>;
   /** Migration 0143 — financial debit notes credit purchase allowances here («خصم مكتسب»). */
   purchase_allowances_account_id: Generated<string | null>;
+  /** Migration 0157 — reps' commissions: expense (5295) and payable (2111). */
+  commission_expense_account_id: Generated<string | null>;
+  commissions_payable_account_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

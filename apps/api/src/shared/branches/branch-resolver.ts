@@ -115,11 +115,14 @@ const SOURCE_TABLES: Record<string, SourceTable> = {
  * HR money documents carry no branch of their own: they take the branch of the treasury the money
  * moved through (disbursed loan, repayment, salary payment).
  */
-const TREASURY_SOURCES: Record<string, 'hr_loans' | 'hr_loan_repayments' | 'hr_payroll_payments'> = {
+const TREASURY_SOURCES: Record<string, TreasurySourceTable> = {
   hr_loan: 'hr_loans',
   hr_loan_repayment: 'hr_loan_repayments',
   hr_payroll_payment: 'hr_payroll_payments',
+  // Migration 0157: reps' commissions paid from a treasury.
+  commission_payment: 'commission_payments',
 };
+type TreasurySourceTable = 'hr_loans' | 'hr_loan_repayments' | 'hr_payroll_payments' | 'commission_payments';
 
 /**
  * Suffixes of the entries that undo a document (a cancelled voucher, a cancelled refund…). They
@@ -152,7 +155,7 @@ export function branchSourceType(sourceType: string): string {
 /** How branchOfSource() finds the branch of a source type — exported for its unit test. */
 export type BranchSourceLookup =
   | { kind: 'table'; table: SourceTable }
-  | { kind: 'treasury'; table: 'hr_loans' | 'hr_loan_repayments' | 'hr_payroll_payments' }
+  | { kind: 'treasury'; table: TreasurySourceTable }
   | { kind: 'payment' }
   | { kind: 'goods_receipt' }
   | { kind: 'stock' };
@@ -216,7 +219,7 @@ export async function branchOfSource(
 /** The branch of the treasury an HR money document moved its cash through. */
 async function treasuryBranchOf(
   db: Kysely<TenantDatabase>,
-  table: 'hr_loans' | 'hr_loan_repayments' | 'hr_payroll_payments',
+  table: TreasurySourceTable,
   id: string,
 ): Promise<string | null> {
   let treasuryId: string | null | undefined;
@@ -224,6 +227,8 @@ async function treasuryBranchOf(
     treasuryId = (await db.selectFrom('hr_loans').select('treasury_id').where('id', '=', id).executeTakeFirst())?.treasury_id;
   } else if (table === 'hr_loan_repayments') {
     treasuryId = (await db.selectFrom('hr_loan_repayments').select('treasury_id').where('id', '=', id).executeTakeFirst())?.treasury_id;
+  } else if (table === 'commission_payments') {
+    treasuryId = (await db.selectFrom('commission_payments').select('treasury_id').where('id', '=', id).executeTakeFirst())?.treasury_id;
   } else {
     treasuryId = (await db.selectFrom('hr_payroll_payments').select('treasury_id').where('id', '=', id).executeTakeFirst())?.treasury_id;
   }

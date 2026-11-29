@@ -30,6 +30,8 @@ interface PayrollPostedMetadata {
   expenseMinorUnits: string;
   loanMinorUnits: string;
   netMinorUnits: string;
+  /** Migration 0157: sales commissions in the run (absent on older events). */
+  commissionMinorUnits?: string;
   /** Migration 0139: deductions owed to third parties, per liability account (absent on older events). */
   liabilities?: { accountId: string; amountMinorUnits: string }[];
 }
@@ -109,16 +111,22 @@ export class AccountingHrPostingListener {
       const amount = await ledger(item.amountMinorUnits);
       if (amount !== '0') liabilities.push({ accountId: item.accountId, amount });
     }
-    const expense = liabilities.reduce((sum, item) => sum + BigInt(item.amount), BigInt(loan) + BigInt(net)).toString();
-    if (expense === '0') return;
+    const total = liabilities.reduce((sum, item) => sum + BigInt(item.amount), BigInt(loan) + BigInt(net));
+    if (total === 0n) return;
+    // Migration 0157: the commission sheet already took the commissions' expense; here they clear the payable.
+    const commission = BigInt(await ledger(m.commissionMinorUnits ?? '0'));
+    const expense = total - commission;
     const expenseAccountId = requiredAccount(settings.salariesExpenseAccountId, 'حساب الرواتب والأجور');
     const lines = [
-      ...(await this.expenseByBranch(db, payload.entityId, BigInt(expense))).map((part) => ({
+      ...(expense === 0n ? [] : await this.expenseByBranch(db, payload.entityId, expense)).map((part) => ({
         accountId: expenseAccountId,
-        debitAmountMinorUnits: part.amount.toString(),
-        creditAmountMinorUnits: '0',
+        debitAmountMinorUnits: part.amount > 0n ? part.amount.toString() : '0',
+        creditAmountMinorUnits: part.amount < 0n ? (-part.amount).toString() : '0',
         branchId: part.branchId,
       })),
+      ...(commission > 0n
+        ? [{ accountId: requiredAccount(settings.commissionsPayableAccountId, 'حساب العمولات المستحقة'), debitAmountMinorUnits: commission.toString(), creditAmountMinorUnits: '0' }]
+        : []),
       ...(loan !== '0'
         ? [{ accountId: requiredAccount(settings.employeeAdvancesAccountId, 'حساب عهد وسلف الموظفين'), debitAmountMinorUnits: '0', creditAmountMinorUnits: loan }]
         : []),
@@ -225,13 +233,14 @@ export class AccountingHrPostingListener {
     const rows = await db
       .selectFrom('hr_payroll_lines as l')
       .innerJoin('employees as e', 'e.id', 'l.employee_id')
-      .select(['e.branch_id', sql<string>`SUM(l.expense_minor)`.as('expense')])
+      .select(['e.branch_id', sql<string>`SUM(l.expense_minor - l.commission_minor)`.as('expense')])
       .where('l.run_id', '=', runId)
       .groupBy('e.branch_id')
       .execute();
     const parts = rows
       .map((row) => ({ branchId: row.branch_id, weight: BigInt(String(row.expense).split('.')[0]!) }))
       .filter((row) => row.weight > 0n);
+    if (total < 0n) return [{ branchId: parts[0]?.branchId ?? null, amount: total }];
     const weightTotal = parts.reduce((sum, part) => sum + part.weight, 0n);
     if (parts.length <= 1 || weightTotal === 0n) return [{ branchId: parts[0]?.branchId ?? null, amount: total }];
     let given = 0n;

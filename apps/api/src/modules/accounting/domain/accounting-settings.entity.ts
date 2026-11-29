@@ -71,6 +71,9 @@ export interface AccountingSettings {
   salesDiscountAccountId: string | null;
   /** Migration 0143: financial debit notes credit purchase allowances / discounts earned here. */
   purchaseAllowancesAccountId: string | null;
+  /** Migration 0157: reps' commissions — expense and payable. */
+  commissionExpenseAccountId: string | null;
+  commissionsPayableAccountId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -108,4 +111,6 @@ export interface UpdateAccountingSettingsInput {
   showDiscountsGross?: boolean;
   salesDiscountAccountId?: string | null;
   purchaseAllowancesAccountId?: string | null;
+  commissionExpenseAccountId?: string | null;
+  commissionsPayableAccountId?: string | null;
 }

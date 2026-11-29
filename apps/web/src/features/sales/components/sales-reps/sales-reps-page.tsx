@@ -36,6 +36,7 @@ import {
 } from "../../api/sales-reps/queries";
 import { HR, SALES } from "../../../../lib/permissions";
 import { useEmployees } from "../../../hr/api/queries";
+import { useCommissionPlans } from "../../api/sales-reps/commissions";
 
 const NONE = "__none__";
 
@@ -86,12 +87,9 @@ export function SalesRepsPage() {
       {
         id: "commission",
         header: t("salesReps.commission"),
+        accessorFn: (row) => row.commissionPlanName ?? "",
         cell: ({ row }) =>
-          row.original.commissionPercentage !== null ? (
-            <span className="tabular-nums">
-              {row.original.commissionPercentage}%
-            </span>
-          ) : (
+          row.original.commissionPlanName ?? (
             <span className="text-muted-foreground">—</span>
           ),
       },
@@ -160,6 +158,8 @@ function SalesRepDialog({
     { status: "active" },
     canLinkEmployee && value !== null,
   );
+  // Commission plans (migration 0157) — listed for whoever may set the reps up.
+  const { data: plans } = useCommissionPlans(value !== null);
   const existing = value && value !== "new" ? value : null;
   const blank = {
     code: "",
@@ -167,7 +167,7 @@ function SalesRepDialog({
     phone: "",
     userId: "",
     employeeId: "",
-    commission: "",
+    planId: "",
     isActive: true,
   };
   const [form, setForm] = useState(blank);
@@ -182,20 +182,24 @@ function SalesRepDialog({
             phone: existing.phone ?? "",
             userId: existing.userId ?? "",
             employeeId: existing.employeeId ?? "",
-            commission:
-              existing.commissionPercentage === null
-                ? ""
-                : String(existing.commissionPercentage),
+            planId: existing.commissionPlanId ?? "",
             isActive: existing.isActive,
           }
         : blank,
     );
   }
-  const commission =
-    form.commission.trim() === "" ? null : Number(form.commission);
-  const commissionValid =
-    commission === null ||
-    (Number.isFinite(commission) && commission >= 0 && commission <= 100);
+  const planOptions = (plans ?? [])
+    .filter((p) => p.isActive || p.id === existing?.commissionPlanId)
+    .map((p) => ({ id: p.id, name: p.name }));
+  if (
+    existing?.commissionPlanId &&
+    !planOptions.some((p) => p.id === existing.commissionPlanId)
+  ) {
+    planOptions.unshift({
+      id: existing.commissionPlanId,
+      name: existing.commissionPlanName ?? existing.commissionPlanId,
+    });
+  }
   const userOptions = (users ?? []).map((u) => ({
     id: u.id,
     name: u.fullName,
@@ -246,7 +250,7 @@ function SalesRepDialog({
           phone: form.phone.trim() || null,
           userId: form.userId || null,
           employeeId: form.employeeId || null,
-          commissionPercentage: commission,
+          commissionPlanId: form.planId || null,
           isActive: form.isActive,
         },
       });
@@ -338,19 +342,28 @@ function SalesRepDialog({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="rep-commission">
-                {t("salesReps.commission")}
-              </Label>
-              <Input
-                id="rep-commission"
-                dir="ltr"
-                inputMode="decimal"
-                value={form.commission}
-                onChange={(e) =>
-                  setForm({ ...form, commission: e.target.value })
+              <Label>{t("salesReps.commission")}</Label>
+              <Select
+                value={form.planId || NONE}
+                onValueChange={(id) =>
+                  setForm({ ...form, planId: id === NONE ? "" : id })
                 }
-                placeholder="0"
-              />
+              >
+                <SelectTrigger aria-label={t("salesReps.commission")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t("salesReps.noPlan")}</SelectItem>
+                  {planOptions.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t("salesReps.planHint")}
+              </p>
             </div>
           </div>
           <div className="grid gap-1.5">
@@ -414,8 +427,7 @@ function SalesRepDialog({
                   disabled={
                     save.isPending ||
                     !form.code.trim() ||
-                    !form.name.trim() ||
-                    !commissionValid
+                    !form.name.trim()
                   }
                 >
                   {t("common.save")}

@@ -238,6 +238,9 @@ export const treasuryMovementKindSchema = z.enum([
   'payroll_void',
   /** Migration 0132: a manual journal line naming the treasury. */
   'journal_entry',
+  /** Migration 0157: reps' commissions paid from a treasury, and a voided payment. */
+  'commission_payment',
+  'commission_payment_void',
 ]);
 export type TreasuryMovementKindDto = z.infer<typeof treasuryMovementKindSchema>;
 

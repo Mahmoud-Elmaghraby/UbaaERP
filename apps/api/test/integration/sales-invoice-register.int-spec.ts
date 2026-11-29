@@ -38,7 +38,7 @@ describe('Sales invoice register in SQL (integration, real Postgres)', () => {
     otherBranch = randomUUID();
     await db.insertInto('branches').values({ id: otherBranch, name: `B ${s}`, code: `B-${s}`, address: null, is_active: true, custom_fields: '{}' }).execute();
     rep = randomUUID();
-    await db.insertInto('sales_reps').values({ id: rep, code: `R-${s}`, name: 'Rep', phone: null, user_id: null, commission_percentage: null }).execute();
+    await db.insertInto('sales_reps').values({ id: rep, code: `R-${s}`, name: 'Rep', phone: null, user_id: null }).execute();
     const unitId = randomUUID();
     await db.insertInto('units_of_measure').values({ id: unitId, name: `u-${s}`, symbol: `u${s}`, is_active: true, conversion_factor: '1' }).execute();
     const productId = randomUUID();

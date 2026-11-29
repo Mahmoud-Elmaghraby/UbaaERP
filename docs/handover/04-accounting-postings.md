@@ -39,6 +39,9 @@ Accounting books **only** from outbox events (`@OnOutboxEvent(..., { requiresFea
 | `hr.loan.disbursed` / `hr.loan.repaid` | Dr employee advances / Cr treasury (custody included), and the reverse | hr |
 | `hr.payroll.posted` | Dr salaries expense (net + installments + liability deductions, split by employee branch) / Cr advances (installments) + Cr salaries payable (net) + Cr each deduction's liability account. Dated on the month's last day | hr |
 | `hr.payroll.paid` | Dr salaries payable / Cr treasury | hr |
+| `sales.commission_sheet.approved` (0157) | Dr commission expense (5295, split by the branches of the base's documents) / Cr commissions payable (2111), on the month's last day | commission |
+| `sales.commission.paid` / `.payment_voided` (0157) | Dr commissions payable / Cr treasury, and its mirror on the void date. Commissions settled through payroll: the payroll entry debits commissions payable for the payslip's `commission_minor` instead of the salaries expense | commission |
+| `sales.commission_sheet.voided` (0157) | the mirror of the approval entry on the void date (refused while a payment or a posted payroll holds a line) | commission |
 | `hr.loan.voided`, `hr.loan.repayment_voided`, `hr.payroll.payment_voided`, `hr.payroll.reversed` | the mirror of the original entry on the void / reversal date | hr |
 | Fixed assets, amortisation, recurring entries, year-end closing | made by accounting's own scheduled services (not outbox events) | accounting services |
 

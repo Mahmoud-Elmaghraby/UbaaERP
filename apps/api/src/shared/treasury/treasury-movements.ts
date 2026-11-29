@@ -36,7 +36,10 @@ export type TreasuryMovementKind =
   | 'journal_entry'
   /** Migration 0156 (gap #46): a cheque collection / clearing undone, on the undo date. */
   | 'cheque_collection_reversed'
-  | 'cheque_clearing_reversed';
+  | 'cheque_clearing_reversed'
+  /** Migration 0157: reps' commissions paid from a treasury, and a voided payment. */
+  | 'commission_payment'
+  | 'commission_payment_void';
 
 export interface TreasuryMovement {
   treasuryId: string;

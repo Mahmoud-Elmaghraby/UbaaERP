@@ -5,7 +5,7 @@ export const AUDIT_MODULES: Record<string, string[]> = {
   sales: [
     'customer', 'quotation', 'sales_order', 'delivery', 'sales_invoice', 'payment_received', 'sales_return',
     'sales_credit_note', 'pos_session', 'channel_settlement', 'price_list', 'customer_group', 'sales_rep', 'sales_channel',
-    'financial_credit_note',
+    'financial_credit_note', 'commission_sheet', 'commission_plan', 'rep_targets', 'commission_payment',
   ],
   purchases: [
     'supplier', 'purchase_requisition', 'rfq', 'purchase_order', 'goods_receipt', 'purchase_return',

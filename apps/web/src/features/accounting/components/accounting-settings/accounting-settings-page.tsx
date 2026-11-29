@@ -84,6 +84,8 @@ const MAPPING_GROUPS: { titleKey: string; fields: { name: MappingName; labelKey:
     fields: [
       { name: 'salariesExpenseAccountId', labelKey: 'accounting.settings.salariesExpense' },
       { name: 'salariesPayableAccountId', labelKey: 'accounting.settings.salariesPayable' },
+      { name: 'commissionExpenseAccountId', labelKey: 'accounting.settings.commissionExpense' },
+      { name: 'commissionsPayableAccountId', labelKey: 'accounting.settings.commissionsPayable' },
       { name: 'employeeAdvancesAccountId', labelKey: 'accounting.settings.employeeAdvances' },
     ],
   },

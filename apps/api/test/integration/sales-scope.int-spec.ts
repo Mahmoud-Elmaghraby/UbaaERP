@@ -30,7 +30,7 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
   async function createRep(): Promise<string> {
     const id = randomUUID();
     const suffix = uniqueSuffix();
-    await db.insertInto('sales_reps').values({ id, code: `REP-${suffix}`, name: `Rep ${suffix}`, phone: null, user_id: null, commission_percentage: null }).execute();
+    await db.insertInto('sales_reps').values({ id, code: `REP-${suffix}`, name: `Rep ${suffix}`, phone: null, user_id: null }).execute();
     return id;
   }
 

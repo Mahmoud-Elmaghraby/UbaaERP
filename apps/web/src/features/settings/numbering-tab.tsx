@@ -59,7 +59,7 @@ const TENANT_WIDE = '__tenant_wide__';
 /** Document types by module, in the order the screen lists them (the API creates every one). */
 const NUMBERING_GROUPS: { group: string; types: string[] }[] = [
   { group: 'master', types: ['product', 'customer', 'supplier'] },
-  { group: 'sales', types: ['quotation', 'sales_order', 'delivery', 'sales_invoice', 'sales_return', 'sales_credit_note', 'payment_received'] },
+  { group: 'sales', types: ['quotation', 'sales_order', 'delivery', 'sales_invoice', 'sales_return', 'sales_credit_note', 'payment_received', 'commission_sheet', 'commission_payment'] },
   {
     group: 'purchases',
     types: ['purchase_requisition', 'request_for_quotation', 'purchase_order', 'goods_receipt', 'purchase_invoice', 'purchase_return', 'purchase_debit_note', 'supplier_payment'],

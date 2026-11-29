@@ -1,4 +1,4 @@
-# 05: Tenant migrations (0001 → 0156)
+# 05: Tenant migrations (0001 → 0157)
 
 Auto-discovered by filename and applied in order to every tenant schema (`pnpm --filter api db:migrate`). Provisioning a new tenant runs the same path. Never edit an applied migration; add the next number. 0033 does not exist (a number skipped early on). Each line below is the first line of the file's own doc comment: open the file for the full reason.
 
@@ -159,6 +159,7 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0154_returned_goods_condition` | Gap #88: `sales_return_lines.condition` (sellable / damaged / expired) and `disposition` (restock / quarantine / write_off); `purchase_returns.source_location` (stock / damaged) |
 | `0155_treasury_access` | Gaps #97 / #101 / #104: `user_treasury_access` (user × treasury, `can_deposit` / `can_withdraw`), `users.default_treasury_id`; `treasuries_one_default` now per (branch, kind, currency) |
 | `0156_cheque_events` | Gap #46: `cheque_events` (one row per cheque step: collected / collection_reversed / bounced / represented / cleared / clearing_reversed / details_changed; exactly one of `payment_received_id` / `supplier_payment_id`); `supplier_payments` status and `cheque_status` allow 'bounced'; events back-filled from current statuses |
+| `0157_sales_commissions` | Reps' commissions (owner's decisions 2026-11-29): `commission_plans` (basis invoiced / collected, kind fixed / tiered, rate) + `commission_plan_tiers` (from achievement % → rate, applied to the whole base); `sales_reps.commission_plan_id` (replaces `commission_percentage`, dropped); `sales_rep_targets` (rep × month); `commission_sheets` (CS-, draft / approved / voided, one live per month) + `commission_sheet_lines` (base, target, achievement, rate, computed + hand adjustment = commission, branch split, settlement payroll / treasury, payment); `commission_payments` (CMP-, voidable); `hr_pay_adjustments` kind 'commission' + `commission_sheet_line_id`; `hr_payroll_lines.commission_minor`; accounts 5295 «عمولات مندوبي المبيعات» / 2111 «عمولات مستحقة للمندوبين» and their mappings; permissions `sales.commissions.view / manage / approve` |
 
 ## Groups
 | Range | Area |
@@ -177,4 +178,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0129–0132 | Stock movement date, branch dimension, rep ↔ employee, journal-line parties |
 | 0133–0140 | Accounting phase (gross profit, depreciation, posting accounts, amortisation, permission levels, custody, liability deductions) + attendance_tracked |
 | 0141–0145 | Corrections: payment void, financial credit / debit notes, purchase-invoice cancel, HR reversals |
-| 0146–0156 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections |
+| 0146–0157 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections; reps' commissions |

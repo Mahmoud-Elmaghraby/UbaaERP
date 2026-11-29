@@ -66,5 +66,7 @@ export const JOURNAL_SOURCE_TYPES = [
   'hr_loan_repayment',
   'hr_payroll',
   'hr_payroll_payment',
+  'commission_sheet',
+  'commission_payment',
   'fiscal_year_closing',
 ] as const;

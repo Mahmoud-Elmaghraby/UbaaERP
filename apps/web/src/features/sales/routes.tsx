@@ -173,6 +173,21 @@ const SalesAnalysisPage = lazy(() =>
     default: m.SalesAnalysisPage,
   })),
 );
+const CommissionSheetsPage = lazy(() =>
+  import("./components/sales-reps").then((m) => ({
+    default: m.CommissionSheetsPage,
+  })),
+);
+const CommissionSheetPage = lazy(() =>
+  import("./components/sales-reps").then((m) => ({
+    default: m.CommissionSheetPage,
+  })),
+);
+const CommissionSetupPage = lazy(() =>
+  import("./components/sales-reps").then((m) => ({
+    default: m.CommissionSetupPage,
+  })),
+);
 const InstallmentsDuePage = lazy(() =>
   import("./components/sales-invoices").then((m) => ({
     default: m.InstallmentsDuePage,
@@ -212,6 +227,9 @@ export const salesRoutes: RouteObject[] = [
       { path: "customer-groups", element: <CustomerGroupsPage /> },
       { path: "price-lists/:id", element: <PriceListEditorPage /> },
       { path: "sales-reps", element: <SalesRepsPage /> },
+      { path: "commissions", element: <CommissionSheetsPage /> },
+      { path: "commissions/setup", element: <CommissionSetupPage /> },
+      { path: "commissions/:id", element: <CommissionSheetPage /> },
       { path: "reports/analysis", element: <SalesAnalysisPage /> },
       { path: "installments-due", element: <InstallmentsDuePage /> },
       { path: "settlements", element: <SettlementsPage /> },

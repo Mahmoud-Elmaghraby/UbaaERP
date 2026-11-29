@@ -341,6 +341,17 @@ async function setUpParties(ctx: Ctx): Promise<void> {
     });
     ctx.suppliers[key as DemoSupplierKey] = created.id;
   }
+  // One fixed-rate commission plan per rate in the catalog (migration 0157).
+  const plans = new Map<number, string>();
+  for (const rate of [...new Set(DEMO_REPS.map((r) => r.commission))]) {
+    const plan = await api.post<{ id: string }>("/commission-plans", {
+      name: `عمولة ${rate}% من المبيعات`,
+      basis: "invoiced",
+      kind: "fixed",
+      rate,
+    });
+    plans.set(rate, plan.id);
+  }
   const reps: string[] = [];
   for (const r of DEMO_REPS) {
     reps.push(
@@ -349,7 +360,7 @@ async function setUpParties(ctx: Ctx): Promise<void> {
           code: r.code,
           name: r.name,
           phone: r.phone,
-          commissionPercentage: r.commission,
+          commissionPlanId: plans.get(r.commission) ?? null,
         })
       ).id,
     );

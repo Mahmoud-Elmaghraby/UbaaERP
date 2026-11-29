@@ -73,6 +73,8 @@ export interface HrPayrollPostedMetadata {
   expenseMinorUnits: string;
   loanMinorUnits: string;
   netMinorUnits: string;
+  /** Migration 0157: sales commissions in the run — Dr commissions payable instead of the salaries expense. */
+  commissionMinorUnits?: string;
   /**
    * Migration 0139: deduction components owed to third parties, per liability account (social
    * insurance, tax…). Accounting credits each and adds them to the salaries expense. Absent on
@@ -95,6 +97,7 @@ const AMOUNTS = [
   ['allowances', 'allowances_minor'],
   ['overtime', 'overtime_minor'],
   ['bonuses', 'bonuses_minor'],
+  ['commission', 'commission_minor'],
   ['gross', 'gross_minor'],
   ['componentDeductions', 'component_deductions_minor'],
   ['absence', 'absence_minor'],
@@ -202,6 +205,7 @@ export class PayrollService {
         allowancesMinorUnits: l.allowances_minor,
         overtimeMinorUnits: l.overtime_minor,
         bonusesMinorUnits: l.bonuses_minor,
+        commissionMinorUnits: l.commission_minor,
         grossMinorUnits: l.gross_minor,
         componentDeductionsMinorUnits: l.component_deductions_minor,
         absenceMinorUnits: l.absence_minor,
@@ -393,7 +397,7 @@ export class PayrollService {
         .where('status', '=', 'draft')
         .executeTakeFirst();
       if (!updated.numUpdatedRows) throw wrongStatus();
-      const sum = (column: 'expense_minor' | 'loan_minor' | 'net_minor') => lines.reduce((s, l) => s + BigInt(l[column]), 0n).toString();
+      const sum = (column: 'expense_minor' | 'loan_minor' | 'net_minor' | 'commission_minor') => lines.reduce((s, l) => s + BigInt(l[column]), 0n).toString();
       const metadata: HrPayrollPostedMetadata = {
         number: run.number,
         month: run.pay_month.slice(0, 7),
@@ -402,6 +406,7 @@ export class PayrollService {
         expenseMinorUnits: sum('expense_minor'),
         loanMinorUnits: sum('loan_minor'),
         netMinorUnits: sum('net_minor'),
+        commissionMinorUnits: sum('commission_minor'),
         liabilities: sumLiabilities(lines.map((l) => (l.details ?? {}) as { liabilities?: { accountId: string; amountMinorUnits: string }[] })),
       };
       await this.outbox.write(trx, HR_PAYROLL_POSTED, {
@@ -437,6 +442,15 @@ export class PayrollService {
       .limit(1)
       .executeTakeFirst();
     if (withLoans) mappings.push({ column: 'employee_advances_account_id', label: 'حساب عهد وسلف الموظفين' });
+    // Migration 0157: sales commissions on the payslip clear commissions payable.
+    const withCommission = await db
+      .selectFrom('hr_payroll_lines')
+      .select('id')
+      .where('run_id', '=', runId)
+      .where('commission_minor', '>', '0')
+      .limit(1)
+      .executeTakeFirst();
+    if (withCommission) mappings.push({ column: 'commissions_payable_account_id', label: 'حساب العمولات المستحقة' });
     await assertMappingsConfigured(db, mappings);
     // Deductions owed to third parties (migration 0139) post to their own liability accounts.
     const lines = await db.selectFrom('hr_payroll_lines').select('details').where('run_id', '=', runId).execute();
@@ -826,6 +840,7 @@ export class PayrollService {
           unpaidLeaveDays,
           bonuses: mine.filter((a) => a.kind === 'bonus').map(item),
           penalties: mine.filter((a) => a.kind === 'penalty').map(item),
+          commissions: mine.filter((a) => a.kind === 'commission').reduce((sum, a) => sum.add(money(a.amount_minor)), money(0n)),
           loanDue: money(loanDue.get(line.employee_id) ?? 0n),
           overrides: {
             absence: overridden.has('absence') ? money(line.absence_minor) : undefined,
@@ -849,6 +864,7 @@ export class PayrollService {
           allowances_minor: minor(result.allowances),
           overtime_minor: minor(result.overtime),
           bonuses_minor: minor(result.bonuses),
+          commission_minor: minor(result.commissions),
           gross_minor: minor(result.gross),
           component_deductions_minor: minor(result.componentDeductions),
           absence_minor: minor(result.absence),

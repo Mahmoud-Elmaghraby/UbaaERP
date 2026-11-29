@@ -2,6 +2,14 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-11-29: Reps' commissions (0157)
+- **Benchmarked:** Odoo (commission plans by achievement or target, levels on target achievement, monthly / quarterly / yearly, per salesperson or team); Daftra (commission rules fixed or tiered, by sales value or units, one rule per employee, commissions moved to the payslip on approval); Qoyod and Wafeq (no automatic commission: reps tracked by a field or a cost centre, the commission worked out by hand and added to payroll).
+- **Basis: chosen per plan** (owner's pick, recommended): invoiced net of returns (default) or collected. Collected counts the month's posted receipts allocated to the rep's invoices, their pre-tax share; a receipt voided / bounced before approval stops counting, after approval it is not clawed back. A later return lowers the month it happens in.
+- **Plan shape: fixed or tiers on the monthly target** (owner's pick, recommended), like Odoo / Daftra; one plan per rep; a fixed plan shows the target for tracking only.
+- **Tier rate on the whole amount** (owner's pick, recommended), like Odoo's levels — not progressive slabs.
+- **Monthly sheet → approval → entry → payroll or treasury** (owner's pick, recommended): Dr commission expense / Cr commissions payable on the month's last day; employee reps (HR on) through the payslip (Dr commissions payable), outside agents paid from a treasury; voiding mirrors the entry.
+- **Decided by Claude within the approved design:** amounts in the company currency only (foreign-currency documents left out, as in the sales analysis); a hand adjustment needs a reason and the total never goes below zero; a negative base (returns above sales) earns nothing; tiered plan without a target pays nothing and says so; a commission arriving after the employee's month is posted goes to the first open payroll month; a sheet with a paid line or a payroll-held line cannot be voided; the old `commission_percentage` is dropped (no live customers); the accountant role template gets view + manage, approval stays with the owner / manager.
+
 ## 2026-11-29: Cheque corrections (#46)
 - **Undo a collection / clearing: with a reason and a mirror entry** (owner's pick, recommended), like Odoo's void / reverse of a check entry. Refused once the bank line is reconciled.
 - **A bounced received cheque: re-present** (owner's pick). Handing it back to the customer was not chosen; a bank charge on bounce is a separate design if wanted.

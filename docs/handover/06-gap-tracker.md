@@ -139,6 +139,8 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 110 | Treasury | low | C | Vouchers can't carry attachments | open |
 | 111 | Treasury | low | C | Treasury can be deactivated or moved while holding a balance | open |
 
+Not a gap-tracker finding, the next roadmap item after wave A: reps' commissions, done 2026-11-29 (0157) — see 07 and 09.
+
 ## Remaining wave A, in the agreed order
 1. ~~#31~~ (done 2026-11-28)
 2. ~~#57 / #61~~ (done 2026-11-28)

@@ -32,6 +32,8 @@ export const payrollLineSchema = z.object({
   allowancesMinorUnits: minorUnits,
   overtimeMinorUnits: minorUnits,
   bonusesMinorUnits: minorUnits,
+  /** Migration 0157: sales commissions paid through this payslip (part of gross). */
+  commissionMinorUnits: minorUnits.default('0'),
   /** Basic + allowances + overtime + bonuses. */
   grossMinorUnits: minorUnits,
   /** Recurring deduction components. */

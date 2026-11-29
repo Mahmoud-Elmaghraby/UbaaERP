@@ -27,6 +27,15 @@ function input(over: Partial<PayrollInput> = {}): PayrollInput {
 }
 
 describe('computePayroll', () => {
+  it('adds approved sales commissions to gross, without touching the day rate (migration 0157)', () => {
+    const r = computePayroll(input({ commissions: egp(1250) }), rules);
+    expect(r.commissions.toDecimalString()).toBe('1250.00');
+    expect(r.gross.toDecimalString()).toBe('10250.00');
+    expect(r.net.toDecimalString()).toBe('10250.00');
+    expect(r.dayRate.toDecimalString()).toBe('300.00');
+    expect(computePayroll(input(), rules).commissions.toDecimalString()).toBe('0.00');
+  });
+
   it('pays a clean month in full', () => {
     const r = computePayroll(input({ allowances: egp(1000), componentDeductions: egp(100) }), rules);
     expect(r.gross.toDecimalString()).toBe('10000.00');
