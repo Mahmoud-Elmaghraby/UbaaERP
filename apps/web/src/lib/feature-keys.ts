@@ -24,6 +24,8 @@ export const FEATURE_KEYS = {
   INVENTORY_LANDED_COSTS: 'inventory.landed_costs',
   FIXED_ASSETS: 'fixed_assets',
   BUDGETS: 'budgets',
+  /** Migration 0160: light fleet. */
+  FLEET: 'fleet',
   /** HR & payroll — a plan module of its own. */
   HR: 'hr',
 } as const;

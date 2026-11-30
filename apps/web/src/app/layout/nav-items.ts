@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react';
 
-import { ANY_HR_PERMISSION, ANY_INVENTORY_PERMISSION, ANY_PURCHASES_PERMISSION, ANY_SALES_PERMISSION, INV, PURCH, SALES } from '../../lib/permissions';
+import { ANY_FLEET_PERMISSION, ANY_HR_PERMISSION, ANY_INVENTORY_PERMISSION, ANY_PURCHASES_PERMISSION, ANY_SALES_PERMISSION, FLEET, INV, PURCH, SALES } from '../../lib/permissions';
 import {
+  Bus,
   Calculator,
   History,
   IdCard,
@@ -164,6 +165,21 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { to: '/pos', labelKey: 'nav.pos', icon: MonitorSmartphone, permission: SALES.posUse, feature: 'pos' },
+      {
+        // Migration 0160: light fleet.
+        to: '/fleet',
+        labelKey: 'nav.fleet',
+        icon: Bus,
+        permission: ANY_FLEET_PERMISSION,
+        feature: 'fleet',
+        children: [
+          { to: '/fleet', labelKey: 'fleet.vehicles.title' },
+          { to: '/fleet/alerts', labelKey: 'fleet.alerts.title' },
+          { to: '/fleet/documents', labelKey: 'fleet.documents.title' },
+          { to: '/fleet/maintenance', labelKey: 'fleet.services.title' },
+          { to: '/fleet/service-types', labelKey: 'fleet.serviceTypes.title', section: 'settings', permission: FLEET.manage },
+        ],
+      },
     ],
   },
   {

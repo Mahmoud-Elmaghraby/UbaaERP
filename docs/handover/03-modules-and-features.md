@@ -138,6 +138,16 @@ Web routes are shown in `/path` form. Each section lists what exists today; know
 - **Reports:** HR overview (headcount, hires / leavers, payroll cost by month and department, open loans, expiring IDs).
 - **Payroll accounting:** the expense debit is split by each employee's branch.
 
+## Fleet (`/fleet/...`, activity switch «الأسطول» `fleet`, off by default)
+- **Part 1 (0160, built 2026-11-30):** the vehicle file only — no money moves yet.
+  - **Vehicles** (`/fleet`, `/fleet/vehicles/:id`): plate, type, make / model / year, chassis / engine, fuel, tank, branch, status (active / in workshop / out of service / retired), owned or rented. Each vehicle gets its own **cost centre** (code = the vehicle's code VH-, name «عربية <plate>») when it is created; every later fleet cost will carry it. An owned vehicle may link its fixed asset; a vehicle may link a rep's van warehouse (0158) — each at most once. The driver is his own employee (or a name when HR isn't used) and is often not the rep; driver history, a new assignment closes the current one the day before.
+  - **Odometer:** a log (manual / from a maintenance record) that never goes backwards (`FLEET.ODOMETER_BACKWARDS`); the vehicle keeps its highest reading. A record's reading goes with the record.
+  - **Renewals** (`/fleet/documents`): traffic licence, insurance, inspection, driver's licence (an employee's or a named person's), other; expiry and remind-before days; renewing adds a new row and keeps the old one as history.
+  - **Maintenance** (`/fleet/maintenance`): service types (`/fleet/service-types`, 6 seeded, default km / months), a plan per vehicle and type (every X km and / or Y months, remind-before km / days, a baseline for work done before the program), the maintenance log (MS-, items by type or free text with amounts, odometer, workshop name or a supplier; voided with a reason). A plan counts from the latest record that included its type, else its baseline.
+  - **Alerts** (`/fleet/alerts`, also on the list and each vehicle): expired / due-soon renewals and overdue / due-soon maintenance, computed live (there is no notification store; email later).
+  - Permissions: `fleet.view`, `fleet.manage` (the file, drivers, renewals, plans, types), `fleet.services.manage` (maintenance records, odometer). Branch access: a vehicle and its records belong to the vehicle's branch.
+- **Next (agreed, not built):** part 2 — costs as fleet documents with their own outbox events (fuel log paid from the driver's custody or any treasury, the station card on account with the station's monthly bill, paying maintenance and renewals); part 3 — the rent contract (draft-for-review monthly charge, pause / resume / change / end) and cost per vehicle / per km; then trips. See 07 (2026-11-30, light fleet).
+
 ## Cross-cutting
 - **Printing:** a central print service, one provider per document (A4 and 80 mm), totals in words.
 - **Attachments:** generic per entity; local storage or MinIO.

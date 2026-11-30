@@ -1,4 +1,4 @@
-# 05: Tenant migrations (0001 → 0159)
+# 05: Tenant migrations (0001 → 0160)
 
 Auto-discovered by filename and applied in order to every tenant schema (`pnpm --filter api db:migrate`). Provisioning a new tenant runs the same path. Never edit an applied migration; add the next number. 0033 does not exist (a number skipped early on). Each line below is the first line of the file's own doc comment: open the file for the full reason.
 
@@ -104,19 +104,32 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0099_sales_channels` | Sales channels and marketplace settlements (Jumia / Noon / Amazon…). |
 | `0100_marketplace_expense_items` | Ready expense items for marketplace settlements (migration 0099): what a |
 | `0101_variant_prices` | A variant's own prices (XXL dearer than S…). NULL = the product's price, |
-| `0102_price_lists` | Price lists (قوائم الأسعار): wholesale, retail, distributors… for any |
-| `0103_goods_receipt_source_invoice` | Direct purchase invoicing (Goods Receipts turned off): the invoice makes |
-| `0104_delivery_source_invoice` | Direct sales invoicing (Deliveries turned off): the invoice makes its own |
-| `0105_year_end_closing_and_entry_attachments` | Accounting completion: |
-| `0106_accounting_completion` | Accounting completion (approved 2026-11-02, "قفل الحسابات مطلقاً"): |
-| `0107_sales_integrity` | Sales audit fixes (audit-02, 2026-11-02): |
-| `0108_channel_refund_returns` | A marketplace refund in a settlement (the platform takes the money back, |
-| `0109_customer_credit_limit` | Customer credit limits (2026-11-05): |
-| `0110_sales_reps` | Sales representatives (المندوبين). |
-| `0111_invoice_installments` | Installment schedules (التقسيط) on sales invoices — a collection plan, |
-| `0112_cheques` | Cheques (دورة الشيكات), approved 2026-11-05. |
-| `0113_pos_operations` | POS operations (2026-11-05): |
-| `0114_purchases_integrity` | Purchases integrity (2026-11-06): |
+| `0102_price_lists` | Price lists (قوائم الأسعار): wholesale, retail, distributors… for any
+ |
+| `0103_goods_receipt_source_invoice` | Direct purchase invoicing (Goods Receipts turned off): the invoice makes
+ |
+| `0104_delivery_source_invoice` | Direct sales invoicing (Deliveries turned off): the invoice makes its own
+ |
+| `0105_year_end_closing_and_entry_attachments` | Accounting completion:
+ |
+| `0106_accounting_completion` | Accounting completion (approved 2026-11-02, "قفل الحسابات مطلقاً"):
+ |
+| `0107_sales_integrity` | Sales audit fixes (audit-02, 2026-11-02):
+ |
+| `0108_channel_refund_returns` | A marketplace refund in a settlement (the platform takes the money back,
+ |
+| `0109_customer_credit_limit` | Customer credit limits (2026-11-05):
+ |
+| `0110_sales_reps` | Sales representatives (المندوبين).
+ |
+| `0111_invoice_installments` | Installment schedules (التقسيط) on sales invoices — a collection plan,
+ |
+| `0112_cheques` | Cheques (دورة الشيكات), approved 2026-11-05.
+ |
+| `0113_pos_operations` | POS operations (2026-11-05):
+ |
+| `0114_purchases_integrity` | Purchases integrity (2026-11-06):
+ |
 | `0115_purchase_price_lists` | Supplier price lists (قوائم أسعار الموردين): the same price_lists / price_list_items tables |
 | `0116_audit_log_user_index` | Audit log by user: the users screen shows each user's last sign-in and recent activity, and the |
 | `0117_trade_permissions` | Granular Sales and Purchases permissions, the same way 0082 split Inventory. 'sales.manage' and |
@@ -162,6 +175,7 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0157_sales_commissions` | Reps' commissions (owner's decisions 2026-11-29): `commission_plans` (basis invoiced / collected, kind fixed / tiered, rate) + `commission_plan_tiers` (from achievement % → rate, applied to the whole base); `sales_reps.commission_plan_id` (replaces `commission_percentage`, dropped); `sales_rep_targets` (rep × month); `commission_sheets` (CS-, draft / approved / voided, one live per month) + `commission_sheet_lines` (base, target, achievement, rate, computed + hand adjustment = commission, branch split, settlement payroll / treasury, payment); `commission_payments` (CMP-, voidable); `hr_pay_adjustments` kind 'commission' + `commission_sheet_line_id`; `hr_payroll_lines.commission_minor`; accounts 5295 «عمولات مندوبي المبيعات» / 2111 «عمولات مستحقة للمندوبين» and their mappings; permissions `sales.commissions.view / manage / approve` |
 | `0158_rep_vans` | Reps' vans, part 1 (owner's decisions 2026-11-30): `warehouses.kind` ('standard' / 'van') + `load_from_warehouse_id` (vans only, never itself); `sales_reps.van_warehouse_id` (one rep per van, unique); permission `inventory.van.use` (Owner); switch `sales.vans` seeded off |
 | `0159_van_settlements` | Reps' vans, part 3 — the rep's settlement (VS-): `van_settlements` (one draft per van; count snapshot `count_at` from the last approved settlement's; the rep's box and its expected cash split into opening / collections / expenses / hand-overs / other; counted, hand-over and its box; cash / stock treatment rep / expense / paid; price basis; shortage cost and charge, surplus; loan; unload transfers; void) + `van_settlement_lines` (item / location / lot: opening, loaded, returned, sold, out, adjusted, expected, counted, unload, difference cost and charge) + `van_settlement_cheques`; `hr_loans.van_settlement_id` (a loan with no treasury; `hr_loans_paid_out` relaxed for it); `accounting_settings.other_income_account_id` (44); stock-adjustment reason «عجز عربيات المناديب»; permissions `inventory.van_settlements.manage / approve` (Owner) |
+| `0160_fleet_vehicles` | Light fleet, part 1 (owner's design 2026-11-30): `vehicles` (plate unique, type, make / model / year, chassis / engine, fuel, tank, branch, status, owned / rented, `fixed_asset_id` owned only and unique, `warehouse_id` a van warehouse unique, `cost_center_id` made with the vehicle, odometer + its date) + `vehicle_drivers` (history, one open row per vehicle; employee or a name) + `vehicle_documents` (renewals: traffic licence / insurance / inspection / driver's licence / other, expiry, remind-before days, `renewed_by_id`) + `vehicle_odometer_readings` (manual / service / fuel / trip) + `vehicle_service_types` (6 seeded) + `vehicle_service_plans` (every km and / or months, remind km / days, baseline) + `vehicle_services` (MS-, done / voided) + `vehicle_service_items`; attachments on `vehicle` / `vehicle_document` / `vehicle_service`; permissions `fleet.view / manage / services.manage` (Owner); switch `fleet` seeded off |
 
 ## Groups
 | Range | Area |
@@ -181,4 +195,5 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0133–0140 | Accounting phase (gross profit, depreciation, posting accounts, amortisation, permission levels, custody, liability deductions) + attendance_tracked |
 | 0141–0145 | Corrections: payment void, financial credit / debit notes, purchase-invoice cancel, HR reversals |
 | 0158–0159 | Reps' vans: part 1 (van warehouse, loads) and part 3 (the rep's settlement) |
+| 0160 | Light fleet, part 1: the vehicle file, drivers, renewals, odometer, maintenance plans and log |
 | 0146–0157 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections; reps' commissions |

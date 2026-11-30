@@ -29,6 +29,9 @@ export const ATTACHMENT_ENTITY_PERMISSIONS: Record<AttachmentEntityTypeDto, stri
   product: 'inventory.products.manage',
   journal_entry: 'accounting.manage',
   employee: 'hr.employees.manage',
+  vehicle: 'fleet.manage',
+  vehicle_document: 'fleet.manage',
+  vehicle_service: 'fleet.services.manage',
 };
 
 export const ATTACHMENT_MAX_SIZE_BYTES = 10 * 1024 * 1024;

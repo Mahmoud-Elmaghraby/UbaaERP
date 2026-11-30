@@ -15,3 +15,4 @@ export * from './runtime';
 export * from './statements';
 export * from './treasury';
 export * from './hr';
+export * from './fleet';

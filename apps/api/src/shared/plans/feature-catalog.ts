@@ -81,6 +81,8 @@ export const FEATURE_KEYS = {
   FIXED_ASSETS: 'fixed_assets',
   /** Budgets vs actuals (inside Accounting). */
   BUDGETS: 'budgets',
+  /** Migration 0160: light fleet — the vehicle file, drivers, renewals, maintenance, odometer. */
+  FLEET: 'fleet',
   /**
    * HR & payroll (2026-11-11): a whole module, sold on its own — so it IS a plan key (not in
    * PLAN_EXEMPT_FEATURE_KEYS). Migration 0123 starts it switched off for every tenant.
@@ -104,6 +106,7 @@ export const PLAN_EXEMPT_FEATURE_KEYS: FeatureKey[] = [
   FEATURE_KEYS.INVENTORY_LANDED_COSTS,
   FEATURE_KEYS.FIXED_ASSETS,
   FEATURE_KEYS.BUDGETS,
+  FEATURE_KEYS.FLEET,
 ];
 
 /** Key of the default plan every tenant gets on provisioning unless told

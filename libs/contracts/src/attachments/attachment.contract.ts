@@ -23,6 +23,9 @@ export const attachmentEntityTypeSchema = z.enum([
   'customer',
   'journal_entry',
   'employee',
+  'vehicle',
+  'vehicle_document',
+  'vehicle_service',
 ]);
 export type AttachmentEntityTypeDto = z.infer<typeof attachmentEntityTypeSchema>;
 

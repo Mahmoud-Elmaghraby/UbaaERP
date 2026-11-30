@@ -27,6 +27,9 @@ export const ATTACHMENT_ENTITY_TYPES = [
   'customer',
   'journal_entry',
   'employee',
+  'vehicle',
+  'vehicle_document',
+  'vehicle_service',
 ] as const;
 
 export type AttachmentEntityType = (typeof ATTACHMENT_ENTITY_TYPES)[number];
@@ -55,6 +58,9 @@ export const ATTACHMENT_ENTITY_PERMISSIONS: Record<AttachmentEntityType, string>
   product: 'inventory.products.manage',
   journal_entry: 'accounting.manage',
   employee: 'hr.employees.manage',
+  vehicle: 'fleet.manage',
+  vehicle_document: 'fleet.manage',
+  vehicle_service: 'fleet.services.manage',
 };
 
 /** 10 MB — the user's confirmed limit (claude/attachments-strategy.md). */

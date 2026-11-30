@@ -77,6 +77,14 @@ export const HR = {
 
 export const ANY_HR_PERMISSION: string[] = Object.values(HR);
 
+/** Migration 0160: the fleet (light fleet, part 1). */
+export const FLEET = {
+  view: 'fleet.view',
+  manage: 'fleet.manage',
+  servicesManage: 'fleet.services.manage',
+} as const;
+export const ANY_FLEET_PERMISSION: string[] = Object.values(FLEET);
+
 /** Any document action at all — the header area that holds the individual buttons. */
 export const SALES_WRITE: string[] = [SALES.create, SALES.ordersConfirm, SALES.deliveriesConfirm, SALES.invoicesPost, SALES.paymentsPost, SALES.cancel];
 export const PURCH_WRITE: string[] = [PURCH.create, PURCH.post, PURCH.cancel];

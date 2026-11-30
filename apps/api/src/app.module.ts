@@ -25,6 +25,7 @@ import { AccountingModule } from './modules/accounting/accounting.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { TreasuryModule } from './modules/treasury/treasury.module';
 import { HrModule } from './modules/hr/hr.module';
+import { FleetModule } from './modules/fleet/fleet.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { SalesScopeInterceptor } from './shared/sales-scope/sales-scope.interceptor';
 import { BranchAccessInterceptor } from './shared/branches/branch-access.interceptor';
@@ -84,6 +85,7 @@ import { BranchAccessInterceptor } from './shared/branches/branch-access.interce
     AccountingModule,
     TreasuryModule,
     HrModule,
+    FleetModule,
     AttachmentsModule,
   ],
   controllers: [HealthController],

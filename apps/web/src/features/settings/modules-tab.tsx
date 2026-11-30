@@ -21,7 +21,7 @@ const FINANCIAL_FEATURES = ['accounting', 'pos', 'cheques', 'sales.sales_orders'
 const GROUPS: { key: string; features: string[] }[] = [
   {
     key: 'activity',
-    features: ['pos', 'sales.channels', 'sales.installments', 'sales.reps', 'sales.vans', 'cheques', 'inventory.landed_costs', 'fixed_assets', 'budgets'],
+    features: ['pos', 'sales.channels', 'sales.installments', 'sales.reps', 'sales.vans', 'cheques', 'inventory.landed_costs', 'fixed_assets', 'budgets', 'fleet'],
   },
   {
     key: 'chain',

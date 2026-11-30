@@ -54,6 +54,9 @@ const DOCUMENTS: Record<string, DocTable> = {
   'stock-transfers': { table: 'stock_transfers', scope: 'transfer' },
   // Migration 0158: a van load is a transfer; the rep acts on it from the van's (destination) branch.
   'van-loads': { table: 'stock_transfers', scope: 'transfer' },
+  // Migration 0160: a vehicle and its maintenance records belong to the vehicle's branch.
+  vehicles: { table: 'vehicles', scope: 'branch' },
+  'vehicle-services': { table: 'vehicle_services', scope: 'branch' },
 };
 
 const PRINT_TYPES: Record<string, string> = {
@@ -84,7 +87,7 @@ const COMPANY_WIDE = new Set([
 /** Reports that take a `branchId` and must be given one of the user's branches. */
 const BRANCH_REPORTS = new Set(['accounting-reports/income-statement', 'accounting-reports/general-ledger', 'sales-reports/analysis', 'purchase-reports/analysis']);
 
-type PlaceTable = 'warehouses' | 'treasuries' | 'branches' | 'pos_sessions' | 'warehouse_locations' | 'stock_levels';
+type PlaceTable = 'warehouses' | 'treasuries' | 'branches' | 'pos_sessions' | 'warehouse_locations' | 'stock_levels' | 'vehicles';
 
 /**
  * Request fields naming a place the user must own. Destinations (toWarehouseId, toLocationId…) may be anywhere.
@@ -99,6 +102,7 @@ const PLACE_KEYS: Record<string, PlaceTable> = {
   treasuryId: 'treasuries',
   branchId: 'branches',
   posSessionId: 'pos_sessions',
+  vehicleId: 'vehicles',
 };
 
 /** Side lists whose rows point at a document by another field: route → (field, table). */

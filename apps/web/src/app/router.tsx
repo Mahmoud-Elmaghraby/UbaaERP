@@ -24,6 +24,7 @@ import { salesRoutes } from '../features/sales/routes';
 import { accountingRoutes } from '../features/accounting/routes';
 import { treasuryRoutes } from '../features/treasury/routes';
 import { hrRoutes } from '../features/hr/routes';
+import { fleetRoutes } from '../features/fleet/routes';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
@@ -65,6 +66,7 @@ export const router = createBrowserRouter([
           ...accountingRoutes,
           ...treasuryRoutes,
           ...hrRoutes,
+          ...fleetRoutes,
           { path: 'users', element: <UsersPage /> },
           { path: 'users/new', element: <UserEditorPage /> },
           { path: 'users/:id', element: <UserPage /> },

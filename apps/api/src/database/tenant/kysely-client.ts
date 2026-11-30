@@ -2044,6 +2044,140 @@ export interface BankStatementLinesTable {
   created_at: Generated<Date>;
 }
 
+/** Migration 0160 — light fleet, part 1: the vehicle file. NUMERIC columns read as strings. */
+export interface VehiclesTable {
+  id: string;
+  code: string;
+  plate_number: string;
+  vehicle_type: Generated<string>;
+  make: string | null;
+  model: string | null;
+  model_year: number | null;
+  color: string | null;
+  chassis_number: string | null;
+  engine_number: string | null;
+  fuel_type: Generated<string>;
+  tank_capacity_liters: string | null;
+  branch_id: string;
+  status: Generated<string>;
+  ownership: Generated<string>;
+  fixed_asset_id: string | null;
+  warehouse_id: string | null;
+  cost_center_id: string;
+  acquisition_date: string | null;
+  odometer: Generated<string>;
+  odometer_date: string | null;
+  notes: string | null;
+  custom_fields: Generated<Record<string, unknown>>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0160: driver history (to_date null = current). */
+export interface VehicleDriversTable {
+  id: string;
+  vehicle_id: string;
+  employee_id: string | null;
+  driver_name: string;
+  from_date: string;
+  to_date: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+/** Migration 0160: renewals (renewed_by_id set = superseded). */
+export interface VehicleDocumentsTable {
+  id: string;
+  vehicle_id: string | null;
+  employee_id: string | null;
+  holder_name: string | null;
+  kind: string;
+  title: string | null;
+  document_number: string | null;
+  issuer: string | null;
+  start_date: string | null;
+  expiry_date: string;
+  remind_days: Generated<number>;
+  notes: string | null;
+  renewed_by_id: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0160. */
+export interface VehicleOdometerReadingsTable {
+  id: string;
+  vehicle_id: string;
+  reading_date: string;
+  reading: string;
+  source: Generated<string>;
+  source_id: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+/** Migration 0160. */
+export interface VehicleServiceTypesTable {
+  id: string;
+  name: string;
+  interval_km: number | null;
+  interval_months: number | null;
+  is_active: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0160. */
+export interface VehicleServicePlansTable {
+  id: string;
+  vehicle_id: string;
+  service_type_id: string;
+  interval_km: number | null;
+  interval_months: number | null;
+  remind_km: Generated<number>;
+  remind_days: Generated<number>;
+  baseline_date: string | null;
+  baseline_odometer: string | null;
+  is_active: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0160 — a maintenance record (MS-). Money columns are minor units (BIGINT as string). */
+export interface VehicleServicesTable {
+  id: string;
+  number: string;
+  vehicle_id: string;
+  branch_id: string | null;
+  service_date: string;
+  odometer: string | null;
+  vendor_name: string | null;
+  supplier_id: string | null;
+  currency: string;
+  total_minor: Generated<string>;
+  status: Generated<string>;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+}
+
+/** Migration 0160. */
+export interface VehicleServiceItemsTable {
+  id: string;
+  service_id: string;
+  service_type_id: string | null;
+  description: string | null;
+  amount_minor: Generated<string>;
+}
+
 export interface TenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   tenant_settings: TenantSettingsTable;
@@ -2128,6 +2262,14 @@ export interface TenantDatabase {
   van_settlements: VanSettlementsTable;
   van_settlement_lines: VanSettlementLinesTable;
   van_settlement_cheques: VanSettlementChequesTable;
+  vehicles: VehiclesTable;
+  vehicle_drivers: VehicleDriversTable;
+  vehicle_documents: VehicleDocumentsTable;
+  vehicle_odometer_readings: VehicleOdometerReadingsTable;
+  vehicle_service_types: VehicleServiceTypesTable;
+  vehicle_service_plans: VehicleServicePlansTable;
+  vehicle_services: VehicleServicesTable;
+  vehicle_service_items: VehicleServiceItemsTable;
   hr_loan_installments: HrLoanInstallmentsTable;
   hr_loan_repayments: HrLoanRepaymentsTable;
   hr_loan_settlements: HrLoanSettlementsTable;

@@ -32,6 +32,9 @@ export const DEFAULT_DOCUMENT_NUMBERING: Record<string, { prefix: string; paddin
   commission_sheet: { prefix: 'CS-', paddingLength: 5 },
   commission_payment: { prefix: 'CMP-', paddingLength: 5 },
   channel_settlement: { prefix: 'STL-', paddingLength: 5 },
+  /** Migration 0160: maintenance records of the fleet. */
+  vehicle_service: { prefix: 'MS-', paddingLength: 5 },
+  vehicle: { prefix: 'VH-', paddingLength: 4 },
   customer_refund: { prefix: 'RFD-', paddingLength: 5 },
   financial_credit_note: { prefix: 'FCN-', paddingLength: 5 },
   // Purchases

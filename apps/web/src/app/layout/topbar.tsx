@@ -53,7 +53,8 @@ export function Topbar({ onOpenMobileNav, onOpenSearch, onOpenAppearance, onLogo
         {crumbs.map((crumb, index) => {
           const last = index === crumbs.length - 1;
           return (
-            <Fragment key={crumb.to}>
+            // A section's index page shares the section's path (/treasury, /fleet…): the key needs the position too.
+            <Fragment key={`${index}:${crumb.to}`}>
               {index > 0 ? (
                 <ChevronLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
               ) : null}

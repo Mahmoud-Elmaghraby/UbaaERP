@@ -1,0 +1,4 @@
+export { VehiclesPage, FleetAlertsPage } from './vehicles-page';
+export { VehiclePage } from './vehicle-page';
+export { VehicleDocumentsPage } from './vehicle-documents';
+export { MaintenancePage, ServiceTypesPage } from './vehicle-maintenance';
