@@ -40,6 +40,8 @@ export const accountingSettingsSchema = z.object({
   /** Migration 0157: reps' commissions — expense and payable. */
   commissionExpenseAccountId: z.string().uuid().nullable().default(null),
   commissionsPayableAccountId: z.string().uuid().nullable().default(null),
+  /** Migration 0159: other income (44) — a van stock shortage charged above cost. */
+  otherIncomeAccountId: z.string().uuid().nullable().default(null),
   notesPayableAccountId: z.string().uuid().nullable(),
   requireEntryApproval: z.boolean(),
   reviewAutoEntries: z.boolean(),
@@ -80,6 +82,7 @@ export const updateAccountingSettingsSchema = z.object({
   purchaseAllowancesAccountId: z.string().uuid().nullable().optional(),
   commissionExpenseAccountId: z.string().uuid().nullable().optional(),
   commissionsPayableAccountId: z.string().uuid().nullable().optional(),
+  otherIncomeAccountId: z.string().uuid().nullable().optional(),
   notesPayableAccountId: z.string().uuid().nullable().optional(),
   requireEntryApproval: z.boolean().optional(),
   reviewAutoEntries: z.boolean().optional(),

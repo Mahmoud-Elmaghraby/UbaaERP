@@ -42,6 +42,7 @@ function toDomain(row: Selectable<AccountingSettingsTable>): AccountingSettings 
     purchaseAllowancesAccountId: row.purchase_allowances_account_id ?? null,
     commissionExpenseAccountId: row.commission_expense_account_id ?? null,
     commissionsPayableAccountId: row.commissions_payable_account_id ?? null,
+    otherIncomeAccountId: row.other_income_account_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -85,6 +86,8 @@ const DEFAULT_CODES = {
   // Migration 0157: reps' commissions.
   commission_expense_account_id: '5295',
   commissions_payable_account_id: '2111',
+  // Migration 0159: a van stock shortage charged above cost.
+  other_income_account_id: '44',
 } as const;
 
 export class KyselyAccountingSettingsRepository implements AccountingSettingsRepository {
@@ -129,6 +132,7 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
           purchase_allowances_account_id: accountIdByCode.get(DEFAULT_CODES.purchase_allowances_account_id) ?? null,
           commission_expense_account_id: accountIdByCode.get(DEFAULT_CODES.commission_expense_account_id) ?? null,
           commissions_payable_account_id: accountIdByCode.get(DEFAULT_CODES.commissions_payable_account_id) ?? null,
+          other_income_account_id: accountIdByCode.get(DEFAULT_CODES.other_income_account_id) ?? null,
           default_bank_account_id: accountIdByCode.get(DEFAULT_CODES.default_bank_account_id) ?? null,
           vat_output_account_id: accountIdByCode.get(DEFAULT_CODES.vat_output_account_id) ?? null,
           vat_input_account_id: accountIdByCode.get(DEFAULT_CODES.vat_input_account_id) ?? null,
@@ -203,6 +207,7 @@ export class KyselyAccountingSettingsRepository implements AccountingSettingsRep
         ...(input.purchaseAllowancesAccountId !== undefined ? { purchase_allowances_account_id: input.purchaseAllowancesAccountId } : {}),
         ...(input.commissionExpenseAccountId !== undefined ? { commission_expense_account_id: input.commissionExpenseAccountId } : {}),
         ...(input.commissionsPayableAccountId !== undefined ? { commissions_payable_account_id: input.commissionsPayableAccountId } : {}),
+        ...(input.otherIncomeAccountId !== undefined ? { other_income_account_id: input.otherIncomeAccountId } : {}),
         ...(input.landedCostClearingAccountId !== undefined
           ? { landed_cost_clearing_account_id: input.landedCostClearingAccountId }
           : {}),

@@ -88,6 +88,10 @@ export const APP_SETTINGS = {
   'sales.invoiceShowLots': { section: 'sales', group: 'documents', kind: 'boolean', default: false },
   'sales.defaultInvoiceNotes': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 1000, multiline: true },
   'sales.defaultQuotationTerms': { section: 'sales', group: 'documents', kind: 'text', default: '', maxLength: 2000, multiline: true },
+  /** Migration 0159 (reps' vans): everything counted at a settlement goes back to the warehouse, and a new load waits for yesterday's settlement. */
+  'sales.vanUnloadDaily': { section: 'sales', group: 'vans', kind: 'boolean', default: false, feature: 'sales.vans' },
+  /** Migration 0159: a van stock shortage charged to the rep — at cost, or at the selling price (the excess over cost is other income). */
+  'sales.vanShortagePrice': { section: 'sales', group: 'vans', kind: 'choice', default: 'cost', options: ['cost', 'selling'], feature: 'sales.vans' },
 
   // POS. Moved here from tenant_settings: posMaxDiscountPercent (0113).
   'pos.maxDiscountPercent': { section: 'pos', group: 'checkout', feature: 'pos', kind: 'number', default: null, nullable: true, min: 0, max: 100, decimals: 2, unit: 'percent' },

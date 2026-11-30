@@ -42,6 +42,8 @@ Accounting books **only** from outbox events (`@OnOutboxEvent(..., { requiresFea
 | `sales.commission_sheet.approved` (0157) | Dr commission expense (5295, split by the branches of the base's documents) / Cr commissions payable (2111), on the month's last day | commission |
 | `sales.commission.paid` / `.payment_voided` (0157) | Dr commissions payable / Cr treasury, and its mirror on the void date. Commissions settled through payroll: the payroll entry debits commissions payable for the payslip's `commission_minor` instead of the salaries expense | commission |
 | `sales.commission_sheet.voided` (0157) | the mirror of the approval entry on the void date (refused while a payment or a posted payroll holds a line) | commission |
+| `inventory.van_settlement.approved` (0159) | ONE entry per rep's settlement, on its date: hand-over Dr hand-over box / Cr rep's box; cash shortage on the rep Dr employee advances (117), as expense Dr cash over / short (56), paid in now Dr hand-over box — each / Cr rep's box; cash surplus Dr rep's box / Cr 56; stock shortage Cr inventory (category accounts) at cost against Dr advances (rep) / Dr hand-over box (paid) at the charge — cost or selling price per `sales.vanShortagePrice`, the excess Cr other income (44), a charge below cost Dr the reason account — or Dr the «عجز عربيات المناديب» reason account (expense; its own account, else inventory adjustments 54); stock surplus Dr inventory / Cr that reason account. No line names a treasury (the settlement lists its own treasury movements). The loan on the rep is recorded by HR from `inventory.van_settlement.charged_to_rep` with no money event of its own | van settlement |
+| `inventory.van_settlement.voided` (0159) | the mirror of the approval entry on the void date; HR voids the loan from `inventory.van_settlement.loan_withdrawn` | van settlement |
 | `hr.loan.voided`, `hr.loan.repayment_voided`, `hr.payroll.payment_voided`, `hr.payroll.reversed` | the mirror of the original entry on the void / reversal date | hr |
 | Fixed assets, amortisation, recurring entries, year-end closing | made by accounting's own scheduled services (not outbox events) | accounting services |
 
@@ -71,6 +73,7 @@ Benchmarked against Odoo, Wafeq, Qoyod, Daftra and Zoho. **No posted document is
 | Loan payout (0145) | `POST /hr/loans/:id/void`. The money goes back to its treasury / custody | Nothing repaid yet |
 | Loan cash repayment (0145) | `POST /hr/loans/:id/repayments/:repaymentId/void`. Exactly its installments reopen; a closed loan becomes active again | The treasury must cover the money going out |
 | Treasury voucher | cancel (existing): the exact reverse on the voucher's branch | — |
+| Rep's van settlement (0159) | `POST /van-settlements/:id/void`: the stock differences go back at their booked value, an unload still in transit is cancelled back onto the van, the hand-over / paid-in cash leaves the hand-over box, the loan is withdrawn, the entry is mirrored | The unload was not received yet; nothing of the loan was paid (payroll or cash); the boxes cover the money going back. A settlement loan can't be voided from HR (`HR_LOAN.FROM_SETTLEMENT`) |
 
 ## Ledger integrity (`GET /ledger-integrity`)
 Each module registers a sub-ledger figure, and accounting compares it with the GL balance of the mapped account:

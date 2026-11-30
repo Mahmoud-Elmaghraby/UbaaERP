@@ -2,7 +2,14 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
-## 2026-11-30: The rep's van as a warehouse (design agreed, not built yet; permissions still to list)
+## 2026-11-30: The rep's settlement (van part 3, 0159) — owner's picks
+- **Who counts / approves** (recommended): the rep counts his own van's settlement or a supervisor any van's; only a supervisor approves or voids, and a rep never approves his own settlement even holding the key. Keys: `inventory.van.use` (own van), `inventory.van_settlements.manage`, `inventory.van_settlements.approve`.
+- **Stock shortage as an expense** (recommended): a new stock-adjustment reason «عجز عربيات المناديب» on the default inventory-differences account, changeable from the adjustment reasons; a surplus goes to the same reason.
+- **Where the handed-over cash goes** (recommended): the default cash box of the van's branch, changeable at approval (a treasury transfer in effect: out of the rep's box, into that box).
+- **The loan** (recommended): one loan for the cash + stock shortage charged to the rep, installments chosen at approval (default one, from the next month), deducted from salary.
+- **Decided by Claude within the design:** «paid» (the rep pays the shortage in cash now, into the hand-over box) is offered for employees too, not only agents; the damaged location is always unloaded; a settlement loan has no treasury and is voided only through the settlement; the review part (credit sales, returns) is computed live, not stored. «Customers visited» is left out (no visit tracking exists yet).
+
+## 2026-11-30: The rep's van as a warehouse (design agreed; parts 1–3 built 2026-11-30)
 - **Benchmarked:** Odoo (no van sales in core; third-party Van Sales POS apps use a load / unload operation per session, one open load at a time, a supervisor validates the pre-filled unload; OCA `fieldservice_route_stock` counts the vehicle at day's end and books a difference as a liability on the driver); Daftra (stock per warehouse or per employee, warehouse permissions, no settlement); Qoyod (reps tracked by a field or a cost centre, the rep's report reconciles issued goods ↔ sales ↔ cash, a break shows as a custody shortage; no van warehouse); Wafeq (multi-warehouse only); dedicated van-sales / DSD apps (load request capped by stock and credit, end-of-day count of stock and cash, saleable vs damaged returns, variances to the back office).
 - **The van is its own warehouse** (owner's pick, recommended): a warehouse of kind «van» linked to a sales rep and a branch, with its own balance, reports and counts; the rep sells only from it.
 - **Unsold stock at day's end: a company setting** (owner's pick, recommended): stays on the van with periodic counts by default; «unload every day» can be switched on.

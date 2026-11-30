@@ -27,6 +27,9 @@ export const INVENTORY_PERMISSIONS = {
   settingsManage: 'inventory.settings.manage',
   /** Migration 0158: a rep's own van — request loads, confirm their receipt, see the van's stock. */
   vanUse: 'inventory.van.use',
+  /** Migration 0159: prepare / count any van's settlement, and approve or void settlements. */
+  vanSettlementsManage: 'inventory.van_settlements.manage',
+  vanSettlementsApprove: 'inventory.van_settlements.approve',
 } as const;
 
 export type InventoryPermission = (typeof INVENTORY_PERMISSIONS)[keyof typeof INVENTORY_PERMISSIONS];

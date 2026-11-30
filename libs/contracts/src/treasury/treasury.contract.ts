@@ -241,6 +241,9 @@ export const treasuryMovementKindSchema = z.enum([
   /** Migration 0157: reps' commissions paid from a treasury, and a voided payment. */
   'commission_payment',
   'commission_payment_void',
+  /** Migration 0159: a van settlement's hand-over / cash difference, and its void. */
+  'van_settlement',
+  'van_settlement_void',
 ]);
 export type TreasuryMovementKindDto = z.infer<typeof treasuryMovementKindSchema>;
 

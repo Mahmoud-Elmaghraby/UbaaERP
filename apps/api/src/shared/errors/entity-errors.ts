@@ -31,6 +31,8 @@ export const ENTITY_LABELS = {
   STOCK_COUNT_LINE: 'Stock count line',
   STOCK_TRANSFER: 'Stock transfer',
   STOCK_TRANSFER_LINE: 'Stock transfer line',
+  VAN_SETTLEMENT: 'Van settlement',
+  VAN_SETTLEMENT_LINE: 'Van settlement line',
   STOCK_ADJUSTMENT: 'Stock adjustment',
   STOCK_ADJUSTMENT_REASON: 'Stock adjustment reason',
   PRODUCT_IMAGE: 'Product image',

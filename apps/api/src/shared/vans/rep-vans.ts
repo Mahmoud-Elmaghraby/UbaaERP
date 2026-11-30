@@ -44,3 +44,6 @@ export async function vanByWarehouse(db: Kysely<TenantDatabase>, warehouseId: st
   const row = await base(db).where('w.id', '=', warehouseId).executeTakeFirst();
   return row ?? null;
 }
+
+/** Migration 0159: the stock-adjustment reason a van settlement's stock shortage (as an expense) / surplus is booked on. */
+export const VAN_SHORTAGE_REASON_NAME = 'عجز عربيات المناديب';

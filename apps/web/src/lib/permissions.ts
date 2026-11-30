@@ -18,6 +18,9 @@ export const INV = {
   settingsManage: 'inventory.settings.manage',
   /** Migration 0158: a rep's own van — load requests, receipt, the van's stock. */
   vanUse: 'inventory.van.use',
+  /** Migration 0159: any van's settlement (prepare / count), and approve / void. */
+  vanSettlementsManage: 'inventory.van_settlements.manage',
+  vanSettlementsApprove: 'inventory.van_settlements.approve',
 } as const;
 
 /** Sales and Purchases keys (migration 0117). Mirrors apps/api/src/shared/auth/trade-permissions.ts. */

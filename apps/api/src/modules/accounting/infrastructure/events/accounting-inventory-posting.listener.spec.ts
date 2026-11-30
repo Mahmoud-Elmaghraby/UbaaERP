@@ -54,6 +54,7 @@ function settings(overrides: Partial<AccountingSettings> = {}): AccountingSettin
     purchaseAllowancesAccountId: null,
     commissionExpenseAccountId: null,
     commissionsPayableAccountId: null,
+    otherIncomeAccountId: null,
     employeeAdvancesAccountId: null,
     salariesExpenseAccountId: null,
     salariesPayableAccountId: null,

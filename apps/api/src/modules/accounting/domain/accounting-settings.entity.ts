@@ -74,6 +74,8 @@ export interface AccountingSettings {
   /** Migration 0157: reps' commissions — expense and payable. */
   commissionExpenseAccountId: string | null;
   commissionsPayableAccountId: string | null;
+  /** Migration 0159: other income (44) — a van stock shortage charged above cost. */
+  otherIncomeAccountId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -113,4 +115,5 @@ export interface UpdateAccountingSettingsInput {
   purchaseAllowancesAccountId?: string | null;
   commissionExpenseAccountId?: string | null;
   commissionsPayableAccountId?: string | null;
+  otherIncomeAccountId?: string | null;
 }

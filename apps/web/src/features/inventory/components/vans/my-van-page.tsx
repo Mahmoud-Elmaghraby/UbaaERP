@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Plus, Truck } from 'lucide-react';
+import { ArrowRight, ClipboardCheck, Plus, Truck } from 'lucide-react';
 import type { StockTransferWithLinesDto } from '@erp-platform/contracts';
 import {
   Badge,
@@ -89,10 +89,16 @@ export function MyVanPage() {
             : t('vans.myVan.noSource')
         }
         actions={
-          <Button onClick={() => navigate(`${MY_VAN_PATH}/loads/new`)}>
-            <Plus />
-            {t('vans.loads.new')}
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => navigate('/inventory/van-settlements')}>
+              <ClipboardCheck />
+              {t('vans.settlements.myVanLink')}
+            </Button>
+            <Button onClick={() => navigate(`${MY_VAN_PATH}/loads/new`)}>
+              <Plus />
+              {t('vans.loads.new')}
+            </Button>
+          </>
         }
       />
 

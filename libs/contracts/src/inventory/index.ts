@@ -13,3 +13,4 @@ export * from './product-category.contract';
 export * from './stock-count.contract';
 export * from './stock-document.contract';
 export * from './movement-analysis.contract';
+export * from './van-settlement.contract';

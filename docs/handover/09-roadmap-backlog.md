@@ -17,7 +17,7 @@
 3. **The rep's van as a warehouse** (design agreed 2026-11-30, see 07), in three deliveries:
    1. ~~The van as a warehouse, the rep ↔ van link, load request → dispatch → receipt, «عربيتي»~~ (done 2026-11-30, 0158).
    2. ~~Selling from the van, «collect now» on the invoice, van returns~~ (done 2026-11-30, no migration).
-   3. The rep's settlement (VS-): stock expected vs counted + unload, cash expected vs counted + hand-over, shortage on the rep (loan) or expense, the «unload every day» setting, voiding.
+   3. ~~The rep's settlement (VS-): stock expected vs counted + unload, cash expected vs counted + hand-over, shortage on the rep (loan) or expense, the «unload every day» setting, voiding~~ (done 2026-11-30, 0159). Later, if wanted: customers visited / a visit log, a printed settlement (A4 / 80 mm), a supervisor's dashboard of open settlements per day.
 4. **Light fleet:**
    - a vehicle file (plate, licence and insurance renewals, driver);
    - a maintenance log with reminders;

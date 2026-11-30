@@ -887,6 +887,83 @@ export interface HrLoansTable {
   void_reason: string | null;
   voided_at: Date | null;
   voided_by: string | null;
+  /** Migration 0159: a shortage charged to the rep by a van settlement (no treasury then). */
+  van_settlement_id: Generated<string | null>;
+}
+
+/** Migration 0159 — the rep's van settlement (VS-). Money columns are minor units (BIGINT as string). */
+export interface VanSettlementsTable {
+  id: string;
+  number: string;
+  van_warehouse_id: string;
+  sales_rep_id: string;
+  branch_id: string | null;
+  status: Generated<string>;
+  settlement_date: string;
+  period_from: Date | null;
+  count_at: Date;
+  currency: string;
+  cash_treasury_id: string | null;
+  cash_opening_minor: Generated<string>;
+  cash_collections_minor: Generated<string>;
+  cash_expenses_minor: Generated<string>;
+  cash_handed_over_minor: Generated<string>;
+  cash_other_minor: Generated<string>;
+  cash_expected_minor: Generated<string>;
+  cash_counted_minor: string | null;
+  hand_over_minor: Generated<string>;
+  hand_over_treasury_id: string | null;
+  cash_treatment: string | null;
+  stock_treatment: string | null;
+  stock_price_basis: string | null;
+  stock_shortage_cost_minor: Generated<string>;
+  stock_shortage_charge_minor: Generated<string>;
+  stock_surplus_cost_minor: Generated<string>;
+  employee_id: string | null;
+  loan_minor: Generated<string>;
+  loan_installments: number | null;
+  loan_first_month: string | null;
+  unload_transfer_id: string | null;
+  unload_damaged_transfer_id: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  approved_by: string | null;
+  approved_at: Date | null;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+}
+
+/** Migration 0159. Quantities are NUMERIC(18,4) strings. */
+export interface VanSettlementLinesTable {
+  id: string;
+  settlement_id: string;
+  product_variant_id: string;
+  location_id: string;
+  lot_number: string | null;
+  expiry_date: string | null;
+  opening: Generated<string>;
+  loaded: Generated<string>;
+  returned: Generated<string>;
+  sold: Generated<string>;
+  transferred_out: Generated<string>;
+  adjusted: Generated<string>;
+  expected: Generated<string>;
+  counted: string | null;
+  unload: Generated<string>;
+  difference_cost_minor: string | null;
+  difference_charge_minor: string | null;
+  added_by_hand: Generated<boolean>;
+}
+
+/** Migration 0159. */
+export interface VanSettlementChequesTable {
+  settlement_id: string;
+  payment_received_id: string;
+  handed_over: Generated<boolean>;
 }
 
 export interface HrLoanInstallmentsTable {
@@ -2048,6 +2125,9 @@ export interface TenantDatabase {
   hr_leave_balances: HrLeaveBalancesTable;
   hr_leave_requests: HrLeaveRequestsTable;
   hr_loans: HrLoansTable;
+  van_settlements: VanSettlementsTable;
+  van_settlement_lines: VanSettlementLinesTable;
+  van_settlement_cheques: VanSettlementChequesTable;
   hr_loan_installments: HrLoanInstallmentsTable;
   hr_loan_repayments: HrLoanRepaymentsTable;
   hr_loan_settlements: HrLoanSettlementsTable;
@@ -2313,6 +2393,8 @@ export interface AccountingSettingsTable {
   /** Migration 0157 — reps' commissions: expense (5295) and payable (2111). */
   commission_expense_account_id: Generated<string | null>;
   commissions_payable_account_id: Generated<string | null>;
+  /** Migration 0159: other income (44) — a van stock shortage charged above cost. */
+  other_income_account_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

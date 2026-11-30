@@ -40,6 +40,7 @@ export const ACCOUNTING_SETTINGS_MAPPINGS = {
   purchase_allowances_account_id: 'مسموحات وخصومات المشتريات',
   commission_expense_account_id: 'عمولات مندوبي المبيعات',
   commissions_payable_account_id: 'عمولات مستحقة للمندوبين',
+  other_income_account_id: 'إيرادات أخرى',
 } as const satisfies Partial<Record<keyof AccountingSettingsTable, string>>;
 
 export type AccountingSettingsMappingColumn = keyof typeof ACCOUNTING_SETTINGS_MAPPINGS;

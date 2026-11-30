@@ -1,4 +1,4 @@
-# 05: Tenant migrations (0001 → 0158)
+# 05: Tenant migrations (0001 → 0159)
 
 Auto-discovered by filename and applied in order to every tenant schema (`pnpm --filter api db:migrate`). Provisioning a new tenant runs the same path. Never edit an applied migration; add the next number. 0033 does not exist (a number skipped early on). Each line below is the first line of the file's own doc comment: open the file for the full reason.
 
@@ -161,6 +161,7 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | `0156_cheque_events` | Gap #46: `cheque_events` (one row per cheque step: collected / collection_reversed / bounced / represented / cleared / clearing_reversed / details_changed; exactly one of `payment_received_id` / `supplier_payment_id`); `supplier_payments` status and `cheque_status` allow 'bounced'; events back-filled from current statuses |
 | `0157_sales_commissions` | Reps' commissions (owner's decisions 2026-11-29): `commission_plans` (basis invoiced / collected, kind fixed / tiered, rate) + `commission_plan_tiers` (from achievement % → rate, applied to the whole base); `sales_reps.commission_plan_id` (replaces `commission_percentage`, dropped); `sales_rep_targets` (rep × month); `commission_sheets` (CS-, draft / approved / voided, one live per month) + `commission_sheet_lines` (base, target, achievement, rate, computed + hand adjustment = commission, branch split, settlement payroll / treasury, payment); `commission_payments` (CMP-, voidable); `hr_pay_adjustments` kind 'commission' + `commission_sheet_line_id`; `hr_payroll_lines.commission_minor`; accounts 5295 «عمولات مندوبي المبيعات» / 2111 «عمولات مستحقة للمندوبين» and their mappings; permissions `sales.commissions.view / manage / approve` |
 | `0158_rep_vans` | Reps' vans, part 1 (owner's decisions 2026-11-30): `warehouses.kind` ('standard' / 'van') + `load_from_warehouse_id` (vans only, never itself); `sales_reps.van_warehouse_id` (one rep per van, unique); permission `inventory.van.use` (Owner); switch `sales.vans` seeded off |
+| `0159_van_settlements` | Reps' vans, part 3 — the rep's settlement (VS-): `van_settlements` (one draft per van; count snapshot `count_at` from the last approved settlement's; the rep's box and its expected cash split into opening / collections / expenses / hand-overs / other; counted, hand-over and its box; cash / stock treatment rep / expense / paid; price basis; shortage cost and charge, surplus; loan; unload transfers; void) + `van_settlement_lines` (item / location / lot: opening, loaded, returned, sold, out, adjusted, expected, counted, unload, difference cost and charge) + `van_settlement_cheques`; `hr_loans.van_settlement_id` (a loan with no treasury; `hr_loans_paid_out` relaxed for it); `accounting_settings.other_income_account_id` (44); stock-adjustment reason «عجز عربيات المناديب»; permissions `inventory.van_settlements.manage / approve` (Owner) |
 
 ## Groups
 | Range | Area |
@@ -179,5 +180,5 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0129–0132 | Stock movement date, branch dimension, rep ↔ employee, journal-line parties |
 | 0133–0140 | Accounting phase (gross profit, depreciation, posting accounts, amortisation, permission levels, custody, liability deductions) + attendance_tracked |
 | 0141–0145 | Corrections: payment void, financial credit / debit notes, purchase-invoice cancel, HR reversals |
-| 0158 | Reps' vans, part 1 |
+| 0158–0159 | Reps' vans: part 1 (van warehouse, loads) and part 3 (the rep's settlement) |
 | 0146–0157 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections; reps' commissions |

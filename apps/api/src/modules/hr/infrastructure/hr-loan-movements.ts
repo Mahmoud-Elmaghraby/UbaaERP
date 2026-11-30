@@ -21,7 +21,9 @@ export class HrLoanMovements implements TreasuryMovementSource, OnModuleInit {
       .selectFrom('hr_loans as l')
       .innerJoin('employees as e', 'e.id', 'l.employee_id')
       .select(['l.id', 'l.number', 'l.treasury_id', 'l.disbursed_on', 'l.amount_minor', 'l.currency', 'l.created_at', 'l.status', 'l.void_date', 'l.voided_at', 'e.full_name'])
-      .where('l.status', 'in', ['active', 'closed', 'voided']);
+      .where('l.status', 'in', ['active', 'closed', 'voided'])
+      // Migration 0159: a van settlement's loan moved no cash (the settlement lists its own).
+      .where('l.treasury_id', 'is not', null);
     if (treasuryId) loans = loans.where('l.treasury_id', '=', treasuryId);
     let repayments = db
       .selectFrom('hr_loan_repayments as r')

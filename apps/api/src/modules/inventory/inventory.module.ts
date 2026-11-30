@@ -70,6 +70,9 @@ import { StockAdjustmentsService } from './application/services/stock-adjustment
 import { InventoryValuationEventsService } from './application/services/inventory-valuation-events.service';
 import { StockTransfersController } from './presentation/stock-transfers.controller';
 import { VanLoadsController } from './presentation/van-loads.controller';
+import { VanSettlementsController } from './presentation/van-settlements.controller';
+import { VanSettlementsService } from './application/services/van-settlements.service';
+import { VanSettlementMovements } from './infrastructure/van-settlement-movements';
 import {
   StockAdjustmentReasonsController,
   StockAdjustmentsController,
@@ -118,6 +121,7 @@ import { InventoryLedgerChecks } from './infrastructure/inventory-ledger-checks'
     InventoryReportsController,
     StockTransfersController,
     VanLoadsController,
+    VanSettlementsController,
     StockAdjustmentsController,
     StockAdjustmentReasonsController,
     ProductImagesController,
@@ -125,6 +129,8 @@ import { InventoryLedgerChecks } from './infrastructure/inventory-ledger-checks'
   providers: [
     InventoryLedgerChecks,
     InventoryPrintRegistration,
+    VanSettlementsService,
+    VanSettlementMovements,
     { provide: UNIT_OF_MEASURE_REPOSITORY, useClass: KyselyUnitOfMeasureRepository },
     { provide: WAREHOUSE_REPOSITORY, useClass: KyselyWarehouseRepository },
     { provide: WAREHOUSE_LOCATION_REPOSITORY, useClass: KyselyWarehouseLocationRepository },

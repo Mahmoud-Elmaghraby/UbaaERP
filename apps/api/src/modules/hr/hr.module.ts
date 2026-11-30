@@ -19,6 +19,7 @@ import { PayrollController } from './presentation/payroll.controller';
 import { PayrollService } from './application/payroll.service';
 import { HrPayrollMovements } from './infrastructure/hr-payroll-movements';
 import { HrCommissionListener } from './infrastructure/hr-commission.listener';
+import { HrVanSettlementListener } from './infrastructure/hr-van-settlement.listener';
 import { HrPrintRegistration } from './infrastructure/hr-print.registration';
 import { HrReportsController } from './presentation/hr-reports.controller';
 import { HrReportsService } from './application/hr-reports.service';
@@ -43,6 +44,6 @@ import { HrLedgerChecks } from './infrastructure/hr-ledger-checks';
 @Module({
   imports: [SettingsModule],
   controllers: [EmployeesController, HrDepartmentsController, HrJobTitlesController, SalaryComponentsController, EmployeeSalariesController, AttendanceSetupController, AttendanceController, LeavesController, LoansController, PayAdjustmentsController, PayrollController, HrReportsController],
-  providers: [HrLedgerChecks, EmployeesService, HrOrgService, SalaryComponentsService, EmployeeSalariesService, AttendanceSetupService, AttendanceService, LeavesService, LoansService, HrLoanMovements, PayrollService, HrPayrollMovements, HrCommissionListener, HrPrintRegistration, HrReportsService],
+  providers: [HrLedgerChecks, EmployeesService, HrOrgService, SalaryComponentsService, EmployeeSalariesService, AttendanceSetupService, AttendanceService, LeavesService, LoansService, HrLoanMovements, PayrollService, HrPayrollMovements, HrCommissionListener, HrVanSettlementListener, HrPrintRegistration, HrReportsService],
 })
 export class HrModule {}

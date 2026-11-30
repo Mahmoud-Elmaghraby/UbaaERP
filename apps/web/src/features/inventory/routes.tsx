@@ -36,6 +36,8 @@ const StockTransfersPage = lazy(() =>
 const StockTransferPage = lazy(() => import('./components/transfers').then((m) => ({ default: m.StockTransferPage })));
 const MyVanPage = lazy(() => import('./components/vans/my-van-page').then((m) => ({ default: m.MyVanPage })));
 const VanLoadPage = lazy(() => import('./components/vans/my-van-page').then((m) => ({ default: m.VanLoadPage })));
+const VanSettlementsPage = lazy(() => import('./components/vans/van-settlement-pages').then((m) => ({ default: m.VanSettlementsPage })));
+const VanSettlementPage = lazy(() => import('./components/vans/van-settlement-pages').then((m) => ({ default: m.VanSettlementPage })));
 const StockAdjustmentsPage = lazy(() =>
   import('./components/adjustments').then((m) => ({ default: m.StockAdjustmentsPage })),
 );
@@ -97,6 +99,8 @@ export const inventoryRoutes: RouteObject[] = [
       { path: 'transfers/:id', element: <StockTransferPage /> },
       { path: 'my-van', element: <MyVanPage /> },
       { path: 'my-van/loads/:id', element: <VanLoadPage /> },
+      { path: 'van-settlements', element: <VanSettlementsPage /> },
+      { path: 'van-settlements/:id', element: <VanSettlementPage /> },
       { path: 'adjustments', element: <StockAdjustmentsPage /> },
       { path: 'adjustments/:id', element: <StockAdjustmentPage /> },
       { path: 'adjustment-reasons', element: <AdjustmentReasonsPage /> },

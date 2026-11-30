@@ -69,6 +69,7 @@ function makeAccountingSettings(overrides: Partial<AccountingSettings> = {}): Ac
     purchaseAllowancesAccountId: null,
     commissionExpenseAccountId: null,
     commissionsPayableAccountId: null,
+    otherIncomeAccountId: null,
     employeeAdvancesAccountId: null,
     salariesExpenseAccountId: null,
     salariesPayableAccountId: null,

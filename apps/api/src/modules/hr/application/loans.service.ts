@@ -355,6 +355,10 @@ export class LoansService {
    */
   async voidLoan(db: Kysely<TenantDatabase>, id: string, input: HrVoidDto, ctx: Context): Promise<LoanDto> {
     const loan = await this.requireStatus(db, id, ['active', 'closed']);
+    if (!loan.treasury_id) {
+      // Migration 0159: a loan made by a van settlement is withdrawn by voiding that settlement.
+      throw new BusinessRuleError('This loan comes from a van settlement — void the settlement instead.', { code: 'HR_LOAN.FROM_SETTLEMENT' });
+    }
     const voidDate = input.date ?? localIsoDate();
     if (voidDate < loan.disbursed_on!) {
       throw new BusinessRuleError('The void date is before the loan was paid out.', {

@@ -48,6 +48,7 @@ import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { formatArMessage } from '../../../shared/errors/error-messages.ar';
 import { vanByWarehouse, vanOfUser, type RepVan } from '../../../shared/vans/rep-vans';
 import { StockTransfersService } from '../application/services/stock-transfers.service';
+import { VanSettlementsService } from '../application/services/van-settlements.service';
 import { StockMovementsService } from '../application/services/stock-movements.service';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { withLinesToDto } from './stock-transfers.controller';
@@ -75,6 +76,7 @@ export class VanLoadsController {
     private readonly stock: StockMovementsService,
     private readonly connections: TenantConnectionManager,
     private readonly events: InventoryEventPublisher,
+    private readonly settlements: VanSettlementsService,
   ) {}
 
   /** The user's own van (null when the user is no rep or the rep has no van). */
@@ -138,6 +140,8 @@ export class VanLoadsController {
         params: { name: van.warehouseName },
       });
     }
+    // «Unload every day» (migration 0159): yesterday's settlement first.
+    await this.settlements.assertPreviousDaySettled(db, van);
     const fromWarehouseId = body.fromWarehouseId ?? van.loadFromWarehouseId;
     if (!fromWarehouseId) {
       throw new BusinessRuleError(`Van "${van.warehouseName}" has no warehouse to load from.`, {
