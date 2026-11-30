@@ -17,8 +17,11 @@ import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
 import { BusinessRuleError, isPostgresUniqueViolation } from '../../../shared/errors/domain-errors';
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
+import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
+import { localIsoDate } from '../../../shared/time/local-date';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { FleetAlertsService } from './fleet-alerts.service';
+import { FleetMoneyService, voidDateFor, type FleetActor } from './fleet-money.service';
 import { refreshVehicleOdometer, VehiclesService } from './vehicles.service';
 
 const NUMBERING = 'vehicle_service';
@@ -27,7 +30,12 @@ const NUMBERING = 'vehicle_service';
  * Maintenance (migration 0160): service types (oil change, tyres…) with default intervals, a plan per vehicle
  * and type (every X km and / or Y months, reminded before), and the maintenance log (MS-): what was done, by whom,
  * at what odometer and for how much. A record's odometer joins the odometer log. A record is corrected by voiding
- * it (its odometer reading goes with it). How a record is paid comes with part 2 (treasury / supplier).
+ * it (its odometer reading goes with it).
+ *
+ * Paying (migration 0161): not through Ubaa ('none'), from a treasury (posted at once: Dr the maintenance item /
+ * Cr the treasury) or on the account of the record's supplier (Dr the maintenance item / Cr payables naming the
+ * supplier), always on the vehicle's cost centre, through the 'fleet.cost.posted' outbox event. Voiding a paid
+ * record posts the mirror.
  */
 @Injectable()
 export class VehicleMaintenanceService {
@@ -35,6 +43,7 @@ export class VehicleMaintenanceService {
     private readonly numbering: NumberingSequencesService,
     private readonly vehicles: VehiclesService,
     private readonly alerts: FleetAlertsService,
+    private readonly money: FleetMoneyService,
   ) {}
 
   // ── service types ──────────────────────────────────────────────────────────
@@ -182,7 +191,9 @@ export class VehicleMaintenanceService {
     return dto!;
   }
 
-  async createRecord(db: Kysely<TenantDatabase>, input: CreateVehicleServiceRecordDto, actorUserId: string | null): Promise<VehicleServiceRecordDto> {
+  async createRecord(db: Kysely<TenantDatabase>, input: CreateVehicleServiceRecordDto, actor: FleetActor): Promise<VehicleServiceRecordDto> {
+    const actorUserId = actor.userId;
+    const paymentMethod = input.paymentMethod ?? 'none';
     const id = randomUUID();
     await withTransaction(db, async (trx) => {
       const vehicle = await this.vehicles.assertExists(trx, input.vehicleId);
@@ -197,8 +208,24 @@ export class VehicleMaintenanceService {
         const missing = typeIds.find((t) => !found.some((f) => f.id === t));
         if (missing) throw entityNotFound('VEHICLE_SERVICE_TYPE', missing);
       }
-      const settings = await trx.selectFrom('tenant_settings').select('currency_code').limit(1).executeTakeFirst();
+      const currency = await this.money.companyCurrency(trx);
       const total = input.items.reduce((sum, i) => sum + BigInt(i.amountMinorUnits), 0n);
+
+      // Paying: a treasury now, or the supplier's account; either needs an amount.
+      let treasuryId: string | null = null;
+      let category: Awaited<ReturnType<FleetMoneyService['category']>> | null = null;
+      if (paymentMethod !== 'none') {
+        if (total <= 0n) throw new BusinessRuleError('A paid record needs an amount.', { code: 'FLEET.PAYMENT_NEEDS_AMOUNT' });
+        await assertDocumentDate(trx, input.serviceDate, { future: true });
+        category = await this.money.category(trx, 'maintenance');
+        if (paymentMethod === 'treasury') {
+          if (!input.treasuryId) throw new BusinessRuleError('Choose the treasury that paid.', { code: 'FLEET.PAYMENT_TREASURY_REQUIRED' });
+          treasuryId = (await this.money.payFromTreasury(trx, input.treasuryId, total, currency, actor)).id;
+        } else {
+          if (!input.supplierId) throw new BusinessRuleError('Choose the supplier to pay on account.', { code: 'FLEET.PAYMENT_SUPPLIER_REQUIRED' });
+          await this.money.assertOnAccount(trx, input.supplierId, actor);
+        }
+      }
       const number = await this.numbering.allocateNext(trx, NUMBERING, null);
       await trx
         .insertInto('vehicle_services')
@@ -211,10 +238,13 @@ export class VehicleMaintenanceService {
           odometer: input.odometer != null ? String(input.odometer) : null,
           vendor_name: input.vendorName ?? null,
           supplier_id: input.supplierId ?? null,
-          currency: settings?.currency_code ?? 'EGP',
+          currency,
           total_minor: total.toString(),
           notes: input.notes ?? null,
           created_by: actorUserId,
+          payment_method: paymentMethod,
+          treasury_id: treasuryId,
+          category_id: category?.id ?? null,
         })
         .execute();
       await trx
@@ -237,22 +267,57 @@ export class VehicleMaintenanceService {
           actorUserId,
         );
       }
+      if (paymentMethod !== 'none' && category) {
+        const full = await trx.selectFrom('vehicles').select('cost_center_id').where('id', '=', vehicle.id).executeTakeFirstOrThrow();
+        await this.money.writePosted(trx, actor, id, {
+          document: 'service',
+          number: number.formatted,
+          date: input.serviceDate,
+          branchId: vehicle.branch_id,
+          currency,
+          description: [`صيانة ${number.formatted} — ${vehicle.plate_number}`, input.vendorName].filter(Boolean).join(' — '),
+          credit: paymentMethod === 'treasury' ? { kind: 'treasury', treasuryId: treasuryId! } : { kind: 'supplier', supplierId: input.supplierId! },
+          lines: [
+            {
+              categoryId: category.id,
+              categoryName: category.name,
+              categoryAccountId: category.chart_of_account_id,
+              costCenterId: full.cost_center_id,
+              amountMinorUnits: total.toString(),
+              description: null,
+            },
+          ],
+        });
+      }
     });
     return this.getRecord(db, id);
   }
 
-  async voidRecord(db: Kysely<TenantDatabase>, id: string, input: VoidVehicleServiceRecordDto, actorUserId: string | null): Promise<VehicleServiceRecordDto> {
+  async voidRecord(db: Kysely<TenantDatabase>, id: string, input: VoidVehicleServiceRecordDto, actor: FleetActor): Promise<VehicleServiceRecordDto> {
     await withTransaction(db, async (trx) => {
-      const row = await trx.selectFrom('vehicle_services').select(['id', 'number', 'status', 'vehicle_id']).where('id', '=', id).forUpdate().executeTakeFirst();
+      const row = await trx
+        .selectFrom('vehicle_services')
+        .select(['id', 'number', 'status', 'vehicle_id', 'service_date', 'payment_method', 'treasury_id'])
+        .where('id', '=', id)
+        .forUpdate()
+        .executeTakeFirst();
       if (!row) throw entityNotFound('VEHICLE_SERVICE', id);
       if (row.status === 'voided') throw new BusinessRuleError('Already voided.', { code: 'FLEET.SERVICE_VOIDED', params: { number: row.number } });
+      const paid = row.payment_method !== 'none';
+      let voidDate: string | null = null;
+      if (paid) {
+        voidDate = voidDateFor(toIsoDay(row.service_date), input.date, localIsoDate());
+        await assertDocumentDate(trx, voidDate, { future: true });
+        if (row.treasury_id) await this.money.assertCanUndoTreasury(trx, row.treasury_id, actor);
+      }
       await trx
         .updateTable('vehicle_services')
-        .set({ status: 'voided', void_reason: input.reason, voided_by: actorUserId, voided_at: new Date(), updated_at: new Date() })
+        .set({ status: 'voided', void_reason: input.reason, voided_by: actor.userId, voided_at: new Date(), void_date: voidDate, updated_at: new Date() })
         .where('id', '=', id)
         .execute();
       const removed = await trx.deleteFrom('vehicle_odometer_readings').where('source_id', '=', id).executeTakeFirst();
       if (Number(removed.numDeletedRows) > 0) await refreshVehicleOdometer(trx, row.vehicle_id);
+      if (paid && voidDate) await this.money.writeVoided(trx, actor, id, { document: 'service', number: row.number, voidDate, reason: input.reason });
     });
     return this.getRecord(db, id);
   }
@@ -295,6 +360,10 @@ export class VehicleMaintenanceService {
       createdAt: row.created_at,
       voidReason: row.void_reason,
       voidedAt: row.voided_at,
+      paymentMethod: row.payment_method as 'none' | 'treasury' | 'supplier',
+      treasuryId: row.treasury_id,
+      treasuryName: row.treasury_name,
+      voidDate: row.void_date ? toIsoDay(row.void_date) : null,
     }));
   }
 }
@@ -304,8 +373,9 @@ function recordQuery(db: Kysely<TenantDatabase>) {
     .selectFrom('vehicle_services as s')
     .innerJoin('vehicles as v', 'v.id', 's.vehicle_id')
     .leftJoin('suppliers as sp', 'sp.id', 's.supplier_id')
+    .leftJoin('treasuries as t', 't.id', 's.treasury_id')
     .selectAll('s')
-    .select(['v.plate_number', 'sp.name as supplier_name']);
+    .select(['v.plate_number', 'sp.name as supplier_name', 't.name as treasury_name']);
 }
 
 type RecordRow = {
@@ -326,6 +396,10 @@ type RecordRow = {
   created_at: Date;
   void_reason: string | null;
   voided_at: Date | null;
+  payment_method: string;
+  treasury_id: string | null;
+  treasury_name: string | null;
+  void_date: string | null;
 };
 
 function assertInterval(km: number | null, months: number | null): void {

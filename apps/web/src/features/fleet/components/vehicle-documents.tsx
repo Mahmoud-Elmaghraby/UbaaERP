@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import type { VehicleDocumentDto, VehicleDocumentKindDto } from '@erp-platform/contracts';
+import type { FleetPaymentMethodDto, VehicleDocumentDto, VehicleDocumentKindDto } from '@erp-platform/contracts';
 import {
   Button,
   Can,
@@ -34,9 +34,22 @@ import {
 import { FLEET } from '../../../lib/permissions';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { AttachmentsPanel } from '../../attachments/components/attachments-panel';
-import { useDeleteVehicleDocument, useFleetOptions, useRenewVehicleDocument, useSaveVehicleDocument, useVehicleDocuments, useVehicles } from '../api/queries';
+import { decimalToMinorUnits } from '../../../lib/money';
+import { Amount } from '../../../components/amount';
+import { useBaseCurrency } from '../../settings/queries';
+import {
+  useDeleteVehicleDocument,
+  useFleetOptions,
+  useRenewVehicleDocument,
+  useSaveVehicleDocument,
+  useVehicleDocuments,
+  useVehicles,
+  useVoidDocumentPayment,
+} from '../api/queries';
 import { DocumentStatusBadge, NONE, fleetError } from './fleet-common';
 import { Field } from './vehicle-form-dialog';
+import { PaymentFields } from './vehicle-maintenance';
+import { VoidCostDialog } from './fuel';
 
 const KINDS: VehicleDocumentKindDto[] = ['traffic_licence', 'insurance', 'inspection', 'driver_licence', 'other'];
 
@@ -49,6 +62,8 @@ export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
   const { data: docs = [] } = useVehicleDocuments({ vehicleId, includeRenewed });
   const remove = useDeleteVehicleDocument();
   const [dialog, setDialog] = useState<DialogMode | null>(null);
+  const [voidingPayment, setVoidingPayment] = useState<VehicleDocumentDto | null>(null);
+  const voidPayment = useVoidDocumentPayment();
 
   async function handleDelete(doc: VehicleDocumentDto) {
     if (!(await confirmDialog(t('fleet.documents.deleteConfirm'), { tone: 'danger' }))) return;
@@ -82,13 +97,14 @@ export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
             <TableHead>{t('fleet.documents.issuer')}</TableHead>
             <TableHead>{t('fleet.documents.expiry')}</TableHead>
             <TableHead>{t('fleet.documents.statusLabel')}</TableHead>
+            <TableHead>{t('fleet.payment.cost')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {docs.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
+              <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
                 {t('fleet.documents.empty')}
               </TableCell>
             </TableRow>
@@ -112,6 +128,20 @@ export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
               <TableCell>
                 <DocumentStatusBadge status={doc.status} daysLeft={doc.daysLeft} />
               </TableCell>
+              <TableCell>
+                {doc.cost ? (
+                  <span className={doc.paymentVoidedAt ? 'line-through' : ''}>
+                    <Amount value={doc.cost.amountMinorUnits} currency={doc.cost.currency} />
+                  </span>
+                ) : (
+                  '—'
+                )}
+                {doc.paymentMethod !== 'none' ? (
+                  <div className="text-xs text-muted-foreground">
+                    {doc.paymentVoidedAt ? t('fleet.payment.voided') : doc.paymentMethod === 'treasury' ? doc.treasuryName : doc.supplierName}
+                  </div>
+                ) : null}
+              </TableCell>
               <TableCell className="whitespace-nowrap text-end">
                 {doc.status !== 'renewed' ? (
                   <Can permission={FLEET.manage}>
@@ -121,9 +151,15 @@ export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
                     <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: 'edit', doc })}>
                       {t('common.edit')}
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleDelete(doc)}>
-                      {t('common.delete')}
-                    </Button>
+                    {doc.paymentMethod !== 'none' && !doc.paymentVoidedAt ? (
+                      <Button variant="ghost" size="sm" onClick={() => setVoidingPayment(doc)}>
+                        {t('fleet.payment.void')}
+                      </Button>
+                    ) : (
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(doc)}>
+                        {t('common.delete')}
+                      </Button>
+                    )}
                   </Can>
                 ) : null}
               </TableCell>
@@ -132,6 +168,15 @@ export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
         </TableBody>
       </Table>
       <DocumentDialog value={dialog} onClose={() => setDialog(null)} />
+      <VoidCostDialog
+        open={voidingPayment !== null}
+        title={t('fleet.payment.voidTitle')}
+        pending={voidPayment.isPending}
+        onSubmit={async (input) => {
+          if (voidingPayment) await voidPayment.mutateAsync({ id: voidingPayment.id, ...input });
+        }}
+        onClose={() => setVoidingPayment(null)}
+      />
     </div>
   );
 }
@@ -163,6 +208,11 @@ interface DocForm {
   expiryDate: string;
   remindDays: string;
   notes: string;
+  /** Migration 0161: the renewal's cost and how it was paid (new / renew only). */
+  cost: string;
+  paymentMethod: FleetPaymentMethodDto;
+  treasuryId: string | null;
+  supplierId: string | null;
 }
 
 function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose: () => void }) {
@@ -175,6 +225,7 @@ function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose:
   const [form, setForm] = useState<DocForm>(empty());
   const set = <K extends keyof DocForm>(key: K, v: DocForm[K]) => setForm((f) => ({ ...f, [key]: v }));
   const doc = value && value.mode !== 'new' ? value.doc : null;
+  const currency = useBaseCurrency();
 
   useEffect(() => {
     if (!value) return;
@@ -193,6 +244,10 @@ function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose:
         expiryDate: value.mode === 'renew' ? '' : d.expiryDate,
         remindDays: String(d.remindDays),
         notes: value.mode === 'renew' ? '' : (d.notes ?? ''),
+        cost: '',
+        paymentMethod: 'none',
+        treasuryId: null,
+        supplierId: null,
       });
     }
   }, [value]);
@@ -205,6 +260,27 @@ function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose:
       toast.error(t('fleet.documents.expiryRequired'));
       return;
     }
+    let costMinorUnits = '0';
+    try {
+      costMinorUnits = form.cost.trim() ? decimalToMinorUnits(form.cost.trim()) : '0';
+    } catch {
+      toast.error(t('fleet.payment.badCost'));
+      return;
+    }
+    if (form.paymentMethod !== 'none' && costMinorUnits === '0') {
+      toast.error(t('fleet.payment.costRequired'));
+      return;
+    }
+    if (form.paymentMethod === 'supplier' && !form.supplierId) {
+      toast.error(t('fleet.payment.pickSupplier'));
+      return;
+    }
+    const payment = {
+      costMinorUnits,
+      paymentMethod: form.paymentMethod,
+      treasuryId: form.paymentMethod === 'treasury' ? form.treasuryId : null,
+      supplierId: form.paymentMethod === 'supplier' ? form.supplierId : null,
+    };
     const fields = {
       title: text(form.title),
       documentNumber: text(form.documentNumber),
@@ -215,12 +291,13 @@ function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose:
       notes: text(form.notes),
     };
     try {
-      if (value.mode === 'renew') await renew.mutateAsync({ id: value.doc.id, input: fields });
+      if (value.mode === 'renew') await renew.mutateAsync({ id: value.doc.id, input: { ...fields, ...payment } });
       else if (value.mode === 'edit') await save.mutateAsync({ id: value.doc.id, input: fields });
       else
         await save.mutateAsync({
           input: {
             ...fields,
+            ...payment,
             kind: form.kind,
             vehicleId: form.vehicleId !== NONE ? form.vehicleId : null,
             employeeId: form.holder !== NONE ? form.holder : null,
@@ -324,6 +401,24 @@ function DocumentDialog({ value, onClose }: { value: DialogMode | null; onClose:
           <Field label={t('fleet.documents.remindDays')} hint={t('fleet.documents.remindHint')}>
             <Input type="number" value={form.remindDays} onChange={(e) => set('remindDays', e.target.value)} />
           </Field>
+          {value?.mode !== 'edit' ? (
+            <div className="grid gap-4 sm:col-span-2">
+              <Field label={t('fleet.payment.cost')} hint={t('fleet.payment.costHint')}>
+                <Input inputMode="decimal" value={form.cost} onChange={(e) => set('cost', e.target.value)} />
+              </Field>
+              <PaymentFields
+                method={form.paymentMethod}
+                onMethod={(m) => set('paymentMethod', m)}
+                treasuryId={form.treasuryId}
+                onTreasury={(id) => set('treasuryId', id)}
+                currency={currency}
+                supplierHint={t('fleet.payment.documentSupplierHint')}
+                showSupplier
+                supplierId={form.supplierId}
+                onSupplier={(id) => set('supplierId', id)}
+              />
+            </div>
+          ) : null}
           <div className="sm:col-span-2">
             <Field label={t('fleet.fields.notes')}>
               <Textarea rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
@@ -361,5 +456,9 @@ function empty(): DocForm {
     expiryDate: '',
     remindDays: '30',
     notes: '',
+    cost: '',
+    paymentMethod: 'none',
+    treasuryId: null,
+    supplierId: null,
   };
 }

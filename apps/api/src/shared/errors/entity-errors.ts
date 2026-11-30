@@ -98,6 +98,8 @@ export const ENTITY_LABELS = {
   VEHICLE_SERVICE_TYPE: 'Maintenance type',
   VEHICLE_SERVICE_PLAN: 'Maintenance plan',
   VEHICLE_SERVICE: 'Maintenance record',
+  VEHICLE_FUEL_LOG: 'Fill-up',
+  FLEET_STATION_BILL: 'Station bill',
   HR_DEPARTMENT: 'Department',
   HR_JOB_TITLE: 'Job title',
   HR_SALARY_COMPONENT: 'Salary component',

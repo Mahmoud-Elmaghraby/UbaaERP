@@ -243,6 +243,8 @@ export class TreasuryVouchersService {
         categoryAccountId: category?.chart_of_account_id ?? null,
         amount: { amountMinorUnits: row.amount, currency: row.currency },
         description: input.reason,
+        // The reversal carries the same cost centre as the posting, or cost-centre reports keep the cost.
+        costCenterId: row.cost_center_id,
       });
     });
     return this.getById(db, id);

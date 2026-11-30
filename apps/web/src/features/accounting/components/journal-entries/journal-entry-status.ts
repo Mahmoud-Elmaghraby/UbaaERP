@@ -68,5 +68,10 @@ export const JOURNAL_SOURCE_TYPES = [
   'hr_payroll_payment',
   'commission_sheet',
   'commission_payment',
+  // Migration 0161: fleet costs.
+  'fleet_fuel_log',
+  'fleet_station_bill',
+  'fleet_service',
+  'fleet_document',
   'fiscal_year_closing',
 ] as const;

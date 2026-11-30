@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
-import type { VehicleServicePlanDto, VehicleServiceRecordDto, VehicleServiceTypeDto } from '@erp-platform/contracts';
+import type { FleetPaymentMethodDto, VehicleServicePlanDto, VehicleServiceRecordDto, VehicleServiceTypeDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
@@ -43,6 +43,8 @@ import { decimalToMinorUnits, sumMinorUnits } from '../../../lib/money';
 import { Amount } from '../../../components/amount';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { SupplierPicker } from '../../purchases/lib/supplier-picker';
+import { TreasurySelect } from '../../../components/document/treasury-select';
+import { useBaseCurrency } from '../../settings/queries';
 import {
   useAddServicePlan,
   useCreateServiceRecord,
@@ -58,6 +60,7 @@ import {
 } from '../api/queries';
 import { DueStatusBadge, NONE, fleetError, formatKm, todayIso } from './fleet-common';
 import { Field } from './vehicle-form-dialog';
+import { VoidCostDialog } from './fuel';
 
 // ── plans ────────────────────────────────────────────────────────────────────
 
@@ -333,6 +336,11 @@ export function ServiceRecordsSection({ vehicleId }: { vehicleId?: string }) {
               <TableCell>{r.supplierName ?? r.vendorName ?? '—'}</TableCell>
               <TableCell>
                 <Amount value={r.total.amountMinorUnits} currency={r.total.currency} />
+                {r.paymentMethod !== 'none' ? (
+                  <div className="text-xs text-muted-foreground">
+                    {r.paymentMethod === 'treasury' ? r.treasuryName : t('fleet.payment.onSupplier')}
+                  </div>
+                ) : null}
               </TableCell>
               <TableCell className="text-end">
                 {r.status === 'voided' ? (
@@ -375,6 +383,9 @@ function ServiceRecordDialog({ vehicleId, open, onClose }: { vehicleId?: string;
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<ItemForm[]>([]);
+  const currency = useBaseCurrency();
+  const [paymentMethod, setPaymentMethod] = useState<FleetPaymentMethodDto>('none');
+  const [treasuryId, setTreasuryId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -384,6 +395,7 @@ function ServiceRecordDialog({ vehicleId, open, onClose }: { vehicleId?: string;
     setVendorName('');
     setSupplierId(null);
     setNotes('');
+    setPaymentMethod('none');
     setItems([{ key: Date.now(), serviceTypeId: NONE, description: '', amount: '' }]);
   }, [open, vehicleId]);
 
@@ -401,6 +413,10 @@ function ServiceRecordDialog({ vehicleId, open, onClose }: { vehicleId?: string;
       toast.error(t('fleet.services.itemsRequired'));
       return;
     }
+    if (paymentMethod === 'supplier' && !supplierId) {
+      toast.error(t('fleet.payment.pickSupplier'));
+      return;
+    }
     try {
       await create.mutateAsync({
         vehicleId: vehicle,
@@ -409,6 +425,8 @@ function ServiceRecordDialog({ vehicleId, open, onClose }: { vehicleId?: string;
         vendorName: vendorName.trim() || null,
         supplierId,
         notes: notes.trim() || null,
+        paymentMethod,
+        treasuryId: paymentMethod === 'treasury' ? treasuryId : null,
         items: lines.map((i) => ({
           serviceTypeId: i.serviceTypeId !== NONE ? i.serviceTypeId : null,
           description: i.description.trim() || null,
@@ -500,8 +518,16 @@ function ServiceRecordDialog({ vehicleId, open, onClose }: { vehicleId?: string;
               {t('fleet.services.total')}: <Amount value={total} />
             </span>
           </div>
-          <p className="text-xs text-muted-foreground">{t('fleet.services.paymentLater')}</p>
         </div>
+        <PaymentFields
+          method={paymentMethod}
+          onMethod={setPaymentMethod}
+          treasuryId={treasuryId}
+          onTreasury={setTreasuryId}
+          currency={currency}
+          supplierHint={t('fleet.payment.serviceSupplierHint')}
+          showSupplier={false}
+        />
         <Field label={t('fleet.fields.notes')}>
           <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
@@ -526,41 +552,70 @@ function safeMinor(text: string): string {
   }
 }
 
+/**
+ * How a maintenance record / renewal was paid (migration 0161): not through Ubaa, from a treasury now, or on the
+ * supplier's account. The supplier itself is picked by the caller's own field unless `showSupplier`.
+ */
+export function PaymentFields({
+  method,
+  onMethod,
+  treasuryId,
+  onTreasury,
+  currency,
+  supplierHint,
+  showSupplier,
+  supplierId,
+  onSupplier,
+}: {
+  method: FleetPaymentMethodDto;
+  onMethod: (method: FleetPaymentMethodDto) => void;
+  treasuryId: string | null;
+  onTreasury: (id: string | null) => void;
+  currency: string;
+  supplierHint: string;
+  showSupplier: boolean;
+  supplierId?: string | null;
+  onSupplier?: (id: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label={t('fleet.payment.method')}>
+        <Select value={method} onValueChange={(v) => onMethod(v as FleetPaymentMethodDto)}>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{t('fleet.payment.methods.none')}</SelectItem>
+            <SelectItem value="treasury">{t('fleet.payment.methods.treasury')}</SelectItem>
+            <SelectItem value="supplier">{t('fleet.payment.methods.supplier')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      {method === 'treasury' ? <TreasurySelect value={treasuryId} onChange={onTreasury} currency={currency} direction="withdraw" label={t('fleet.payment.treasury')} /> : null}
+      {method === 'supplier' && showSupplier && onSupplier ? (
+        <Field label={t('fleet.payment.supplier')} required hint={supplierHint}>
+          <SupplierPicker value={supplierId} onChange={(id) => onSupplier(id)} />
+        </Field>
+      ) : null}
+      {method === 'supplier' && !showSupplier ? <p className="self-end text-xs text-muted-foreground">{supplierHint}</p> : null}
+    </div>
+  );
+}
+
 function VoidRecordDialog({ record, onClose }: { record: VehicleServiceRecordDto | null; onClose: () => void }) {
   const { t } = useTranslation();
   const voidRecord = useVoidServiceRecord();
-  const [reason, setReason] = useState('');
-  useEffect(() => setReason(''), [record]);
-
-  async function submit() {
-    if (!record || !reason.trim()) return;
-    try {
-      await voidRecord.mutateAsync({ id: record.id, reason: reason.trim() });
-      onClose();
-    } catch (err) {
-      fleetError(err, t('common.error'));
-    }
-  }
-
   return (
-    <Dialog open={record !== null} onOpenChange={(o) => (!o ? onClose() : undefined)}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t('fleet.services.voidTitle', { number: record?.number ?? '' })}</DialogTitle>
-        </DialogHeader>
-        <Field label={t('fleet.services.voidReason')} required>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant="destructive" onClick={submit} disabled={!reason.trim() || voidRecord.isPending}>
-            {t('fleet.services.void')}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <VoidCostDialog
+      open={record !== null}
+      title={t('fleet.services.voidTitle', { number: record?.number ?? '' })}
+      pending={voidRecord.isPending}
+      onSubmit={async (input) => {
+        if (record) await voidRecord.mutateAsync({ id: record.id, ...input });
+      }}
+      onClose={onClose}
+    />
   );
 }
 

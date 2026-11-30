@@ -50,6 +50,7 @@ import { AlertsTable, NONE, VehicleStatusBadge, fleetError, formatKm, todayIso }
 import { Field, VehicleFormDialog } from './vehicle-form-dialog';
 import { VehicleDocumentsSection } from './vehicle-documents';
 import { ServicePlansSection, ServiceRecordsSection } from './vehicle-maintenance';
+import { FuelLogsSection } from './fuel';
 
 /** One vehicle: its file, alerts, drivers, renewals, maintenance, odometer and attachments (migration 0160). */
 export function VehiclePage() {
@@ -84,6 +85,7 @@ export function VehiclePage() {
           <TabsTrigger value="drivers">{t('fleet.tabs.drivers')}</TabsTrigger>
           <TabsTrigger value="documents">{t('fleet.tabs.documents')}</TabsTrigger>
           <TabsTrigger value="maintenance">{t('fleet.tabs.maintenance')}</TabsTrigger>
+          <TabsTrigger value="fuel">{t('fleet.tabs.fuel')}</TabsTrigger>
           <TabsTrigger value="odometer">{t('fleet.tabs.odometer')}</TabsTrigger>
           <TabsTrigger value="attachments">{t('fleet.tabs.attachments')}</TabsTrigger>
         </TabsList>
@@ -121,6 +123,13 @@ export function VehiclePage() {
             <CardContent className="grid gap-2 p-4">
               <h2 className="font-semibold">{t('fleet.services.log')}</h2>
               <ServiceRecordsSection vehicleId={vehicle.id} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="fuel">
+          <Card>
+            <CardContent className="p-4">
+              <FuelLogsSection vehicleId={vehicle.id} />
             </CardContent>
           </Card>
         </TabsContent>

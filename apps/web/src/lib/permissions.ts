@@ -77,11 +77,13 @@ export const HR = {
 
 export const ANY_HR_PERMISSION: string[] = Object.values(HR);
 
-/** Migration 0160: the fleet (light fleet, part 1). */
+/** Migrations 0160 / 0161: the fleet (light fleet). */
 export const FLEET = {
   view: 'fleet.view',
   manage: 'fleet.manage',
   servicesManage: 'fleet.services.manage',
+  /** Migration 0161: a driver records fuel for the vehicle he drives, from his own custody. */
+  fuelRecord: 'fleet.fuel.record',
 } as const;
 export const ANY_FLEET_PERMISSION: string[] = Object.values(FLEET);
 

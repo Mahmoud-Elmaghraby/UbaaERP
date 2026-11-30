@@ -35,6 +35,9 @@ export const DEFAULT_DOCUMENT_NUMBERING: Record<string, { prefix: string; paddin
   /** Migration 0160: maintenance records of the fleet. */
   vehicle_service: { prefix: 'MS-', paddingLength: 5 },
   vehicle: { prefix: 'VH-', paddingLength: 4 },
+  /** Migration 0161: fill-ups and stations' bills. */
+  vehicle_fuel_log: { prefix: 'FL-', paddingLength: 5 },
+  fleet_station_bill: { prefix: 'SB-', paddingLength: 5 },
   customer_refund: { prefix: 'RFD-', paddingLength: 5 },
   financial_credit_note: { prefix: 'FCN-', paddingLength: 5 },
   // Purchases

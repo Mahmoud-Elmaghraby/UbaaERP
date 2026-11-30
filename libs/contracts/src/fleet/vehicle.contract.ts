@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { fleetPaymentMethodSchema } from './fleet-cost.contract';
 
 /**
  * Light fleet, part 1 (migration 0160 — owner's design 2026-11-30): the vehicle file, its drivers, renewals
@@ -184,6 +185,17 @@ export const vehicleDocumentSchema = z.object({
   /** Days to expiry (negative once expired). */
   daysLeft: z.number().int(),
   createdAt: z.coerce.date(),
+  /** Migration 0161: what the renewal cost and how it was paid (cost null = none entered). */
+  cost: moneySchema.nullable(),
+  paymentMethod: fleetPaymentMethodSchema,
+  treasuryId: z.string().uuid().nullable(),
+  treasuryName: z.string().nullable(),
+  supplierId: z.string().uuid().nullable(),
+  supplierName: z.string().nullable(),
+  paidDate: isoDate.nullable(),
+  /** Set once the payment was voided (its mirror entry posted); the row itself stays. */
+  paymentVoidedAt: z.coerce.date().nullable(),
+  paymentVoidReason: z.string().nullable(),
 });
 export type VehicleDocumentDto = z.infer<typeof vehicleDocumentSchema>;
 
@@ -197,12 +209,26 @@ const documentFields = {
   notes: optionalText(1000),
 };
 
+/**
+ * Migration 0161: the renewal's cost and how it was paid — entered with the row (create / renew) and then locked;
+ * a mistake is corrected by voiding the payment. 'treasury' / 'supplier' need a cost.
+ */
+const documentPaymentFields = {
+  costMinorUnits: nonNegativeMinor.default('0'),
+  paymentMethod: fleetPaymentMethodSchema.default('none'),
+  treasuryId: z.string().uuid().nullable().optional(),
+  supplierId: z.string().uuid().nullable().optional(),
+  /** Default: the start date, else today. */
+  paidDate: isoDate.nullable().optional(),
+};
+
 export const createVehicleDocumentSchema = z.object({
   vehicleId: z.string().uuid().nullable().optional(),
   employeeId: z.string().uuid().nullable().optional(),
   holderName: optionalText(120),
   kind: vehicleDocumentKindSchema,
   ...documentFields,
+  ...documentPaymentFields,
 });
 export type CreateVehicleDocumentDto = z.infer<typeof createVehicleDocumentSchema>;
 
@@ -212,7 +238,7 @@ export const updateVehicleDocumentSchema = z
 export type UpdateVehicleDocumentDto = z.infer<typeof updateVehicleDocumentSchema>;
 
 /** Renewing: a new row for the same vehicle / holder / kind, the old one is marked renewed. */
-export const renewVehicleDocumentSchema = z.object(documentFields);
+export const renewVehicleDocumentSchema = z.object({ ...documentFields, ...documentPaymentFields });
 export type RenewVehicleDocumentDto = z.infer<typeof renewVehicleDocumentSchema>;
 
 export const vehicleDocumentQuerySchema = z.object({
@@ -337,6 +363,11 @@ export const vehicleServiceRecordSchema = z.object({
   createdAt: z.coerce.date(),
   voidReason: z.string().nullable(),
   voidedAt: z.coerce.date().nullable(),
+  /** Migration 0161: how it was paid — 'supplier' = on the account of the record's supplier. */
+  paymentMethod: fleetPaymentMethodSchema,
+  treasuryId: z.string().uuid().nullable(),
+  treasuryName: z.string().nullable(),
+  voidDate: isoDate.nullable(),
 });
 export type VehicleServiceRecordDto = z.infer<typeof vehicleServiceRecordSchema>;
 
@@ -347,6 +378,9 @@ export const createVehicleServiceRecordSchema = z.object({
   vendorName: optionalText(120),
   supplierId: z.string().uuid().nullable().optional(),
   notes: optionalText(2000),
+  /** Migration 0161: 'treasury' needs treasuryId, 'supplier' needs supplierId (and a total above zero). */
+  paymentMethod: fleetPaymentMethodSchema.default('none'),
+  treasuryId: z.string().uuid().nullable().optional(),
   items: z
     .array(
       z
@@ -362,7 +396,11 @@ export const createVehicleServiceRecordSchema = z.object({
 });
 export type CreateVehicleServiceRecordDto = z.infer<typeof createVehicleServiceRecordSchema>;
 
-export const voidVehicleServiceRecordSchema = z.object({ reason: z.string().trim().min(1).max(500) });
+export const voidVehicleServiceRecordSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+  /** Migration 0161: the date of a paid record's mirror entry (default today). */
+  date: isoDate.optional(),
+});
 export type VoidVehicleServiceRecordDto = z.infer<typeof voidVehicleServiceRecordSchema>;
 
 export const vehicleServiceRecordQuerySchema = z.object({

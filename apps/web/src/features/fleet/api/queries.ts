@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AssignVehicleDriverDto,
+  CreateFleetStationBillDto,
+  CreateVehicleFuelLogDto,
+  FleetSettingsDto,
+  FleetStationBillDto,
+  UpdateFleetSettingsDto,
+  VehicleFuelDefaultsDto,
+  VehicleFuelLogDto,
+  VehicleFuelSummaryDto,
+  VoidFleetCostDto,
   CreateVehicleDocumentDto,
   CreateVehicleDto,
   CreateVehicleOdometerReadingDto,
@@ -152,4 +161,58 @@ export function useCreateServiceRecord() {
 
 export function useVoidServiceRecord() {
   return useFleetMutation(({ id, reason }: { id: string; reason: string }) => apiPost<VehicleServiceRecordDto>(`/vehicle-services/${id}/void`, { reason }));
+}
+
+// ── costs (migration 0161): fuel, stations' bills, settings ──
+
+export function useFuelLogs(params: { vehicleId?: string; supplierId?: string; from?: string; to?: string; unbilled?: boolean; includeVoided?: boolean } = {}, enabled = true) {
+  return useQuery({ queryKey: ['fleet', 'fuel', params], queryFn: () => apiGet<VehicleFuelLogDto[]>(`/vehicle-fuel-logs${query(params)}`), enabled });
+}
+
+export function useFuelDefaults(vehicleId: string | undefined) {
+  return useQuery({
+    queryKey: ['fleet', 'fuel-defaults', vehicleId],
+    queryFn: () => apiGet<VehicleFuelDefaultsDto>(`/vehicle-fuel-logs/defaults/${vehicleId}`),
+    enabled: Boolean(vehicleId),
+  });
+}
+
+export function useFuelSummary(params: { vehicleId?: string; from?: string; to?: string } = {}) {
+  return useQuery({ queryKey: ['fleet', 'fuel-summary', params], queryFn: () => apiGet<VehicleFuelSummaryDto[]>(`/vehicle-fuel-logs/summary${query(params)}`) });
+}
+
+export function useCreateFuelLog() {
+  return useFleetMutation((input: CreateVehicleFuelLogDto) => apiPost<VehicleFuelLogDto>('/vehicle-fuel-logs', input));
+}
+
+export function useVoidFuelLog() {
+  return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<VehicleFuelLogDto>(`/vehicle-fuel-logs/${id}/void`, input));
+}
+
+export function useStationBills(params: { supplierId?: string; from?: string; to?: string; includeVoided?: boolean } = {}) {
+  return useQuery({ queryKey: ['fleet', 'station-bills', params], queryFn: () => apiGet<FleetStationBillDto[]>(`/fleet-station-bills${query(params)}`) });
+}
+
+export function useStationBill(id: string | null) {
+  return useQuery({ queryKey: ['fleet', 'station-bill', id], queryFn: () => apiGet<FleetStationBillDto>(`/fleet-station-bills/${id}`), enabled: Boolean(id) });
+}
+
+export function useCreateStationBill() {
+  return useFleetMutation((input: CreateFleetStationBillDto) => apiPost<FleetStationBillDto>('/fleet-station-bills', input));
+}
+
+export function useVoidStationBill() {
+  return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<FleetStationBillDto>(`/fleet-station-bills/${id}/void`, input));
+}
+
+export function useFleetSettings() {
+  return useQuery({ queryKey: ['fleet', 'settings'], queryFn: () => apiGet<FleetSettingsDto>('/fleet-settings') });
+}
+
+export function useSaveFleetSettings() {
+  return useFleetMutation((input: UpdateFleetSettingsDto) => apiPatch<FleetSettingsDto>('/fleet-settings', input));
+}
+
+export function useVoidDocumentPayment() {
+  return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<VehicleDocumentDto>(`/vehicle-documents/${id}/void-payment`, input));
 }

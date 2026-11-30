@@ -141,7 +141,7 @@ export class VehicleServicesController {
     @CurrentUser() user: JwtAccessPayload,
     @Body(new ZodValidationPipe(createVehicleServiceRecordSchema)) body: CreateVehicleServiceRecordDto,
   ): Promise<VehicleServiceRecordDto> {
-    return this.service.createRecord(this.connections.getClient(schema), body, user.sub);
+    return this.service.createRecord(this.connections.getClient(schema), body, { schema, userId: user.sub });
   }
 
   @Post(':id/void')
@@ -151,6 +151,6 @@ export class VehicleServicesController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodValidationPipe(voidVehicleServiceRecordSchema)) body: VoidVehicleServiceRecordDto,
   ): Promise<VehicleServiceRecordDto> {
-    return this.service.voidRecord(this.connections.getClient(schema), id, body, user.sub);
+    return this.service.voidRecord(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
   }
 }

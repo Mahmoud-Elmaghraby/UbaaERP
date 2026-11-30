@@ -19,8 +19,14 @@ const MaintenancePage = lazy(() =>
 const ServiceTypesPage = lazy(() =>
   import("./components").then((m) => ({ default: m.ServiceTypesPage })),
 );
+const FuelPage = lazy(() =>
+  import("./components").then((m) => ({ default: m.FuelPage })),
+);
+const StationBillsPage = lazy(() =>
+  import("./components").then((m) => ({ default: m.StationBillsPage })),
+);
 
-/** Light fleet (migration 0160): vehicles, renewals, maintenance, alerts. */
+/** Light fleet (migrations 0160 / 0161): vehicles, renewals, maintenance, alerts, fuel, stations' bills. */
 export const fleetRoutes: RouteObject[] = [
   {
     path: "fleet",
@@ -32,6 +38,8 @@ export const fleetRoutes: RouteObject[] = [
       { path: "documents", element: <VehicleDocumentsPage /> },
       { path: "maintenance", element: <MaintenancePage /> },
       { path: "service-types", element: <ServiceTypesPage /> },
+      { path: "fuel", element: <FuelPage /> },
+      { path: "station-bills", element: <StationBillsPage /> },
     ],
   },
 ];

@@ -162,6 +162,19 @@ export class JournalEntriesService {
     if (manual) {
       const parties = await this.validateManualLines(db, rawLines, currency);
       if (parties) built.forEach((line, index) => (line.parties = parties[index]));
+    } else {
+      // An automatic line keeps the party its listener named (migration 0161: a fleet station bill's payables
+      // line names the station, so the supplier's statement and balance include it). Before, these were dropped.
+      rawLines.forEach((raw, index) => {
+        if (raw.customerId || raw.supplierId || raw.employeeId || raw.treasuryId) {
+          built[index]!.parties = {
+            customerId: raw.customerId ?? null,
+            supplierId: raw.supplierId ?? null,
+            employeeId: raw.employeeId ?? null,
+            treasuryId: raw.treasuryId ?? null,
+          };
+        }
+      });
     }
 
     return built;
@@ -497,6 +510,11 @@ export class JournalEntriesService {
           description: line.description,
           costCenterId: line.costCenterId,
           branchId: line.branchId,
+          // The mirror undoes the same party's line (a supplier's statement is reversed with it).
+          customerId: line.parties?.customerId ?? null,
+          supplierId: line.parties?.supplierId ?? null,
+          employeeId: line.parties?.employeeId ?? null,
+          treasuryId: line.parties?.treasuryId ?? null,
         })),
       });
     }

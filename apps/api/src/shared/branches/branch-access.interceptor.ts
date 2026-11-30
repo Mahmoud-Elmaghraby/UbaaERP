@@ -57,6 +57,9 @@ const DOCUMENTS: Record<string, DocTable> = {
   // Migration 0160: a vehicle and its maintenance records belong to the vehicle's branch.
   vehicles: { table: 'vehicles', scope: 'branch' },
   'vehicle-services': { table: 'vehicle_services', scope: 'branch' },
+  // Migration 0161: a fill-up belongs to its vehicle's branch; a station's bill to the branch it was booked on.
+  'vehicle-fuel-logs': { table: 'vehicle_fuel_logs', scope: 'branch' },
+  'fleet-station-bills': { table: 'fleet_station_bills', scope: 'branch' },
 };
 
 const PRINT_TYPES: Record<string, string> = {

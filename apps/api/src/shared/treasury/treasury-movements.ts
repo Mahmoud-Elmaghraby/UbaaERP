@@ -42,7 +42,10 @@ export type TreasuryMovementKind =
   | 'commission_payment_void'
   /** Migration 0159: a van settlement's hand-over / cash difference, and its void. */
   | 'van_settlement'
-  | 'van_settlement_void';
+  | 'van_settlement_void'
+  /** Migration 0161: fuel, maintenance or a renewal paid from a treasury, and its void. */
+  | 'fleet_cost'
+  | 'fleet_cost_void';
 
 export interface TreasuryMovement {
   treasuryId: string;

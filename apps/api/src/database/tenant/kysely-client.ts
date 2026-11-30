@@ -2105,6 +2105,19 @@ export interface VehicleDocumentsTable {
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Migration 0161: what the renewal cost and how it was paid ('none' | 'treasury' | 'supplier'). */
+  cost_minor: Generated<string>;
+  currency: Generated<string | null>;
+  payment_method: Generated<string>;
+  treasury_id: Generated<string | null>;
+  supplier_id: Generated<string | null>;
+  category_id: Generated<string | null>;
+  branch_id: Generated<string | null>;
+  paid_date: Generated<string | null>;
+  payment_void_date: Generated<string | null>;
+  payment_void_reason: Generated<string | null>;
+  payment_voided_by: Generated<string | null>;
+  payment_voided_at: Generated<Date | null>;
 }
 
 /** Migration 0160. */
@@ -2167,6 +2180,11 @@ export interface VehicleServicesTable {
   void_reason: string | null;
   voided_by: string | null;
   voided_at: Date | null;
+  /** Migration 0161: how it was paid ('none' | 'treasury' | 'supplier' = on the record's supplier). */
+  payment_method: Generated<string>;
+  treasury_id: Generated<string | null>;
+  category_id: Generated<string | null>;
+  void_date: Generated<string | null>;
 }
 
 /** Migration 0160. */
@@ -2176,6 +2194,70 @@ export interface VehicleServiceItemsTable {
   service_type_id: string | null;
   description: string | null;
   amount_minor: Generated<string>;
+}
+
+/** Migration 0161: which treasury expense item each kind of fleet cost uses (one row, id = 1). */
+export interface FleetSettingsTable {
+  id: Generated<number>;
+  fuel_category_id: string | null;
+  maintenance_category_id: string | null;
+  licence_category_id: string | null;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0161 — a fill-up (FL-). payment_method 'treasury' (posted at once) | 'account' (a station's bill). */
+export interface VehicleFuelLogsTable {
+  id: string;
+  number: string;
+  vehicle_id: string;
+  branch_id: string;
+  fuel_date: string;
+  liters: string;
+  amount_minor: string;
+  currency: string;
+  odometer: string | null;
+  station_name: string | null;
+  driver_employee_id: string | null;
+  driver_name: string | null;
+  payment_method: string;
+  treasury_id: string | null;
+  supplier_id: string | null;
+  category_id: string | null;
+  station_bill_id: string | null;
+  status: Generated<string>;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+}
+
+/** Migration 0161 — a station's bill (SB-) grouping its on-account fill-ups. */
+export interface FleetStationBillsTable {
+  id: string;
+  number: string;
+  supplier_id: string;
+  branch_id: string;
+  bill_date: string;
+  period_from: string;
+  period_to: string;
+  supplier_invoice_number: string | null;
+  currency: string;
+  total_minor: string;
+  category_id: string | null;
+  fuel_log_ids: string[];
+  status: Generated<string>;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
 }
 
 export interface TenantDatabase {
@@ -2270,6 +2352,9 @@ export interface TenantDatabase {
   vehicle_service_plans: VehicleServicePlansTable;
   vehicle_services: VehicleServicesTable;
   vehicle_service_items: VehicleServiceItemsTable;
+  fleet_settings: FleetSettingsTable;
+  vehicle_fuel_logs: VehicleFuelLogsTable;
+  fleet_station_bills: FleetStationBillsTable;
   hr_loan_installments: HrLoanInstallmentsTable;
   hr_loan_repayments: HrLoanRepaymentsTable;
   hr_loan_settlements: HrLoanSettlementsTable;

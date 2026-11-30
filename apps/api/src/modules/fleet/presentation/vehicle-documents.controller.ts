@@ -4,11 +4,13 @@ import {
   renewVehicleDocumentSchema,
   updateVehicleDocumentSchema,
   vehicleDocumentQuerySchema,
+  voidFleetCostSchema,
   type CreateVehicleDocumentDto,
   type RenewVehicleDocumentDto,
   type UpdateVehicleDocumentDto,
   type VehicleDocumentDto,
   type VehicleDocumentQueryDto,
+  type VoidFleetCostDto,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
@@ -50,7 +52,7 @@ export class VehicleDocumentsController {
     @CurrentUser() user: JwtAccessPayload,
     @Body(new ZodValidationPipe(createVehicleDocumentSchema)) body: CreateVehicleDocumentDto,
   ): Promise<VehicleDocumentDto> {
-    return this.service.create(this.connections.getClient(schema), body, user.sub);
+    return this.service.create(this.connections.getClient(schema), body, { schema, userId: user.sub });
   }
 
   @Patch(':id')
@@ -69,7 +71,18 @@ export class VehicleDocumentsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodValidationPipe(renewVehicleDocumentSchema)) body: RenewVehicleDocumentDto,
   ): Promise<VehicleDocumentDto> {
-    return this.service.renew(this.connections.getClient(schema), id, body, user.sub);
+    return this.service.renew(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
+  }
+
+  /** Migration 0161: undoes a renewal's payment (mirror entry); the row stays. */
+  @Post(':id/void-payment')
+  voidPayment(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(voidFleetCostSchema)) body: VoidFleetCostDto,
+  ): Promise<VehicleDocumentDto> {
+    return this.service.voidPayment(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
   }
 
   @Delete(':id')

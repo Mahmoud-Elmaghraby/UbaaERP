@@ -63,6 +63,11 @@ const SOURCE_ROUTES: Record<string, (id: string) => string> = {
   cheque_cleared_reversal: ENTITY_ROUTES.supplier_payment,
   cheque_issued_bounced: ENTITY_ROUTES.supplier_payment,
   hr_payroll: (id) => `/hr/payroll/${id}`,
+  // Migration 0161: fleet costs open their lists (no page per document).
+  fleet_fuel_log: () => '/fleet/fuel',
+  fleet_station_bill: () => '/fleet/station-bills',
+  fleet_service: () => '/fleet/maintenance',
+  fleet_document: () => '/fleet/documents',
 };
 
 /** /accounting/journal-entries/:id — one entry: header, lines with totals, and what can be done with it. */

@@ -18,7 +18,7 @@
    1. ~~The van as a warehouse, the rep ↔ van link, load request → dispatch → receipt, «عربيتي»~~ (done 2026-11-30, 0158).
    2. ~~Selling from the van, «collect now» on the invoice, van returns~~ (done 2026-11-30, no migration).
    3. ~~The rep's settlement (VS-): stock expected vs counted + unload, cash expected vs counted + hand-over, shortage on the rep (loan) or expense, the «unload every day» setting, voiding~~ (done 2026-11-30, 0159). Later, if wanted: customers visited / a visit log, a printed settlement (A4 / 80 mm), a supervisor's dashboard of open settlements per day.
-4. **Light fleet** (design agreed 2026-11-30, see 07; part 1 — the vehicle file, drivers, renewals, odometer, maintenance plans and log, alerts — built 2026-11-30, 0160; next: part 2 costs and their accounting, part 3 rent and cost per vehicle, then trips):
+4. **Light fleet** (design agreed 2026-11-30, see 07; part 1 — the vehicle file, drivers, renewals, odometer, maintenance plans and log, alerts — built 2026-11-30, 0160; part 2 — fuel from custody or a station's account, stations' bills, paying maintenance and renewals — built 2026-11-30, 0161; next: part 3 rent and cost per vehicle, then trips. Later, if wanted: a receipt photo on a fill-up, a per-supplier payables account):
    - a vehicle file (plate, licence and insurance renewals, driver);
    - a maintenance log with reminders;
    - delivery trips;
