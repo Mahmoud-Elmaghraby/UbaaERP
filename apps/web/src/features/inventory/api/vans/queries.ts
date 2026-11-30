@@ -15,10 +15,11 @@ import { invalidateStockViews } from '../stock-documents/queries';
 /** Migration 0158: the rep's van and its load requests (/van-loads). */
 const VAN_LOADS = ['van-loads'] as const;
 
-export function useMyVan() {
+export function useMyVan(enabled = true) {
   return useQuery({
     queryKey: [...VAN_LOADS, 'my-van'],
     queryFn: () => apiGet<RepVanDto | null>('/van-loads/my-van'),
+    enabled,
   });
 }
 

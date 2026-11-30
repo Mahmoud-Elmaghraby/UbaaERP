@@ -912,6 +912,11 @@ export const AR_MESSAGES: Record<string, string> = {
   'VAN_LOAD.NO_SOURCE': 'العربية "{name}" مش محدد لها مخزن تتحمّل منه — حدده في بيانات العربية أو اختار المخزن في الطلب.',
   'SALES_REP.VAN_NOT_A_VAN': 'المخزن المختار مش من نوع «عربية».',
   'SALES_REP.VAN_TAKEN': 'العربية دي مربوطة بمندوب تاني.',
+  'VAN_SALE.REP_MISMATCH': 'البيع من العربية "{van}" بيتحسب لمندوبها "{rep}".',
+  'VAN_SALE.OWN_VAN_ONLY': 'إنت مندوب عربية — البيع المباشر بيكون من عربيتك "{van}" بس.',
+  'VAN_SALE.NO_REP_BOX': 'المندوب "{rep}" مالوش خزنة خاصة (عهدته) يتحط فيها كاش العربية — حددها من صفحة المستخدم «الخزائن المتاحة».',
+  'COLLECT_NOW.CURRENCY': 'المبلغ المحصّل لازم يكون بعملة الفاتورة ({currency}).',
+  'COLLECT_NOW.MORE_THAN_TOTAL': 'المبلغ المحصّل أكبر من إجمالي الفاتورة ({total}).',
 };
 
 /** Fallback text for a `code` with no catalog entry — see file header. */

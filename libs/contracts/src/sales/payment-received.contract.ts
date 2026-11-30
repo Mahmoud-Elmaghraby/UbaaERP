@@ -205,3 +205,17 @@ export const chequeHistoryEventSchema = z.object({
   createdAt: z.coerce.date(),
 });
 export type ChequeHistoryEventDto = z.infer<typeof chequeHistoryEventSchema>;
+
+/**
+ * «Collect now» (migration 0158 design, 2026-11-30): POST /sales-invoices/:id/post may take the money with the
+ * invoice — in full or in part, cash / bank / card or a cheque, the rest stays on account. A receipt allocated to
+ * the invoice is created and posted in the same transaction as the posting. Like Odoo's van-sales sessions and the
+ * DSD apps, which take payment with the invoice. A van sale's cash goes to the van rep's own box (his custody).
+ */
+export const collectNowSchema = createPaymentReceivedSchema
+  .pick({ amount: true, paymentMethod: true, treasuryId: true, referenceNumber: true, cheque: true })
+  .strict();
+export type CollectNowDto = z.infer<typeof collectNowSchema>;
+
+export const postSalesInvoiceSchema = z.object({ collect: collectNowSchema.optional() }).optional();
+export type PostSalesInvoiceDto = z.infer<typeof postSalesInvoiceSchema>;

@@ -10,6 +10,7 @@ import { CommissionPlansService } from './application/services/commission-plans.
 import { CommissionSheetsService } from './application/services/commission-sheets.service';
 import { CommissionMovements } from './infrastructure/commission-movements';
 import { SalesRepsService } from './application/services/sales-reps.service';
+import { SalesInvoiceCollectService } from './application/services/sales-invoice-collect.service';
 import { SalesAnalysisService } from './application/services/sales-analysis.service';
 import { ChannelSettlementsService } from './application/services/channel-settlements.service';
 import { SalesTreasuryMovements } from './infrastructure/statements/sales-treasury-movements';
@@ -257,6 +258,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesChannelsService,
     CustomerGroupsService,
     SalesRepsService,
+    SalesInvoiceCollectService,
     CommissionPlansService,
     CommissionSheetsService,
     CommissionMovements,

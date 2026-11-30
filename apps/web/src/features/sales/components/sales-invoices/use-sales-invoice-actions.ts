@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { CollectNowDto } from '@erp-platform/contracts';
 import { toast } from '@erp-platform/ui';
 
 import {
@@ -38,11 +39,11 @@ export function useSalesInvoiceActions() {
 
   return {
     isPending: postInvoice.isPending || cancelInvoice.isPending || deleteInvoice.isPending,
-    post: (id: string, { confirm = true }: { confirm?: boolean } = {}) =>
+    post: (id: string, { confirm = true, collect }: { confirm?: boolean; collect?: CollectNowDto } = {}) =>
       run(
-        () => postInvoice.mutateAsync(id),
+        () => postInvoice.mutateAsync(collect ? { id, body: { collect } } : id),
         confirm ? 'sales.salesInvoices.postConfirm' : null,
-        'sales.salesInvoices.postSuccess',
+        collect ? 'collectNow.success' : 'sales.salesInvoices.postSuccess',
         'sales.salesInvoices.postError',
       ),
     cancel: (id: string) =>

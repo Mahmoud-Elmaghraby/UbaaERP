@@ -19,7 +19,7 @@ describe('Rep vans: load request → dispatch → receipt (e2e)', () => {
   let db: Kysely<TenantDatabase>;
   const schema = () => process.env.TEST_E2E_TENANT_SCHEMA as string;
   const egp = (minor: string) => ({ amountMinorUnits: minor, currency: 'EGP' });
-  const toggleKeys = ['sales.reps', 'sales.vans'];
+  const toggleKeys = ['sales.reps', 'sales.vans', 'sales.sales_orders', 'sales.deliveries'];
 
   beforeAll(async () => {
     app = await createE2eApp();
@@ -37,6 +37,9 @@ describe('Rep vans: load request → dispatch → receipt (e2e)', () => {
   beforeEach(async () => {
     await setToggle('sales.reps', true);
     await setToggle('sales.vans', true);
+    // Part 2: a van sale is made on the spot even when orders and deliveries are switched on.
+    await setToggle('sales.sales_orders', true);
+    await setToggle('sales.deliveries', true);
     owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
   });
 
@@ -180,5 +183,186 @@ describe('Rep vans: load request → dispatch → receipt (e2e)', () => {
     const offAuth = authHeader(await repUser.session());
     await request(server).post('/van-loads').set(...offAuth).send({ lines: [{ productVariantId: variantId, quantity: 1 }] }).expect(403);
     await request(server).get('/van-loads').set(...offAuth).expect(status(200));
+  });
+
+  async function waitForProcessed(eventType: string, entityId: string): Promise<void> {
+    for (let i = 0; i < 60; i += 1) {
+      const rows = await db.selectFrom('outbox_events').select(['status', 'payload']).where('event_type', '=', eventType).execute();
+      const mine = rows.filter((r) => (r.payload as { entityId?: string }).entityId === entityId);
+      if (mine.length > 0 && mine.every((r) => r.status === 'processed')) return;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`${eventType} for ${entityId} was not processed`);
+  }
+
+  async function onHandByLocation(variantId: string, warehouseId: string): Promise<Record<string, number>> {
+    const rows = await db
+      .selectFrom('stock_levels as l')
+      .innerJoin('warehouse_locations as w', 'w.id', 'l.location_id')
+      .select(['w.code', 'l.quantity_on_hand'])
+      .where('l.product_variant_id', '=', variantId)
+      .where('w.warehouse_id', '=', warehouseId)
+      .execute();
+    return Object.fromEntries(rows.filter((r) => Number(r.quantity_on_hand) !== 0).map((r) => [r.code, Number(r.quantity_on_hand)]));
+  }
+
+  it('part 2: the rep sells from his van on the spot, collects part with the invoice into his own box, returns go back to the van', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const s = Date.now().toString().slice(-6);
+    const branches = (await request(server).get('/branches').set(...auth).expect(200)).body as { id: string; isMain: boolean }[];
+    const hq = branches.find((b) => b.isMain)!.id;
+
+    const main = await request(server).post('/warehouses').set(...auth).send({ code: `SM-${s}`, name: `رئيسي بيع ${s}` }).expect(status(201));
+    const van = await request(server)
+      .post('/warehouses')
+      .set(...auth)
+      .send({ code: `SV-${s}`, name: `عربية بيع ${s}`, kind: 'van', loadFromWarehouseId: main.body.id })
+      .expect(status(201));
+    const product = await request(server).post('/products').set(...auth).send({ code: `SP-${s}`, name: `شوكولاتة ${s}` }).expect(status(201));
+    const variantId = product.body.variants[0].id as string;
+    await request(server)
+      .post('/stock/movements')
+      .set(...auth)
+      .send({ productVariantId: variantId, locationId: main.body.defaultLocation.id, movementType: 'in', quantity: 30, unitCost: egp('1000') })
+      .expect(status(201));
+    const box = (
+      await request(server)
+        .post('/treasuries')
+        .set(...auth)
+        .send({ code: `RB-${s}`, name: `عهدة مندوب ${s}`, kind: 'cash', currency: 'EGP', branchId: hq })
+        .expect(status(201))
+    ).body.id as string;
+
+    // The van rep: sells, posts and collects — own records only.
+    const repUser = await newUser(s, 'van-seller', [
+      'sales.view',
+      'sales.create',
+      'sales.invoices.post',
+      'sales.payments.post',
+      'inventory.products.view',
+      'inventory.van.use',
+    ]);
+    const rep = await request(server)
+      .post('/sales-reps')
+      .set(...auth)
+      .send({ code: `SR-${s}`, name: `مندوب بيع ${s}`, userId: repUser.id, vanWarehouseId: van.body.id })
+      .expect(status(201));
+    const customer = await request(server)
+      .post('/customers')
+      .set(...auth)
+      .send({ name: `بقالة ${s}`, defaultCurrency: 'EGP', salesRepId: rep.body.id })
+      .expect(status(201));
+
+    // Load 20 onto the van.
+    const load = await request(server)
+      .post('/van-loads')
+      .set(...auth)
+      .send({ vanWarehouseId: van.body.id, lines: [{ productVariantId: variantId, quantity: 20 }] })
+      .expect(status(201));
+    await request(server).post(`/stock-transfers/${load.body.id}/dispatch`).set(...auth).expect(status(201));
+    await request(server).post(`/van-loads/${load.body.id}/receive`).set(...auth).send({}).expect(status(201));
+    expect(await onHandByLocation(variantId, van.body.id)).toEqual({ DEFAULT: 20 });
+
+    // With orders and deliveries on, the rep still invoices on the spot from his van (no warehouse given = his van).
+    const repAuth = authHeader(await repUser.session());
+    const first = await request(server)
+      .post('/sales-invoices')
+      .set(...repAuth)
+      .send({
+        customerId: customer.body.id,
+        invoiceDate: '2026-11-30',
+        directLines: [{ productVariantId: variantId, quantity: 5, unitPrice: egp('2000'), taxRuleIds: [] }],
+      })
+      .expect(status(201));
+
+    // Without a box of his own the van's cash has nowhere to go, and the invoice stays a draft.
+    const noBox = await request(server)
+      .post(`/sales-invoices/${first.body.id}/post`)
+      .set(...repAuth)
+      .send({ collect: { amount: egp('6000'), paymentMethod: 'cash' } })
+      .expect(422);
+    expect(noBox.body.code).toBe('VAN_SALE.NO_REP_BOX');
+    expect((await request(server).get(`/sales-invoices/${first.body.id}`).set(...repAuth).expect(200)).body.status).toBe('draft');
+
+    await request(server)
+      .put(`/users/${repUser.id}/treasury-access`)
+      .set(...auth)
+      .send({ treasuries: [{ treasuryId: box, canDeposit: true, canWithdraw: false }], defaultTreasuryId: box })
+      .expect(status(200));
+    const repAuth2 = authHeader(await repUser.session());
+
+    // Not from the main warehouse: a van rep sells directly only from his van.
+    const wrong = await request(server)
+      .post('/sales-invoices')
+      .set(...repAuth2)
+      .send({
+        customerId: customer.body.id,
+        warehouseId: main.body.id,
+        directLines: [{ productVariantId: variantId, quantity: 1, unitPrice: egp('2000'), taxRuleIds: [] }],
+      })
+      .expect(422);
+    expect(wrong.body.code).toBe('VAN_SALE.OWN_VAN_ONLY');
+
+    // More than the total is refused; 60.00 of 100.00 collected now, the rest on account.
+    const over = await request(server)
+      .post(`/sales-invoices/${first.body.id}/post`)
+      .set(...repAuth2)
+      .send({ collect: { amount: egp('10001'), paymentMethod: 'cash' } })
+      .expect(422);
+    expect(over.body.code).toBe('COLLECT_NOW.MORE_THAN_TOTAL');
+    const posted = await request(server)
+      .post(`/sales-invoices/${first.body.id}/post`)
+      .set(...repAuth2)
+      .send({ collect: { amount: egp('6000'), paymentMethod: 'cash' } })
+      .expect(status(201));
+    expect(posted.body).toMatchObject({ status: 'posted', salesRepId: rep.body.id });
+
+    const delivery = await db
+      .selectFrom('deliveries as d')
+      .innerJoin('delivery_lines as l', 'l.delivery_id', 'd.id')
+      .select(['d.id as delivery_id', 'd.warehouse_id', 'd.status', 'l.id as line_id'])
+      .where('d.source_sales_invoice_id', '=', first.body.id)
+      .executeTakeFirstOrThrow();
+    expect({ warehouse: delivery.warehouse_id, status: delivery.status }).toEqual({ warehouse: van.body.id, status: 'confirmed' });
+    await waitForProcessed('sales.delivery.confirmed', delivery.delivery_id);
+    expect(await onHandByLocation(variantId, van.body.id)).toEqual({ DEFAULT: 15 });
+
+    const receipt = await db
+      .selectFrom('payment_allocations as a')
+      .innerJoin('payments_received as p', 'p.id', 'a.payment_received_id')
+      .select(['p.status', 'p.treasury_id', 'p.amount_amount', 'p.payment_method', 'a.allocated_amount_amount'])
+      .where('a.sales_invoice_id', '=', first.body.id)
+      .executeTakeFirstOrThrow();
+    expect(receipt).toEqual({ status: 'posted', treasury_id: box, amount_amount: '6000', payment_method: 'cash', allocated_amount_amount: '6000' });
+    await waitForProcessed('sales.sales_invoice.posted', first.body.id);
+
+    // A sellable return goes back on the van; a damaged one to the van's damaged location.
+    const back = async (quantity: number, condition: string) => {
+      const created = await request(server)
+        .post('/sales-returns')
+        .set(...auth)
+        .send({ deliveryId: delivery.delivery_id, returnDate: '2026-11-30', lines: [{ deliveryLineId: delivery.line_id, quantityReturned: quantity, condition }] })
+        .expect(status(201));
+      await request(server).post(`/sales-returns/${created.body.id}/confirm`).set(...auth).expect(status(201));
+      await waitForProcessed('sales.sales_return.confirmed', created.body.id);
+    };
+    await back(1, 'sellable');
+    await back(1, 'damaged');
+    expect(await onHandByLocation(variantId, van.body.id)).toEqual({ DEFAULT: 16, DAMAGED: 1 });
+
+    // An office user may sell from the van too — it counts for the van's rep, never another.
+    const other = await request(server).post('/sales-reps').set(...auth).send({ code: `SO-${s}`, name: `آخر ${s}` }).expect(status(201));
+    const mismatch = await request(server)
+      .post('/sales-invoices')
+      .set(...auth)
+      .send({
+        customerId: customer.body.id,
+        warehouseId: van.body.id,
+        salesRepId: other.body.id,
+        directLines: [{ productVariantId: variantId, quantity: 1, unitPrice: egp('2000'), taxRuleIds: [] }],
+      })
+      .expect(422);
+    expect(mismatch.body.code).toBe('VAN_SALE.REP_MISMATCH');
   });
 });

@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { computeDocumentTaxes, toSnapshot, totalsToDto } from '../../../../shared/taxes/document-taxes';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
+import { vanByWarehouse } from '../../../../shared/vans/rep-vans';
 import {
   SALES_INVOICE_REPOSITORY,
   type SalesInvoiceRepository,
@@ -242,13 +243,23 @@ export class SalesInvoicesService {
           notes: string | null | undefined;
         }[];
 
+        // Migration 0158: a sale from a rep's van is made on the spot, like a POS sale — its own order and its own
+        // delivery out of the van, whatever the order / delivery switches say — and it counts for the van's rep.
+        const van = usingDirectPath && input.warehouseId ? await vanByWarehouse(trx, input.warehouseId) : null;
+        if (van && input.salesRepId !== undefined && input.salesRepId !== van.salesRepId) {
+          throw new BusinessRuleError(`A sale from van "${van.warehouseName}" counts for its rep "${van.salesRepName}".`, {
+            code: 'VAN_SALE.REP_MISMATCH',
+            params: { van: van.warehouseName, rep: van.salesRepName },
+          });
+        }
+
         if (usingDirectPath) {
           const salesOrdersEnabled = await this.featureAvailability.isEnabled(
             trx,
             schema,
             FEATURE_KEYS.SALES_SALES_ORDERS,
           );
-          if (salesOrdersEnabled) {
+          if (salesOrdersEnabled && !van) {
             throw new BusinessRuleError(
               'Sales Orders is enabled for this tenant — create a sales order first, then invoice it.',
               { code: 'SALES_INVOICE.SALES_ORDERS_REQUIRED' },
@@ -261,8 +272,8 @@ export class SalesInvoicesService {
               customerId: input.customerId!,
               // The internal order (and so the invoice) belongs to the warehouse's branch.
               branchId: input.warehouseId ? await resolveBranchId(trx, { warehouseId: input.warehouseId }) : null,
-              // The internal order carries the invoice's rep (same defaulting).
-              salesRepId: input.salesRepId,
+              // The internal order carries the invoice's rep (same defaulting); a van sale, the van's rep.
+              salesRepId: van ? van.salesRepId : input.salesRepId,
               lines: input.directLines!.map((line) => ({
                 productVariantId: line.productVariantId,
                 quantity: line.quantity,
@@ -425,7 +436,7 @@ export class SalesInvoicesService {
           schema,
           FEATURE_KEYS.SALES_DELIVERIES,
         );
-        if (!deliveriesEnabled) {
+        if (!deliveriesEnabled || van) {
           // Guard against double-delivering: the direct-invoicing path's
           // freshly-created order is always undelivered, but the
           // existing-salesOrderId path can be handed an order that was
@@ -504,7 +515,7 @@ export class SalesInvoicesService {
           salesChannelId: input.salesChannelId ?? null,
           externalReference: input.externalReference ?? null,
           // As given, else the order's rep, else the customer's default (migration 0110).
-          salesRepId: await resolveSalesRepId(trx, input.salesRepId, orderSalesRepId ?? customer?.sales_rep_id ?? null),
+          salesRepId: van ? van.salesRepId : await resolveSalesRepId(trx, input.salesRepId, orderSalesRepId ?? customer?.sales_rep_id ?? null),
         });
 
         const createdLines = [];
@@ -566,7 +577,7 @@ export class SalesInvoicesService {
     schema: string,
     actorUserId: string | null,
     /** Passed by the controller only (a user posting) — POS sales are paid in full and skip it. */
-    creditCheck?: { canOverride: boolean },
+    creditCheck?: { canOverride: boolean; /** «Collect now» (migration 0158): only the unpaid rest uses credit. */ paidNow?: Money },
     /** Passed by the controller only: the settings hub's sales limits. */
     limits?: { permissions: readonly string[] },
   ): Promise<SalesInvoiceWithLines> {
@@ -590,7 +601,8 @@ export class SalesInvoicesService {
     if (limits) await this.limits.assert(db, await this.limitsDocument(db, existing, schema), limits.permissions);
     if (creditCheck) {
       const order = await this.salesOrderRepo.findById(db, existing.salesOrderId);
-      if (order) await this.customerCredit.assertWithinLimit(db, order.customerId, totals.totalAmount, creditCheck.canOverride);
+      const onCredit = creditCheck.paidNow ? totals.totalAmount.subtract(creditCheck.paidNow) : totals.totalAmount;
+      if (order && onCredit.isPositive()) await this.customerCredit.assertWithinLimit(db, order.customerId, onCredit, creditCheck.canOverride);
     }
 
     return withTransaction(db, async (trx) => {

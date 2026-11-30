@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateSalesInvoiceDto, SalesInvoiceDto, SalesInvoiceRegisterPageDto, SalesInvoiceRegisterRowDto, SalesInvoiceWithLinesDto } from '@erp-platform/contracts';
+import type { CreateSalesInvoiceDto, SalesInvoiceDto, SalesInvoiceRegisterPageDto, SalesInvoiceRegisterRowDto, SalesInvoiceWithLinesDto, PostSalesInvoiceDto } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 
@@ -46,12 +46,18 @@ export function useCreateSalesInvoice() {
 function useStatusTransition(action: 'post' | 'cancel') {
   const queryClient = useQueryClient();
   return useMutation({
+    // A post may carry «collect now» (migration 0158): the receipt made in the same step.
     // post() actually returns a SalesInvoiceWithLinesDto and cancel() a plain
     // SalesInvoiceDto (per the controller) — typed here as the narrower
     // SalesInvoiceDto, which both responses satisfy structurally, since only
     // id/salesOrderId/status are read from the result.
-    mutationFn: (id: string) => apiPost<SalesInvoiceDto>(`/sales-invoices/${id}/${action}`),
+    mutationFn: (input: string | { id: string; body: PostSalesInvoiceDto }) =>
+      typeof input === 'string'
+        ? apiPost<SalesInvoiceDto>(`/sales-invoices/${input}/${action}`)
+        : apiPost<SalesInvoiceDto>(`/sales-invoices/${input.id}/${action}`, input.body),
     onSuccess: (data) => {
+      // A collected invoice also changed the receipts and the customer's balance.
+      queryClient.invalidateQueries({ queryKey: ['payments-received'] });
       queryClient.invalidateQueries({ queryKey: LIST_KEY });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices', data.id] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices', 'by-so', data.salesOrderId] });

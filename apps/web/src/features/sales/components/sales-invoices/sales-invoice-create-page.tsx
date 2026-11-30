@@ -34,11 +34,14 @@ import {
   Textarea,
   toast,
   useHasFeature,
+  useHasPermission,
 } from '@erp-platform/ui';
 import { CheckCircle2, FileWarning, Info } from 'lucide-react';
 
 import { useCustomFieldDefinitions } from '../../../settings/queries';
 import { useWarehouses } from '../../../inventory/api/warehouses/queries';
+import { useMyVan } from '../../../inventory/api/vans/queries';
+import { INV } from '../../../../lib/permissions';
 import { useCustomer, useCustomerCreditCheck, useHasCustomers } from '../../api/customers/queries';
 import { CreditLimitCallout, confirmCreditLimit, isCreditBlocked } from '../../lib/credit-limit';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
@@ -157,8 +160,13 @@ export function SalesInvoiceCreatePage() {
   const actions = useSalesInvoiceActions();
   const salesOrdersEnabled = useHasFeature(FEATURE_KEYS.SALES_SALES_ORDERS);
   const deliveriesEnabled = useHasFeature(FEATURE_KEYS.SALES_DELIVERIES);
-  const directMode = !salesOrdersEnabled;
-  const needsWarehouse = !deliveriesEnabled;
+  // Migration 0158: a rep with a van sells on the spot from it — direct, from his van, whatever the switches say.
+  const vansOn = useHasFeature(FEATURE_KEYS.SALES_VANS);
+  const canUseVan = useHasPermission(INV.vanUse);
+  const { data: myVan } = useMyVan(vansOn && canUseVan);
+  const vanMode = Boolean(myVan);
+  const directMode = !salesOrdersEnabled || vanMode;
+  const needsWarehouse = !deliveriesEnabled || vanMode;
 
   const { data: salesOrders, isLoading: ordersLoading } = useSalesOrders();
   // Direct mode only needs to know there is a customer to pick (the picker searches the server, gap #59).
@@ -236,10 +244,12 @@ export function SalesInvoiceCreatePage() {
     if (initial) form.setValue('salesOrderId', initial.id);
   }, [directMode, invoiceableOrders, requestedOrderId, form]);
   useEffect(() => {
-    if (needsWarehouse && !form.getValues('warehouseId') && warehouses?.[0]) {
+    if (myVan) {
+      form.setValue('warehouseId', myVan.warehouseId);
+    } else if (needsWarehouse && !form.getValues('warehouseId') && warehouses?.[0]) {
       form.setValue('warehouseId', warehouses[0].id);
     }
-  }, [needsWarehouse, warehouses, form]);
+  }, [needsWarehouse, warehouses, form, myVan]);
 
   const selectedSalesOrderId = form.watch('salesOrderId');
   const selectedCustomerId = form.watch('customerId');
@@ -479,9 +489,11 @@ export function SalesInvoiceCreatePage() {
                 <div className="flex items-start gap-2.5 rounded-xl border border-info/20 bg-info-soft px-4 py-3 text-[13px] text-info">
                   <Info className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    {directMode
-                      ? t('sales.salesInvoices.directHint')
-                      : t('sales.salesInvoices.fromOrderHint')}
+                    {vanMode
+                      ? t('vans.sale.vanHint', { van: myVan?.warehouseName ?? '' })
+                      : directMode
+                        ? t('sales.salesInvoices.directHint')
+                        : t('sales.salesInvoices.fromOrderHint')}
                   </span>
                 </div>
 
@@ -525,13 +537,18 @@ export function SalesInvoiceCreatePage() {
                     <WhenFeature feature="sales.reps">
                       <div className="grid content-start gap-2">
                         <Label>{t('salesReps.field')}</Label>
-                        <SalesRepSelect
-                          value={salesRepId}
-                          onChange={(id) => {
-                            setRepTouched(true);
-                            setSalesRepId(id);
-                          }}
-                        />
+                        {myVan ? (
+                          // A van sale always counts for the van's rep (the server sets it).
+                          <Input value={myVan.salesRepName} disabled />
+                        ) : (
+                          <SalesRepSelect
+                            value={salesRepId}
+                            onChange={(id) => {
+                              setRepTouched(true);
+                              setSalesRepId(id);
+                            }}
+                          />
+                        )}
                       </div>
                     </WhenFeature>
                     {activeChannels.length > 0 ? (
@@ -617,7 +634,7 @@ export function SalesInvoiceCreatePage() {
                         render={({ field }) => (
                           <FormItem>
                             <FormLabel>{t('documents.warehouse')}</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value ?? ''}>
+                            <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={vanMode}>
                               <FormControl>
                                 <SelectTrigger>
                                   <SelectValue placeholder={t('documents.selectPlaceholder')} />
@@ -631,7 +648,7 @@ export function SalesInvoiceCreatePage() {
                                 ))}
                               </SelectContent>
                             </Select>
-                            <FormDescription>{t('documents.warehouseHint')}</FormDescription>
+                            <FormDescription>{vanMode ? t('vans.sale.fromVanHint') : t('documents.warehouseHint')}</FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -45,6 +45,7 @@ import { LineTaxesNote } from '../../../../components/taxes/line-taxes-note';
 import { taxTotalsRowsFromDto } from '../../../../components/taxes/tax-totals';
 import { SALES_INVOICE_STATUS_VARIANT, SALES_INVOICES_PATH, salesInvoiceStatusLabelKey } from './sales-invoice-status';
 import { useSalesInvoiceActions } from './use-sales-invoice-actions';
+import { CollectNowDialog } from './collect-now-dialog';
 import { QuantityWithUnit } from '../../../../components/product/unit-select';
 import { PrintButton } from '../../../../components/printing/print-button';
 import { useSalesRepName } from '../sales-reps/sales-rep-select';
@@ -91,6 +92,7 @@ export function SalesInvoiceDetailsPage() {
   const money = registerRows?.find((row) => row.id === id);
   const salesRepName = useSalesRepName(invoice?.salesRepId);
   const { data: settings } = useTenantSettings();
+  const [collectOpen, setCollectOpen] = useState(false);
 
   const quantityTotal = useMemo(
     () => (invoice?.lines ?? []).reduce((sum, line) => sum + line.quantityInvoiced, 0),
@@ -272,6 +274,34 @@ export function SalesInvoiceDetailsPage() {
                       {t('sales.salesInvoices.post')}
                     </Button>
                   </Can>
+                  {/* «Collect now» (migration 0158): post and take the money in one step; only the rest uses credit. */}
+                  <Can permission={SALES.invoicesPost}>
+                    <Can permission={SALES.paymentsPost}>
+                      <Button
+                        variant="outline"
+                        disabled={actions.isPending || limitsBlocked}
+                        onClick={async () => {
+                          if (!(await confirmSalesLimits(limitsCheck, t))) return;
+                          setCollectOpen(true);
+                        }}
+                      >
+                        <Wallet />
+                        {t('collectNow.button')}
+                      </Button>
+                    </Can>
+                  </Can>
+                  {collectOpen ? (
+                    <CollectNowDialog
+                      open={collectOpen}
+                      onOpenChange={setCollectOpen}
+                      totalMinorUnits={invoice.totalAmount.amountMinorUnits}
+                      currency={currency}
+                      busy={actions.isPending}
+                      onConfirm={async (collect) => {
+                        if (await actions.post(invoice.id, { confirm: false, collect })) setCollectOpen(false);
+                      }}
+                    />
+                  ) : null}
                 </>
               ) : null}
               {canCollect ? (

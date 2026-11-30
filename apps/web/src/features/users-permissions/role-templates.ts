@@ -20,6 +20,8 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   // No 'sales.view_all': a rep sees only their own customers and documents (gap #61).
   // 'inventory.van.use' (migration 0158): a rep with a van requests its loads and confirms them.
   { key: 'salesperson', permissionKeys: ['sales.view', 'sales.create', 'sales.orders.confirm', ...INVENTORY_READ, 'inventory.van.use'] },
+  // Migration 0158: a van rep sells on the spot from his van, posts the invoice and collects with it; own records only.
+  { key: 'vanRep', permissionKeys: ['sales.view', 'sales.create', 'sales.invoices.post', 'sales.payments.post', ...INVENTORY_READ, 'inventory.van.use'] },
   // Receipts and cheques only — no invoice posting (gap #57).
   { key: 'collector', permissionKeys: ['sales.view', 'sales.view_all', 'sales.payments.post'] },
   {

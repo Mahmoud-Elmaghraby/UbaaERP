@@ -1,8 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import {
   salesInvoiceSchema,
   salesInvoiceWithLinesSchema,
   createSalesInvoiceSchema,
+  postSalesInvoiceSchema,
+  type PostSalesInvoiceDto,
   type SalesInvoiceDto,
   type SalesInvoiceWithLinesDto,
   type CreateSalesInvoiceDto,
@@ -19,6 +21,12 @@ import { RequirePermissions } from '../../../shared/auth/require-permissions.dec
 import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { SalesInvoicesService } from '../application/services/sales-invoices.service';
+import { SalesInvoiceCollectService } from '../application/services/sales-invoice-collect.service';
+import { assertFeatureOn } from '../../../shared/auth/assert-feature-on';
+import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
+import { INVENTORY_PERMISSIONS } from '../../../shared/auth/inventory-permissions';
+import { vanByWarehouse, vanOfUser } from '../../../shared/vans/rep-vans';
+import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { SalesRegisterService } from '../application/services/sales-register.service';
 import type { SalesInvoiceRegisterRowDto, SalesLimitsCheckDto } from '@erp-platform/contracts';
 import { SalesEventPublisher } from '../infrastructure/events/sales-event-publisher';
@@ -60,6 +68,7 @@ export class SalesInvoicesController {
     private readonly connections: TenantConnectionManager,
     private readonly events: SalesEventPublisher,
     private readonly register: SalesRegisterService,
+    private readonly collect: SalesInvoiceCollectService,
   ) {}
 
   /**
@@ -145,10 +154,12 @@ export class SalesInvoicesController {
     @Body(new ZodValidationPipe(createSalesInvoiceSchema)) body: CreateSalesInvoiceDto,
   ): Promise<SalesInvoiceWithLinesDto> {
     const db = this.connections.getClient(schema);
+    const warehouseId = await this.vanSaleWarehouse(db, user, body);
     const invoice = await this.service.create(
       db,
       {
         ...body,
+        warehouseId,
         lines: body.lines?.map((line) => ({
           ...line,
           unitPrice: line.unitPrice ? moneyFromDto(line.unitPrice) : undefined,
@@ -181,8 +192,21 @@ export class SalesInvoicesController {
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(postSalesInvoiceSchema)) body: PostSalesInvoiceDto,
   ): Promise<SalesInvoiceWithLinesDto> {
     const db = this.connections.getClient(schema);
+    // «Collect now» (migration 0158 design): the receipt is the collector's work, so it needs that key too.
+    if (body?.collect) {
+      if (!user.permissions.includes(S.paymentsPost)) {
+        throw new ForbiddenException(`Missing required permission(s): ${S.paymentsPost}.`);
+      }
+      if (body.collect.paymentMethod === 'check') assertFeatureOn(user, FEATURE_KEYS.CHEQUES);
+      const invoice = await this.collect.postAndCollect(db, id, schema, { userId: user.sub, permissions: user.permissions }, {
+        ...body.collect,
+        amount: moneyFromDto(body.collect.amount),
+      });
+      return invoiceWithLinesToDto(invoice);
+    }
     const invoice = await this.service.post(
       db,
       id,
@@ -218,5 +242,27 @@ export class SalesInvoicesController {
     const db = this.connections.getClient(schema);
     await this.service.delete(db, id);
     this.events.publish('sales_invoice', 'deleted', { schema, entityId: id, actorUserId: user.sub });
+  }
+
+  /**
+   * Migration 0158: a direct invoice from a rep's van needs the vans switch on, and a rep who holds a van sells
+   * directly only from it (no warehouse given → his van). Orders for later delivery from a warehouse stay open to him.
+   */
+  private async vanSaleWarehouse(
+    db: ReturnType<TenantConnectionManager['getClient']>,
+    user: JwtAccessPayload,
+    body: CreateSalesInvoiceDto,
+  ): Promise<string | undefined> {
+    if (body.salesOrderId) return body.warehouseId ?? undefined;
+    const ownVan = user.permissions.includes(INVENTORY_PERMISSIONS.vanUse) ? await vanOfUser(db, user.sub) : null;
+    const warehouseId = body.warehouseId ?? ownVan?.warehouseId ?? undefined;
+    if (ownVan && warehouseId !== ownVan.warehouseId) {
+      throw new BusinessRuleError(`A rep with a van sells directly from his van "${ownVan.warehouseName}".`, {
+        code: 'VAN_SALE.OWN_VAN_ONLY',
+        params: { van: ownVan.warehouseName },
+      });
+    }
+    if (warehouseId && (await vanByWarehouse(db, warehouseId))) assertFeatureOn(user, FEATURE_KEYS.SALES_VANS);
+    return warehouseId;
   }
 }
