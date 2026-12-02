@@ -331,6 +331,19 @@ export class StockAvailabilityChecker {
       .where('event_type', 'in', ['sales.delivery.confirmed', 'purchases.purchase_return.confirmed'])
       .where('status', '<>', 'processed')
       .where(sql<boolean>`payload->'metadata'->>'warehouseId' = ${warehouseId}`)
+      // An event whose stock movement Inventory already committed (it is being marked processed, or another listener of
+      // it failed and it waits for a retry) is in the stock levels already: counting it again refused sales with stock
+      // on the shelf (simulation 2026-12-02: "requested 12, available -24" on a van holding 24). The item locks taken
+      // above and by the listener make this read consistent. Looked up through the (variant, warehouse) index.
+      .where(
+        sql<boolean>`NOT EXISTS (
+          SELECT 1 FROM stock_movements m
+           WHERE m.product_variant_id = (outbox_events.payload->'metadata'->'lines'->0->>'productVariantId')::uuid
+             AND m.warehouse_id = ${warehouseId}
+             AND m.reference_type = CASE outbox_events.event_type WHEN 'sales.delivery.confirmed' THEN 'delivery' ELSE 'purchase_return' END
+             AND m.reference_id = (outbox_events.payload->>'entityId')::uuid
+        )`,
+      )
       .execute();
     const wanted = new Set(variantIds);
     const byVariant = new Map<string, number>();

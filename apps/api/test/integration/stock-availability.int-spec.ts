@@ -116,6 +116,30 @@ describe('Stock availability at confirm + background operations (integration, re
     ).resolves.toBeUndefined();
   });
 
+  it('counts a confirmed delivery waiting in the outbox once — not again once its movement is in (simulation 2026-12-02)', async () => {
+    const goods = await createProduct();
+    await stock.recordMovement(db, { productVariantId: goods, locationId, movementType: 'in', quantity: 10, unitCost: Money.fromMinorUnits(100n, 'EGP') });
+    const outbox = new KyselyOutboxEventRepository();
+    const deliveryId = randomUUID();
+    const event = await outbox.create(db, {
+      eventType: 'sales.delivery.confirmed',
+      payload: { entityType: 'delivery', entityId: deliveryId, metadata: { warehouseId, lines: [{ productVariantId: goods, quantity: 6 }] } },
+    });
+    const need = (quantity: number) =>
+      checker.assertAvailable(db, warehouseId, [{ productVariantId: goods, quantity }], { blockExpired: true, errorCode: 'DELIVERY.INSUFFICIENT_STOCK' });
+    try {
+      // Not moved yet: 10 on hand − 6 promised.
+      await expect(need(5)).rejects.toMatchObject({ data: { shortages: [expect.objectContaining({ available: 4 })] } });
+      // Inventory moved it; the event is still being marked processed: 4 on hand, nothing more promised.
+      await stock.recordMovement(db, { productVariantId: goods, locationId, movementType: 'out', quantity: 6, referenceType: 'delivery', referenceId: deliveryId });
+      await sql`UPDATE outbox_events SET status = 'processing', claimed_at = now() WHERE id = ${event.id}`.execute(db);
+      await expect(need(4)).resolves.toBeUndefined();
+      await expect(need(5)).rejects.toMatchObject({ data: { shortages: [expect.objectContaining({ available: 4 })] } });
+    } finally {
+      await sql`UPDATE outbox_events SET status = 'processed' WHERE id = ${event.id}`.execute(db);
+    }
+  });
+
   it('counts only unexpired lots for sales, all lots for purchase returns, and checks picked lots', async () => {
     const variant = await createProduct('lot');
     for (const [lotNumber, expiry, quantity] of [

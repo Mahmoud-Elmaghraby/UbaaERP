@@ -9,8 +9,14 @@ import { formatArMessage } from '../../../errors/error-messages.ar';
 
 /** How often to poll every tenant's outbox_events table. */
 const POLL_INTERVAL_MS = 5000;
-/** Rows claimed per tenant per tick — a soft cap so one very backed-up tenant can't starve the rest within a single tick. */
+/** Rows claimed per round trip. */
 const BATCH_SIZE = 20;
+/**
+ * A backed-up tenant keeps claiming batches within one tick until its queue is empty or this much time went by — so a
+ * busy day drains in seconds (the 2026-12-02 simulation: one batch per 5 s capped a tenant at 4 events/s and the
+ * outbox lagged 3-4 minutes behind a morning of van sales), while one tenant still can't starve the rest of a tick.
+ */
+const TENANT_BUDGET_MS = 2000;
 /** A row is marked permanently 'failed' (not retried again) once it has failed this many times. */
 /** With the back-off of migration 0087 (10 s doubling, capped at 1 h) this is about 4.5 hours of retries. */
 const MAX_ATTEMPTS = 12;
@@ -122,8 +128,19 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
 
   private async processTenant(schemaName: string): Promise<void> {
     const db = this.connections.getClient(schemaName);
-    const claimed = await this.repository.claimPending(db, BATCH_SIZE);
+    const started = Date.now();
+    for (;;) {
+      const claimed = await this.repository.claimPending(db, BATCH_SIZE);
+      await this.dispatchBatch(db, schemaName, claimed);
+      if (claimed.length < BATCH_SIZE || Date.now() - started >= TENANT_BUDGET_MS) return;
+    }
+  }
 
+  private async dispatchBatch(
+    db: ReturnType<TenantConnectionManager['getClient']>,
+    schemaName: string,
+    claimed: Awaited<ReturnType<OutboxEventRepository['claimPending']>>,
+  ): Promise<void> {
     for (const event of claimed) {
       try {
         const payload = event.payload as unknown as DomainEventPayload & { occurredAt: string };

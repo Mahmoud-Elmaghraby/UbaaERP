@@ -18,6 +18,7 @@ Read this folder first in any new Claude account or session, or when a new devel
 | 9 | [07-decisions-log.md](07-decisions-log.md) | The user's decisions, with dates |
 | 10 | [08-dev-ops-delivery.md](08-dev-ops-delivery.md) | Dev setup, demo server, desktop installer, cloud test harness, how changes reach the PC |
 | 11 | [09-roadmap-backlog.md](09-roadmap-backlog.md) | What comes next, the backlog, open questions |
+| 12 | [10-simulation-report.md](10-simulation-report.md) | Two-month whole-program simulation of Alomda: defects fixed, weak points, numbers |
 | 12 | [`../claude-context/`](../claude-context/) | Older history, Aug to Nov 12: module research and status docs, plus a copy of the old project docs |
 
 ## Current state (2026-11-28)

@@ -1,0 +1,106 @@
+# 10 — Whole-program simulation of Alomda (roadmap item 5) — report
+
+Run 2026-12-02 (owner's go-ahead the same day: two months, volumes assumed by Claude). Purpose, in the owner's words: not
+just a simulation but finding the defects and weak points before the client meets them.
+
+## What was run
+
+- **Tenant** `alomda_sim4` on the local machine (never the demo server), built by `db:simulate`-style generator
+  `apps/api/src/database/simulation/` through the real HTTP API: `sim-setup.ts` (master data), `sim-days.ts` (the
+  days), `sim-checks.ts` (the checks), `simulate.command.ts` (CLI: `--phase setup|days|check`). The API ran with a
+  simulated clock (`sim-clock.cjs`, launch config `api-sim`, port 4020) so every document carries its business day.
+- **Company**: 3 branches with a warehouse each, 400 lot-tracked items (piece / box / carton), 40 suppliers, 1,500
+  shops + 30 wholesale customers, 12 reps with vans (each logged in as himself), 3 trucks, 15 drivers (their own
+  logins), 80 employees, 5 accountants working in parallel (`acc1-5`).
+- **Period**: 2026-10-01 → 2026-11-30, Fridays off: 52 working days, plus 2026-12-01 as the after-fixes measurement.
+- **Each day**: purchases with lots → goods in; branch transfers; van loads (rep requests, storekeeper dispatches, rep
+  receives); ~205 rep van sales with «collect now»; ~77 wholesale orders → delivery notes → truck trips (driver out,
+  per-delivery marks, return) → invoices from the order; receipts (cash / transfer / cheques — collected when due, ~5%
+  bounce and are re-presented); supplier payments; ~55 expense vouchers; fuel from the driver's custody or on a
+  station's account; maintenance; daily rent generation + posting; sales returns (30% damaged); evening van
+  settlements (shortages charged to the rep); cash to the bank. Month end: station bills, a Giza stocktake, the
+  commission sheet, payroll (November: reversed and redone). One-offs: an employee loan, a leave, a credit-limit
+  breach, a posted invoice voided, a rent month voided.
+
+### Volumes produced (alomda_sim4)
+
+| Document | Count | Document | Count |
+|---|---|---|---|
+| Sales invoices | 14,578 (7,289 + 7,287 posted) | Receipts | 12,592 (266 by cheque) |
+| Sales orders / delivery notes | 14,582 / 14,582 | Sales returns | 732 |
+| Purchase invoices | 773 | Supplier payments | 424 |
+| Stock transfers (incl. van loads) | 869 | Van settlements | 624 |
+| Treasury vouchers | 3,168 | Truck trips | 284 |
+| Fuel fill-ups / maintenance | 353 / 26 | Journal entries | 48,973 |
+| Stock movements | 165,619 | Outbox events | 65,686 |
+
+≈ 93,000 API calls. **Note**: counts match the agreed plan, but sales *value* came out ≈ 153M EGP a month, not the
+assumed ~30M — the generator's wholesale carton prices were too high. It changes no finding below (they are about
+logic and timing), but the money totals are not Alomda-sized.
+
+## Result of the checks
+
+Weekly and month-end checks (`checks.jsonl` in the run's out dir): trial balance balanced every time; no outbox event
+failed in two months; after the last day (in-transit transfers received) **every control account equals its
+sub-ledger to the piastre**: inventory 77,266,334.10 = stock value; customers 71,384,910.86; suppliers
+166,990,421.45; notes receivable 14,187,817.94; banks 64,376,843.33; cash boxes 402,420.27; custodies 321,264.00;
+employee advances 11,930.82; salaries payable 0. The weekly inventory differences (14,782 → 162,672) were exactly the
+damaged returns travelling from the vans to the branch damaged locations, waiting for the storekeeper (see note 4).
+
+## Defects found and fixed (each with a test that fails before the fix)
+
+1. **Delivery FEFO lots round-tripped through the line unit (serious).** `sales/application/services/deliveries.service.ts`
+   confirm(): planned lots were stored in the line's unit rounded to 4 decimals and converted back for Inventory
+   (80 pieces / 48 = 1.6667 carton → 80.0016). Every carton / box line split over two lots left dust in the lots;
+   within two days deliveries failed in the outbox ("requested 240.0048, available 240"), confirms returned HTTP 500
+   (a dust lot rounding to 0), transfers and van loads were refused with stock on the shelf, and confirmed deliveries
+   never moved their stock. Fix: Inventory receives the planned base quantities. Test: e2e
+   `delivery-fefo-lots` "a box line split over two lots moves whole pieces".
+2. **Outbox dispatcher capped at 4 events/s per tenant.** One batch of 20 per 5-second tick: after a morning of ~205 rep
+   invoices the queue took ~220 s to drain, so stock and journal entries lagged minutes behind at peak and goods just
+   bought weren't loadable. Fix: `shared/outbox/application/services/outbox-dispatcher.service.ts` keeps claiming
+   batches within a tick while they come back full, up to 2 s per tenant (fairness kept). Unit test
+   `outbox-dispatcher.service.spec.ts`.
+3. **Stock check counted a delivery twice while its outbox event was being marked processed.** The availability checker
+   subtracts every not-yet-processed delivery event, but Inventory commits the movement before the dispatcher marks
+   the event processed (and an event whose other listener failed stays pending with its movement in): a rep with 24
+   on the van was refused 12 ("available -24"). Fix: `shared/catalog/stock-availability-checker.ts` skips events whose
+   movement exists (same item locks on both sides). Integration test in `stock-availability.int-spec.ts`.
+
+**Measured on the same workload** (2026-12-01, API with the three fixes vs the 52-day average without):
+outbox drain after the reps' sales 70 s instead of ~220 s; a whole simulated day 154 s instead of ~350 s; 0 failures.
+
+## Weak points — need a decision or their own task
+
+| # | Finding | Evidence | Suggestion |
+|---|---|---|---|
+| W1 | **Credit limits silently not enforced by default** (`sales.creditLimitMode` = 'off'): a limit typed on the customer card does nothing | a rep without the override posted 20,000 on credit to a 15,000-limit shop (2026-10-22) | default to 'warn' when a customer has a limit, or show «limits are off» on the customer form; Alomda's onboarding must set 'block' / 'warn' |
+| W2 | **Logins are CPU-heavy**: `bcryptjs` (pure JS, 12 rounds) on the event loop | 3,017 logins avg 1.5 s, max 4.2 s (5.9 s avg at the first burst); other requests wait meanwhile | native bcrypt / argon2 off the event loop (new dependency → decision) |
+| W3 | **Big stock documents are slow and hold the item locks for their whole length** (per-line FEFO plan + movement queries in one transaction) | 400-line branch transfer post 48 s; van-load dispatch avg 1.9 s / receive 1.9 s (max 5.4 s) for ~70 lines | batch the per-line queries; its own task |
+| W4 | Outbox still ~70 s at peak after fix 2 | 2026-12-01 | profile the listeners (per-event cost), not urgent |
+| W5 | A delivery shows «confirmed» while its stock movement may fail later in the outbox; only the background-operations page shows it | defect 1 | a visible alert on the document / dashboard |
+| W6 | `GET /van-loads/my-van/stock` returns the van's DAMAGED location rows together with the sellable ones | rep stock screen | label or filter them on the rep's screen |
+| W7 | Transfers of damaged returns from the vans wait in transit until a storekeeper receives them — 205 of them piled up in the run | weekly inventory differences | an «in transit» reminder for the storekeeper |
+| W8 | A voided rent month is not regenerated (by design) — the vehicle then shows no rent that month | 2026-11-10 | a «redo this month» action? (owner) |
+| W9 | Lot expiry and in-transit as-of use Postgres' clock / timestamps, documents the app's local date; near midnight Cairo vs UTC they can disagree by a day, and a back-dated transfer is placed on its entry day in historical in-transit | code reading + the simulated clock | small; note for later |
+| W10 | `GET /treasuries` computes balances from all movements: 0.3-3.3 s already | two months of data | watch as data grows |
+
+Confirmed as correct behaviour (no change): a posted invoice can't be cancelled (SALES_INVOICE.NOT_CANCELLABLE) — the
+void is a full return + credit note; returning more than delivered is refused; a payroll reversal creates the
+corrected draft itself (a second «new run» is refused with HR_PAYROLL.NO_EMPLOYEES); a driver's fuel custody needs
+«standing custody» (allowTopUp) to be topped up while it has a balance.
+
+## Run notes / limits
+
+- Postgres' own `now()` / `CURRENT_DATE` are not simulated (created_at, lot expiry, dispatch timestamps are real
+  2026-12-02 times); near-expiry lots were therefore dated mid-December.
+- Tokens expire as the simulated clock jumps, so the run logged in ~3,000 times — the login figures above are a
+  worst case, not daily use.
+- Failures logged by the run: 14 in 52 days — 6 returns of an already-returned line (generator picked the same
+  invoice), 2 refusals from defect 3, 6 station bills (generator bug, bills posted by hand), 1 payroll re-run
+  (generator; corrected draft posted by hand). All in `failures.json`.
+- Restore points every week: `<out>/snapshots/alomda_sim4-<day>.dump` (pg_dump -Fc) + `state-<day>.json`.
+- `alomda_sim4` stays as a demo company with two months of history (owner `owner@alomda-sim.local`). Earlier partial
+  tenants `alomda_sim`, `alomda_sim2`, `alomda_sim3` were dropped on the owner's word (2026-12-02).
+- Not done: a stress test on a separate staging server (roadmap item 5's second half) and the parallel run with the
+  client's real data (the recommended next step before go-live).

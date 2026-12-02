@@ -160,6 +160,35 @@ describe('FEFO lots on the delivery (e2e)', () => {
     expect(JSON.stringify(print.body)).toContain('2027-01-31');
   });
 
+  it('a box line split over two lots moves whole pieces: no dust left in the lots (simulation 2026-12-02)', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const { s, variantId, warehouseId, customerId } = await stockedItem('U');
+    await setToggle('sales.sales_orders', true);
+    await setToggle('sales.deliveries', true);
+    const productId = (await db.selectFrom('product_variants').select('product_id').where('id', '=', variantId).executeTakeFirstOrThrow()).product_id;
+    const box = await request(server).post('/units-of-measure').set(...auth).send({ name: `علبة 3 ${s}`, symbol: `ع3${s}` }).expect(201);
+    await request(server).put(`/products/${productId}/units`).set(...auth).send({ units: [{ unitOfMeasureId: box.body.id, factor: 3 }] }).expect(200);
+
+    const order = await request(server)
+      .post('/sales-orders')
+      .set(...auth)
+      .send({ customerId, lines: [{ productVariantId: variantId, unitOfMeasureId: box.body.id, quantity: 2, unitPrice: egp('6000') }] })
+      .expect(201);
+    await request(server).post(`/sales-orders/${order.body.id}/confirm`).set(...auth).expect(201);
+    const delivery = await request(server)
+      .post('/deliveries')
+      .set(...auth)
+      .send({ salesOrderId: order.body.id, warehouseId, lines: [{ salesOrderLineId: order.body.lines[0].id, quantityDelivered: 2 }] })
+      .expect(201);
+    await request(server).post(`/deliveries/${delivery.body.id}/confirm`).set(...auth).expect(201);
+
+    // 2 boxes = 6 pieces: all 4 of A (1.3333 boxes on the line) and 2 of B — exactly, not 3.9999 + 2.0001.
+    await waitForProcessed('sales.delivery.confirmed', delivery.body.id);
+    expect(await lotOnHand(variantId, `A-${s}`)).toBe(0);
+    expect(await lotOnHand(variantId, `B-${s}`)).toBe(8);
+  });
+
   it('a direct sales invoice (orders and deliveries off): its own delivery carries the lots, and the invoice print shows them when set', async () => {
     const server = app.getHttpServer();
     const auth = authHeader(owner);

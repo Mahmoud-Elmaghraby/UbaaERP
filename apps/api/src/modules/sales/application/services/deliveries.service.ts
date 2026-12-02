@@ -284,8 +284,13 @@ export class DeliveriesService {
         lines.map((line) => ({ productVariantId: line.productVariantId, quantity: toBase(line.quantityDelivered, line.unitFactor), lots: line.lots })),
         { blockExpired: true },
       );
+      // Inventory takes the planned lots in base units as planned. The line keeps them in its own unit for show; a
+      // carton line split over lots (80 of 240 pieces = 1.6667 cartons) must not round-trip back to 80.0016 pieces,
+      // or every split leaves dust in the lots and later deliveries fail (whole-program simulation, 2026-12-02).
+      const baseLotsByIndex = new Map<number, { lotNumber: string; quantity: number }[]>();
       for (const [index, baseLots] of planned) {
         const line = lines[index]!;
+        baseLotsByIndex.set(index, baseLots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: lot.quantity })));
         line.lots = baseLots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: Math.round((lot.quantity / line.unitFactor) * 10_000) / 10_000 }));
         await this.lines.setLots(trx, line.id, line.lots);
       }
@@ -317,11 +322,11 @@ export class DeliveriesService {
           warehouseId: updated.warehouseId,
           // The cost-of-sales entry belongs to the delivery's own date, not to when the outbox ran.
           deliveryDate: updated.deliveryDate,
-          lines: lines.map((line) => ({
+          lines: lines.map((line, index) => ({
             productVariantId: line.productVariantId,
             // Inventory counts in the product's base unit (a carton line of 2 × 12 → 24).
             quantity: toBase(line.quantityDelivered, line.unitFactor),
-            lots: line.lots.map((lot) => ({ ...lot, quantity: toBase(lot.quantity, line.unitFactor) })),
+            lots: baseLotsByIndex.get(index) ?? line.lots.map((lot) => ({ ...lot, quantity: toBase(lot.quantity, line.unitFactor) })),
           })),
         },
         occurredAt: new Date(),

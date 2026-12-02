@@ -26,7 +26,7 @@
    - fuel through custody.
    - An owned vehicle is a fixed asset; a rented one is a recurring expense.
 4a. **Precious metals** (a gold / silver and accessories shop prospect; design agreed 2026-12-01, see 07): pieces priced by their own weight × the day's karat price + workmanship, a daily price table entered by hand, old gold / silver bought in POS into a scrap stock. An activity switch; after Alomda's work.
-5. **A whole-program simulation of the client's workflow:** order → warehouse delivery with FEFO → invoice → collection. It needs the sales-orders and deliveries switches on in the demo. Then a stress test on a separate staging server.
+5. **A whole-program simulation of the client's workflow:** order → warehouse delivery with FEFO → invoice → collection. It needs the sales-orders and deliveries switches on in the demo. Then a stress test on a separate staging server. **Simulation done 2026-12-02** (two months, local tenant `alomda_sim4`): 3 defects fixed, weak points W1-W10 waiting for decisions — see [10-simulation-report.md](10-simulation-report.md). The staging stress test is still to do.
 6. **Go-live gate** (below), the production server at Tcronix, the client's data import, training.
 
 ## Go-live gate (mandatory before the client's real use)
