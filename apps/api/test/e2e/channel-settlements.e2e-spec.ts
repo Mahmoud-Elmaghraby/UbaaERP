@@ -7,6 +7,7 @@ import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
 import { mustGetTestDatabaseUrl } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * Marketplace settlement (migration 0099): Jumia orders invoiced on the
@@ -19,6 +20,7 @@ describe('Sales channels & marketplace settlements (e2e)', () => {
   let owner: LoggedInSession;
   let db: Kysely<TenantDatabase>;
   const schema = () => process.env.TEST_E2E_TENANT_SCHEMA as string;
+  const toggleKeys = ['sales.channels'];
 
   beforeAll(async () => {
     app = await createE2eApp();
@@ -29,6 +31,19 @@ describe('Sales channels & marketplace settlements (e2e)', () => {
   afterAll(async () => {
     await db.destroy();
     await app.close();
+  });
+
+  // Marketplaces (sales channels) are off by default since 0118: switch it on (serialized with other files that toggle modules).
+  serializeModuleToggles(() => db, toggleKeys);
+  beforeEach(async () => {
+    for (const key of toggleKeys) {
+      await db
+        .insertInto('tenant_feature_toggles')
+        .values({ feature_key: key, enabled: true })
+        .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled: true }))
+        .execute();
+    }
+    owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
   });
 
   /** A posted invoice of `amount` minor units on the channel with the platform order number `ref`. */

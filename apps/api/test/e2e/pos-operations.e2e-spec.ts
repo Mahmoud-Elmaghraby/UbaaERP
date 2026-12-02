@@ -4,6 +4,10 @@ import request from 'supertest';
 import { createE2eApp } from './app';
 import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
+import type { Kysely } from 'kysely';
+import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
+import { mustGetTestDatabaseUrl } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * The till beyond checkout (migration 0113): a sale, its return refunded
@@ -13,17 +17,34 @@ import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 describe('POS operations (e2e)', () => {
   let app: INestApplication;
   let owner: LoggedInSession;
+  let db: Kysely<TenantDatabase>;
   const schema = () => process.env.TEST_E2E_TENANT_SCHEMA as string;
+  const toggleKeys = ['pos'];
   const egp = (minor: number) => ({ amountMinorUnits: String(minor), currency: 'EGP' });
 
   beforeAll(async () => {
     app = await createE2eApp();
     owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
+    db = createTenantKyselyClient(mustGetTestDatabaseUrl(), schema());
   });
 
   afterAll(async () => {
+    await db.destroy();
     await app.close();
   }, 60_000);
+
+  // POS is off by default since 0118: switch it on (serialized with other files that toggle modules).
+  serializeModuleToggles(() => db, toggleKeys);
+  beforeEach(async () => {
+    for (const key of toggleKeys) {
+      await db
+        .insertInto('tenant_feature_toggles')
+        .values({ feature_key: key, enabled: true })
+        .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled: true }))
+        .execute();
+    }
+    owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
+  });
 
   it('sale → return refunded from the drawer → parked sale → cash out → expected cash', async () => {
     const server = app.getHttpServer();
@@ -95,7 +116,8 @@ describe('POS operations (e2e)', () => {
     // 30.00 to the safe, from the drawer.
     const safe = await request(server).post('/treasuries').set(...auth).send({ code: `SAFE-${s}`, name: `الخزنة ${s}`, kind: 'cash', currency: 'EGP' }).expect(201);
     const options = await request(server).get(`/pos-drawer/${sessionId}/options`).set(...auth).expect(200);
-    expect(options.body.treasuries.map((t: { id: string }) => t.id)).toContain(safe.body.id);
+    // Since #103 the drawer's options list where cash may go (any branch) and come from (the shift's branch).
+    expect(options.body.destinations.map((t: { id: string }) => t.id)).toContain(safe.body.id);
     await request(server)
       .post(`/pos-drawer/${sessionId}/movements`)
       .set(...auth)
