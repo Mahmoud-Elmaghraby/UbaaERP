@@ -23,7 +23,7 @@ import { NumberingSequencesService } from '../../src/modules/settings/applicatio
 import { KyselyNumberingSequenceRepository } from '../../src/modules/settings/infrastructure/persistence/kysely-numbering-sequence.repository';
 import { OutboxWriterService } from '../../src/shared/outbox/application/services/outbox-writer.service';
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 import { PurchaseLimitsService } from '../../src/modules/purchases/application/services/purchase-limits.service';
 import { AppSettingsRepository } from '../../src/shared/app-settings/app-settings.repository';
 
@@ -175,7 +175,7 @@ describe('Inventory cost accuracy (integration, real Postgres)', () => {
     locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Cost WH ${suffix}`, code: `CW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Cost WH ${suffix}`, code: `CW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')

@@ -31,7 +31,7 @@ import {
   documentReferenceKey,
   resolveDocumentReferences,
 } from '../../src/shared/documents/document-reference-reader';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Warehouse transfers (0083), stock adjustments (0084), their valuation events and the permission migration (0082). */
 describe('Stock transfer & adjustment documents (integration, real Postgres)', () => {
@@ -48,7 +48,7 @@ describe('Stock transfer & adjustment documents (integration, real Postgres)', (
     const locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Doc WH ${suffix}`, code: `DW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Doc WH ${suffix}`, code: `DW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')
@@ -236,7 +236,7 @@ describe('Stock transfer & adjustment documents (integration, real Postgres)', (
     const event = await valuationEvent(draft.id);
     expect(event?.sourceType).toBe('stock_transfer');
     expect(event?.entries).toEqual([
-      { kind: 'adjustment_loss', amount: { amountMinorUnits: '333', currency: 'EGP' }, counterAccountId: null },
+      expect.objectContaining({ kind: 'adjustment_loss', amount: { amountMinorUnits: '333', currency: 'EGP' }, counterAccountId: null }),  // + productVariantId since 0135
     ]);
   });
 
@@ -384,8 +384,8 @@ describe('Stock transfer & adjustment documents (integration, real Postgres)', (
 
     const event = await valuationEvent(posted.id);
     expect(event?.entries).toEqual([
-      { kind: 'adjustment_loss', amount: { amountMinorUnits: '2000', currency: 'EGP' }, counterAccountId: null },
-      { kind: 'adjustment_loss', amount: { amountMinorUnits: '1000', currency: 'EGP' }, counterAccountId: accountId },
+      expect.objectContaining({ kind: 'adjustment_loss', amount: { amountMinorUnits: '2000', currency: 'EGP' }, counterAccountId: null }),  // + productVariantId since 0135
+      expect.objectContaining({ kind: 'adjustment_loss', amount: { amountMinorUnits: '1000', currency: 'EGP' }, counterAccountId: accountId }),  // + productVariantId since 0135
     ]);
 
     // The reason is in use now → deleting deactivates it.

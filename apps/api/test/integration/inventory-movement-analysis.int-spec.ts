@@ -13,7 +13,7 @@ import { KyselyProductRepository } from '../../src/modules/inventory/infrastruct
 import { KyselyStockLotRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-stock-lot.repository';
 import { KyselyUnitOfMeasureRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-unit-of-measure.repository';
 import { KyselyInventoryReportsRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-inventory-reports.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Best sellers / slow movers: sold = deliveries − sales returns in the period; stock and last sale per item. */
 describe('Inventory movement analysis (integration, real Postgres)', () => {
@@ -51,7 +51,7 @@ describe('Inventory movement analysis (integration, real Postgres)', () => {
     );
     const s = uniqueSuffix();
     warehouseId = randomUUID();
-    await db.insertInto('warehouses').values({ id: warehouseId, name: `MA ${s}`, code: `MA-${s}`, is_active: true }).execute();
+    await db.insertInto('warehouses').values({ id: warehouseId, branch_id: await mainBranchId(db), name: `MA ${s}`, code: `MA-${s}`, is_active: true }).execute();
     locationId = randomUUID();
     await db.insertInto('warehouse_locations').values({ id: locationId, warehouse_id: warehouseId, code: `L-${s}`, name: 'L', is_active: true }).execute();
     const parent = randomUUID();

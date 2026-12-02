@@ -13,7 +13,7 @@ import { KyselyUnitOfMeasureRepository } from '../../src/modules/inventory/infra
 import { KyselyWarehouseLocationRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-warehouse-location.repository';
 import { StockAvailabilityChecker } from '../../src/shared/catalog/stock-availability-checker';
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Stock is checked when a delivery / purchase return is confirmed; stuck background operations are recoverable. */
 describe('Stock availability at confirm + background operations (integration, real Postgres)', () => {
@@ -69,7 +69,7 @@ describe('Stock availability at confirm + background operations (integration, re
     locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `AW ${suffix}`, code: `AW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `AW ${suffix}`, code: `AW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')

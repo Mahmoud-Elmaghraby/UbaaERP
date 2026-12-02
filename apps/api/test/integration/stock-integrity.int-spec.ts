@@ -17,7 +17,7 @@ import { OutboxWriterService } from '../../src/shared/outbox/application/service
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
 import type { TenantConnectionManager } from '../../src/shared/tenancy/tenant-connection-manager';
 import type { DomainEventPayload } from '../../src/shared/events/domain-event';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /**
  * Stock integrity under concurrency (inventory audit 2026-10, finding C1):
@@ -90,7 +90,7 @@ describe('StockMovementsService (integration, real Postgres) — concurrency & n
     const warehouseId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `WH ${suffix}`, code: `WH-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `WH ${suffix}`, code: `WH-${suffix}`, is_active: true })
       .execute();
     locationA = randomUUID();
     locationB = randomUUID();
@@ -269,7 +269,7 @@ describe('StockMovementsService (integration, real Postgres) — concurrency & n
       defaultLocationId = randomUUID();
       await db
         .insertInto('warehouses')
-        .values({ id: warehouseId, name: `WH2 ${suffix}`, code: `W2-${suffix}`, is_active: true })
+        .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `WH2 ${suffix}`, code: `W2-${suffix}`, is_active: true })
         .execute();
       await db
         .insertInto('warehouse_locations')

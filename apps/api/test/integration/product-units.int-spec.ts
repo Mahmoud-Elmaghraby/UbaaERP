@@ -24,7 +24,7 @@ import { KyselyNumberingSequenceRepository } from '../../src/modules/settings/in
 import { ProductUnitResolver } from '../../src/shared/catalog/product-unit-resolver';
 import { OutboxWriterService } from '../../src/shared/outbox/application/services/outbox-writer.service';
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 import { PurchaseLimitsService } from '../../src/modules/purchases/application/services/purchase-limits.service';
 import { AppSettingsRepository } from '../../src/shared/app-settings/app-settings.repository';
 
@@ -109,7 +109,7 @@ describe('Product units on documents (integration, real Postgres)', () => {
     locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Units WH ${suffix}`, code: `UW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Units WH ${suffix}`, code: `UW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')

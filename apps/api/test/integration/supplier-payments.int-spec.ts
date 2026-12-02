@@ -14,7 +14,7 @@ import { OutboxWriterService } from '../../src/shared/outbox/application/service
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
 import { TreasuryMovementRegistry } from '../../src/shared/treasury/treasury-movements';
 import { localIsoDate } from '../../src/shared/time/local-date';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Supplier payments (migration 0090): allocation rules against posted purchase invoices + the posting outbox row. */
 describe('Supplier payments (integration, real Postgres)', () => {
@@ -149,7 +149,7 @@ describe('Supplier payments (integration, real Postgres)', () => {
     const id = randomUUID();
     await db
       .insertInto('treasuries')
-      .values({ id, code: `BK-${suffix}`, name: `Bank ${suffix}`, kind: 'bank', bank_name: null, account_number: null, iban: null, currency: 'EGP', chart_of_account_id: null, opening_balance_date: null, notes: null })
+      .values({ id, branch_id: await mainBranchId(db), code: `BK-${suffix}`, name: `Bank ${suffix}`, kind: 'bank', bank_name: null, account_number: null, iban: null, currency: 'EGP', chart_of_account_id: null, opening_balance_date: null, notes: null })
       .execute();
     return id;
   }
@@ -167,7 +167,7 @@ describe('Supplier payments (integration, real Postgres)', () => {
       .where('purchase_invoice_id', '=', invoiceId)
       .executeTakeFirstOrThrow();
     const warehouseId = randomUUID();
-    await db.insertInto('warehouses').values({ id: warehouseId, name: `DN WH ${suffix}`, code: `DW-${suffix}`, address: null, branch_id: null, is_active: true, custom_fields: '{}' }).execute();
+    await db.insertInto('warehouses').values({ id: warehouseId, name: `DN WH ${suffix}`, code: `DW-${suffix}`, address: null, branch_id: await mainBranchId(db), is_active: true, custom_fields: '{}' }).execute();
     const receiptId = randomUUID();
     await db
       .insertInto('goods_receipts')

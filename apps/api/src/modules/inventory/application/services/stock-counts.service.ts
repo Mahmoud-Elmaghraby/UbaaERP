@@ -41,9 +41,10 @@ const MAX_LINES_PER_CALL = 5000;
  * Excel) and then posts in one transaction:
  *  - opening: every counted line is received as an 'in' movement at its
  *    unit cost (reference 'opening_balance');
- *  - stocktake: every counted line sets on-hand to the counted quantity via
- *    an adjustment movement for the difference against the LIVE quantity at
- *    posting (reference 'stock_count'); uncounted lines are skipped.
+ *  - stocktake: every counted line posts an adjustment movement for counted −
+ *    the system quantity snapshotted when it was counted (gap #28: a sale or
+ *    receipt after the count stays in the stock) (reference 'stock_count');
+ *    uncounted lines are skipped.
  * Posting also writes 'inventory.stock_count.posted' to the outbox with the
  * value of every change, for Accounting to post the inventory adjustment.
  */

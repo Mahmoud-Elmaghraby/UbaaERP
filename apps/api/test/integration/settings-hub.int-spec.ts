@@ -8,7 +8,7 @@ import { Money } from '@erp-platform/shared-kernel';
 import { salePriceFloors } from '../../src/shared/catalog/sale-price-floor-reader';
 import { SalesLimitsService } from '../../src/modules/sales/application/services/sales-limits.service';
 import type { FeatureAvailabilityService } from '../../src/shared/plans/feature-availability.service';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** The settings hub store (0119/0120), the activity-feature defaults (0118) and the sales price floors. */
 describe('Settings hub (integration, real Postgres)', () => {
@@ -16,6 +16,18 @@ describe('Settings hub (integration, real Postgres)', () => {
   const emit = jest.fn();
   const repo = new AppSettingsRepository();
   const ADMIN = ['settings.manage'];
+  // Only the keys this file changes: other integration files run at the same time on the same tenant and
+  // keep their own settings (wiping the whole table raced with purchases-integrity's tolerance).
+  const OWN_KEYS = [
+    'security.lockoutMinutes',
+    'sales.maxDiscountPercent',
+    'sales.defaultInvoiceNotes',
+    'sales.returnWindowDays',
+    'documents.backdateDays',
+    'sales.belowMinPriceMode',
+    'sales.repRequired',
+  ];
+  const clearOwnSettings = () => db.deleteFrom('app_settings').where('key', 'in', OWN_KEYS).execute();
   let service: AppSettingsService;
 
   beforeAll(() => {
@@ -24,7 +36,7 @@ describe('Settings hub (integration, real Postgres)', () => {
   });
 
   afterAll(async () => {
-    await db.deleteFrom('app_settings').execute();
+    await clearOwnSettings();
     await db.destroy();
   });
 
@@ -46,7 +58,7 @@ describe('Settings hub (integration, real Postgres)', () => {
   it('refuses unknown keys and out-of-range values without writing anything', async () => {
     await expect(service.update(db, 'x', { 'security.lockoutMinutes': 0 }, 'u', ADMIN)).rejects.toMatchObject({ code: 'APP_SETTING.INVALID' });
     await expect(service.update(db, 'x', { nope: 1 }, 'u', ADMIN)).rejects.toMatchObject({ code: 'APP_SETTING.UNKNOWN' });
-    expect((await service.list(db)).every((e) => e.isDefault)).toBe(true);
+    expect((await service.list(db)).filter((e) => OWN_KEYS.includes(e.key)).every((e) => e.isDefault)).toBe(true);
   });
 
   it('stores "no limit" (null), decimals and text, and checks who may change each section', async () => {
@@ -62,7 +74,7 @@ describe('Settings hub (integration, real Postgres)', () => {
     await expect(service.update(db, 'x', { 'sales.maxDiscountPercent': 12.345 }, u, ADMIN)).rejects.toMatchObject({ code: 'APP_SETTING.INVALID' });
     // A sales manager can't touch security or document dates.
     await expect(service.update(db, 'x', { 'documents.backdateDays': 3 }, u, ['sales.settings.manage'])).rejects.toMatchObject({ status: 403 });
-    await db.deleteFrom('app_settings').execute();
+    await clearOwnSettings();
   });
 
   it('reads price floors: average cost of the stock on hand, else the purchase price, and the minimum price', async () => {
@@ -84,7 +96,7 @@ describe('Settings hub (integration, real Postgres)', () => {
     const warehouseId = randomUUID();
     const locationA = randomUUID();
     const locationB = randomUUID();
-    await db.insertInto('warehouses').values({ id: warehouseId, name: `F ${suffix}`, code: `F-${suffix}`, is_active: true }).execute();
+    await db.insertInto('warehouses').values({ id: warehouseId, branch_id: await mainBranchId(db), name: `F ${suffix}`, code: `F-${suffix}`, is_active: true }).execute();
     await db
       .insertInto('warehouse_locations')
       .values([
@@ -130,7 +142,7 @@ describe('Settings hub (integration, real Postgres)', () => {
     await expect(limits.assertReturnWindow(db, '2026-01-01', '2026-01-15', false)).resolves.toBeUndefined();
     await expect(limits.assertReturnWindow(db, '2026-01-01', '2026-01-16', false)).rejects.toMatchObject({ code: 'SALES_LIMITS.RETURN_WINDOW_PASSED' });
     await expect(limits.assertReturnWindow(db, '2026-01-01', '2026-01-16', true)).resolves.toBeUndefined();
-    await db.deleteFrom('app_settings').execute();
+    await clearOwnSettings();
   });
 
   it('switched unused activity features off for a fresh tenant (migration 0118)', async () => {

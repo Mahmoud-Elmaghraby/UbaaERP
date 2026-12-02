@@ -9,7 +9,7 @@ import { OutboxWriterService } from '../../src/shared/outbox/application/service
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
 import { PurchaseAnalysisService } from '../../src/modules/purchases/application/services/purchase-analysis.service';
 import type { TenantSettingsService } from '../../src/modules/settings/application/services/tenant-settings.service';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Purchase debit notes (migration 0096): only the invoiced part of a return, at the invoice's price and taxes. */
 describe('Purchase debit notes (integration, real Postgres)', () => {
@@ -34,7 +34,7 @@ describe('Purchase debit notes (integration, real Postgres)', () => {
     const variantId = randomUUID();
     await db.insertInto('product_variants').values({ id: variantId, product_id: productId, sku: `DNS-${s}`, is_active: true }).execute();
     const warehouseId = randomUUID();
-    await db.insertInto('warehouses').values({ id: warehouseId, name: `W ${s}`, code: `W-${s}`, address: null, branch_id: null, is_active: true, custom_fields: '{}' }).execute();
+    await db.insertInto('warehouses').values({ id: warehouseId, name: `W ${s}`, code: `W-${s}`, address: null, branch_id: await mainBranchId(db), is_active: true, custom_fields: '{}' }).execute();
     const orderId = randomUUID();
     await db.insertInto('purchase_orders').values({
       id: orderId, po_number: `PO-DN-${s}`, supplier_id: supplierId, source_quotation_id: null, status: 'confirmed',

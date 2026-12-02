@@ -28,7 +28,8 @@ import type { TenantConnectionManager } from '../../src/shared/tenancy/tenant-co
 import type { DomainEventPayload } from '../../src/shared/events/domain-event';
 import { KyselyInventoryReportsRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-inventory-reports.repository';
 import { InventoryReportsService } from '../../src/modules/inventory/application/services/inventory-reports.service';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { InventoryValuationEventsService } from '../../src/modules/inventory/application/services/inventory-valuation-events.service';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 import { PurchaseLimitsService } from '../../src/modules/purchases/application/services/purchase-limits.service';
 import { AppSettingsRepository } from '../../src/shared/app-settings/app-settings.repository';
 
@@ -139,7 +140,7 @@ describe('Lots/expiry/serials on documents (integration, real Postgres)', () => 
     locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Lots WH ${suffix}`, code: `LW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Lots WH ${suffix}`, code: `LW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')
@@ -158,6 +159,7 @@ describe('Lots/expiry/serials on documents (integration, real Postgres)', () => 
       locations,
       connections,
       outbox,
+      new InventoryValuationEventsService(outbox),
     );
 
     const numbering = new NumberingSequencesService(new KyselyNumberingSequenceRepository());

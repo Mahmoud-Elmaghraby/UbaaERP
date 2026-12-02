@@ -20,7 +20,7 @@ import { NumberingSequencesService } from '../../src/modules/settings/applicatio
 import { KyselyNumberingSequenceRepository } from '../../src/modules/settings/infrastructure/persistence/kysely-numbering-sequence.repository';
 import { OutboxWriterService } from '../../src/shared/outbox/application/services/outbox-writer.service';
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 /** Opening balances, stocktakes and the inventory reports (item card, valuation, low stock). */
 describe('Stock counts & inventory reports (integration, real Postgres)', () => {
@@ -100,7 +100,7 @@ describe('Stock counts & inventory reports (integration, real Postgres)', () => 
     locationId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Count WH ${suffix}`, code: `CW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Count WH ${suffix}`, code: `CW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')
@@ -189,7 +189,7 @@ describe('Stock counts & inventory reports (integration, real Postgres)', () => 
     await counts.cancel(db, take.id);
   });
 
-  it('a stocktake sets on-hand to the counted quantity against the live stock, skipping uncounted lines', async () => {
+  it('a stocktake adjusts by counted − the counted snapshot (a later sale stays), skipping uncounted lines', async () => {
     const a = await createProduct();
     const b = await createProduct();
     const c = await createProduct();
@@ -215,11 +215,12 @@ describe('Stock counts & inventory reports (integration, real Postgres)', () => 
       { productVariantId: a, countedQuantity: 8 },
       { productVariantId: b, countedQuantity: 6 },
     ]);
-    // A sale while counting: posting uses the live quantity, so on-hand still ends at the count.
+    // A sale after the count (gap #28): the adjustment is counted − the snapshot (8 − 10 = −2), so the sale
+    // is not undone — on-hand ends at 10 − 1 − 2 = 7.
     await stock.recordMovement(db, { productVariantId: a, locationId, movementType: 'out', quantity: 1 });
 
     await counts.post(db, take.id, 'test', null);
-    expect(await onHand(a)).toBe(8);
+    expect(await onHand(a)).toBe(7);
     expect(await onHand(b)).toBe(6);
     expect(await onHand(c)).toBe(7);
   });

@@ -25,7 +25,7 @@ import { TenantSettingsService } from '../../src/modules/settings/application/se
 import { KyselyTenantSettingsRepository } from '../../src/modules/settings/infrastructure/persistence/kysely-tenant-settings.repository';
 import { OutboxWriterService } from '../../src/shared/outbox/application/services/outbox-writer.service';
 import { KyselyOutboxEventRepository } from '../../src/shared/outbox/infrastructure/persistence/kysely-outbox-event.repository';
-import { openIntegrationDb, uniqueSuffix } from './tenant-db';
+import { mainBranchId, openIntegrationDb, uniqueSuffix } from './tenant-db';
 
 describe('Product import from Excel (integration, real Postgres)', () => {
   let db: Kysely<TenantDatabase>;
@@ -87,7 +87,7 @@ describe('Product import from Excel (integration, real Postgres)', () => {
     warehouseId = randomUUID();
     await db
       .insertInto('warehouses')
-      .values({ id: warehouseId, name: `Import WH ${suffix}`, code: `IW-${suffix}`, is_active: true })
+      .values({ id: warehouseId, branch_id: await mainBranchId(db), name: `Import WH ${suffix}`, code: `IW-${suffix}`, is_active: true })
       .execute();
     await db
       .insertInto('warehouse_locations')

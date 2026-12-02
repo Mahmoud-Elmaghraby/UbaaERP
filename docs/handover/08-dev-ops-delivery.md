@@ -106,7 +106,7 @@ apps\desktop\build-installer.bat
 **Running tests:**
 - Unit: `npx jest --config jest.config.js --selectProjects unit`.
 - Integration: `npx jest --config jest.config.js --selectProjects integration --testPathPattern '<suite>'`. Each run provisions its own schema.
-- **Known rot:** about 13 integration suites fail because 0130 made `branch_id` NOT NULL on treasuries and warehouses (e.g. supplier-payments). The fix pattern is `mainBranchId(db)` in `test/integration/tenant-db.ts`.
+- **Baseline (2026-12-01): all 49 integration suites pass.** The 13 suites broken by 0130 (`branch_id` NOT NULL on warehouses / treasuries) now give their fixtures `mainBranchId(db)` from `test/integration/tenant-db.ts`; on the way, three stale expectations were brought up to date (valuation entries carry `productVariantId` since 0135, the sales-return listener takes the valuation-events service, a stocktake adjusts by counted − the counted snapshot since gap #28) and `settings-hub` now clears only its own `app_settings` keys (wiping the table raced with `purchases-integrity`, which runs at the same time on the same tenant). E2E baseline: all 23 files pass (2026-12-01: `pos-operations` / `channel-settlements` now switch POS / marketplaces on through `module-toggle-lock.ts`, and `pos-operations` reads the drawer options' `destinations` since #103).
 - `hr-leaves` is flaky when run with the other HR suites (shared-schema holidays).
 
 **Light E2E, without the 1-hour demo seed:**
