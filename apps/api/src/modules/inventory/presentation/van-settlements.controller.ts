@@ -14,6 +14,8 @@ import {
   type VanSettlementReviewDto,
   type VanSettlementSummaryDto,
   type VoidVanSettlementDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
@@ -34,6 +36,8 @@ import { formatArMessage } from '../../../shared/errors/error-messages.ar';
 import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { vanByWarehouse, vanOfUser, type RepVan } from '../../../shared/vans/rep-vans';
 import { VanSettlementsService } from '../application/services/van-settlements.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 const STAFF = [P.vanSettlementsManage, P.vanSettlementsApprove] as const;
 
@@ -55,14 +59,23 @@ export class VanSettlementsController {
     private readonly connections: TenantConnectionManager,
   ) {}
 
+  /**
+   * With `limit`: one page of the filtered list (gap #59), the user's branches applied in SQL. Without: the plain
+   * list. Either way a rep (no staff key) only ever gets his own van's settlements.
+   */
   @Get()
   async list(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(vanSettlementQuerySchema)) query: VanSettlementQueryDto,
-  ): Promise<VanSettlementSummaryDto[]> {
+  ): Promise<VanSettlementSummaryDto[] | DocumentPageDto<VanSettlementSummaryDto>> {
     const db = this.connections.getClient(schema);
     const vanWarehouseId = isStaff(user) ? query.vanWarehouseId : (await ownVan(db, user)).warehouseId;
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, { ...query, vanWarehouseId }, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
     return this.service.list(db, { ...query, vanWarehouseId });
   }
 

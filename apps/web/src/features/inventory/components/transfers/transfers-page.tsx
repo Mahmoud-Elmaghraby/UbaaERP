@@ -1,117 +1,126 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, Plus } from 'lucide-react';
-import type { StockTransferStatusDto } from '@erp-platform/contracts';
-import {
-  Badge,
-  Button,
-  Can,
-  Card,
-  CardContent,
-  EmptyState,
-  PageHeader,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from '@erp-platform/ui';
+import type { ColumnDef } from '@tanstack/react-table';
+import type { StockTransferDto, StockTransferStatusDto } from '@erp-platform/contracts';
+import { Badge, Button, Can } from '@erp-platform/ui';
 
-import { useStockTransfers } from '../../api/stock-documents/queries';
+import { STOCK_TRANSFERS_KEY } from '../../api/stock-documents/queries';
 import { useWarehouses } from '../../api/warehouses/queries';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
+import { SelectFilter } from '../../../../components/list/select-filter';
 import { INV } from '../../../../lib/permissions';
 import { TRANSFER_STATUS_VARIANT, TRANSFERS_PATH } from '../../lib/document-status';
 
-const TABS = ['all', 'draft', 'in_transit', 'received', 'cancelled'] as const;
+type TransferTab = 'all' | StockTransferStatusDto;
+const TABS: readonly TransferTab[] = ['all', 'draft', 'in_transit', 'received', 'cancelled'];
+const FILTER_KEYS = ['fromWh', 'toWh'] as const;
 
-/** التحويلات بين المخازن — list with a status filter. */
+/**
+ * التحويلات بين المخازن — server-paged (gap #59): status tabs with counts (in transit included), from / to warehouse,
+ * date and branch filters (a transfer shows in the sending and the receiving branch), search by number / warehouse /
+ * notes, Excel export. A row opens the transfer.
+ */
 export function StockTransfersPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const tab = (TABS as readonly string[]).includes(params.get('status') ?? '') ? params.get('status')! : 'all';
-  const { data: transfers, isLoading } = useStockTransfers(
-    tab === 'all' ? undefined : (tab as StockTransferStatusDto),
-  );
   const { data: warehouses } = useWarehouses();
-  const warehouseName = new Map((warehouses ?? []).map((warehouse) => [warehouse.id, warehouse.name]));
+
+  const columns = useMemo<ColumnDef<StockTransferDto>[]>(
+    () => [
+      {
+        id: 'number',
+        header: t('inventory.transfers.number'),
+        cell: ({ row }) => (
+          <Link className="font-medium text-primary hover:underline" to={`${TRANSFERS_PATH}/${row.original.id}`} onClick={(e) => e.stopPropagation()}>
+            {row.original.transferNumber}
+          </Link>
+        ),
+      },
+      { id: 'from', header: t('inventory.transfers.from'), cell: ({ row }) => row.original.fromWarehouseName ?? '—' },
+      { id: 'to', header: t('inventory.transfers.to'), cell: ({ row }) => row.original.toWarehouseName ?? '—' },
+      { id: 'date', header: t('inventory.transfers.date'), cell: ({ row }) => <span className="tabular-nums">{row.original.transferDate}</span> },
+      {
+        id: 'status',
+        header: t('inventory.transfers.status'),
+        cell: ({ row }) => (
+          <Badge variant={TRANSFER_STATUS_VARIANT[row.original.status]} dot>
+            {t(`inventory.transfers.statuses.${row.original.status}`)}
+          </Badge>
+        ),
+      },
+      {
+        id: 'notes',
+        header: t('documents.notes'),
+        cell: ({ row }) => <span className="block max-w-64 truncate text-muted-foreground">{row.original.notes ?? ''}</span>,
+      },
+    ],
+    [t],
+  );
+
+  const newButton = (
+    <Can permission={INV.transfersManage}>
+      <Button onClick={() => navigate(`${TRANSFERS_PATH}/new`)}>
+        <Plus />
+        {t('inventory.transfers.new')}
+      </Button>
+    </Can>
+  );
 
   return (
-    <div className="grid gap-6">
-      <PageHeader
-        title={t('inventory.transfers.title')}
-        description={t('inventory.transfers.description')}
-        actions={
-          <Can permission={INV.transfersManage}>
-            <Button onClick={() => navigate(`${TRANSFERS_PATH}/new`)}>
-              <Plus />
-              {t('inventory.transfers.new')}
-            </Button>
-          </Can>
-        }
-      />
-      <Tabs value={tab} onValueChange={(value) => setParams(value === 'all' ? {} : { status: value }, { replace: true })}>
-        <div className="overflow-x-auto">
-          <TabsList className="w-max">
-            {TABS.map((value) => (
-              <TabsTrigger key={value} value={value}>
-                {value === 'all' ? t('common.all') : t(`inventory.transfers.statuses.${value}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-      </Tabs>
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <Skeleton className="m-5 h-32" />
-          ) : (transfers ?? []).length === 0 ? (
-            <EmptyState className="py-12" icon={<ArrowLeftRight />} title={t('inventory.transfers.empty')} />
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('inventory.transfers.number')}</TableHead>
-                    <TableHead>{t('inventory.transfers.from')}</TableHead>
-                    <TableHead>{t('inventory.transfers.to')}</TableHead>
-                    <TableHead>{t('inventory.transfers.date')}</TableHead>
-                    <TableHead>{t('inventory.transfers.status')}</TableHead>
-                    <TableHead>{t('documents.notes')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(transfers ?? []).map((transfer) => (
-                    <TableRow key={transfer.id}>
-                      <TableCell className="font-medium">
-                        <Link className="text-primary hover:underline" to={`${TRANSFERS_PATH}/${transfer.id}`}>
-                          {transfer.transferNumber}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{warehouseName.get(transfer.fromWarehouseId) ?? '—'}</TableCell>
-                      <TableCell>{warehouseName.get(transfer.toWarehouseId) ?? '—'}</TableCell>
-                      <TableCell dir="ltr" className="text-end">
-                        {transfer.transferDate}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={TRANSFER_STATUS_VARIANT[transfer.status]} dot>
-                          {t(`inventory.transfers.statuses.${transfer.status}`)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="max-w-64 truncate text-muted-foreground">{transfer.notes ?? ''}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <ServerDocumentList<StockTransferDto, TransferTab>
+      title={t('inventory.transfers.title')}
+      description={t('inventory.transfers.description')}
+      newButton={newButton}
+      path="/stock-transfers"
+      queryKey={STOCK_TRANSFERS_KEY}
+      tabs={TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`inventory.transfers.statuses.${tab}`))}
+      branchColumn={false}
+      extraFilterKeys={FILTER_KEYS}
+      extraQuery={(params) => ({ fromWarehouseId: params.get('fromWh') ?? undefined, toWarehouseId: params.get('toWh') ?? undefined })}
+      toolbarExtra={({ params, update }) => (
+        <>
+          <SelectFilter
+            value={params.get('fromWh')}
+            onChange={(fromWh) => update({ fromWh })}
+            options={warehouses ?? []}
+            allLabel={t('inventory.transfers.allFrom')}
+            label={t('inventory.transfers.from')}
+          />
+          <SelectFilter
+            value={params.get('toWh')}
+            onChange={(toWh) => update({ toWh })}
+            options={warehouses ?? []}
+            allLabel={t('inventory.transfers.allTo')}
+            label={t('inventory.transfers.to')}
+          />
+        </>
+      )}
+      columns={columns}
+      searchPlaceholder={t('inventory.transfers.search')}
+      onRowClick={(transfer) => navigate(`${TRANSFERS_PATH}/${transfer.id}`)}
+      empty={{ icon: <ArrowLeftRight />, title: t('inventory.transfers.empty'), description: t('inventory.transfers.description') }}
+      exportSpec={{
+        fileName: 'stock-transfers',
+        header: [
+          t('inventory.transfers.number'),
+          t('inventory.transfers.from'),
+          t('inventory.transfers.to'),
+          t('inventory.transfers.date'),
+          t('inventory.transfers.status'),
+          t('documents.notes'),
+        ],
+        row: (transfer) => [
+          transfer.transferNumber,
+          transfer.fromWarehouseName ?? '',
+          transfer.toWarehouseName ?? '',
+          transfer.transferDate,
+          t(`inventory.transfers.statuses.${transfer.status}`),
+          transfer.notes ?? '',
+        ],
+      }}
+    />
   );
 }

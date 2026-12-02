@@ -1,5 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   DispatchedPiece,
   StockTransfer,
@@ -25,8 +27,23 @@ export interface StockTransferListFilter {
   toVansOnly?: boolean;
 }
 
+/** The paged list's own filters (gap #59), besides status / date / branch / search. */
+export interface StockTransferPageFilter extends StockTransferListFilter {
+  fromWarehouseId?: string;
+}
+
+export type StockTransferListRow = StockTransfer & { fromWarehouseName: string; toWarehouseName: string };
+
 export interface StockTransferRepository {
   list(db: Kysely<TenantDatabase>, filter: StockTransferListFilter): Promise<StockTransfer[]>;
+  /** One page, newest first, branch-limited on either side (gap #59). */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: StockTransferPageFilter,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockTransferListRow>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<StockTransfer | null>;
   /** Row-locks the transfer for the rest of the transaction (no double dispatch / receipt). */
   lockForUpdate(db: Kysely<TenantDatabase>, id: string): Promise<void>;

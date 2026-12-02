@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateVehicleFuelLogDto,
   VehicleFuelDefaultsDto,
@@ -16,6 +16,8 @@ import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../shared/time/local-date';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { lockRowsForUpdate } from '../../../shared/persistence/row-locks';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { fillEconomy, fuelTotals, type FuelFill } from '../domain/fuel-economy';
@@ -51,12 +53,46 @@ export class VehicleFuelService {
     let q = fuelQuery(db);
     if (query.vehicleId) q = q.where('f.vehicle_id', '=', query.vehicleId);
     if (query.supplierId) q = q.where('f.supplier_id', '=', query.supplierId);
-    if (query.from) q = q.where('f.fuel_date', '>=', query.from);
-    if (query.to) q = q.where('f.fuel_date', '<=', query.to);
+    const from = query.fromDate ?? query.from;
+    const to = query.toDate ?? query.to;
+    if (from) q = q.where('f.fuel_date', '>=', from);
+    if (to) q = q.where('f.fuel_date', '<=', to);
     if (query.unbilled) q = q.where('f.payment_method', '=', 'account').where('f.station_bill_id', 'is', null).where('f.status', '=', 'posted');
     else if (!query.includeVoided) q = q.where('f.status', '=', 'posted');
-    const rows = await q.orderBy('f.fuel_date', 'desc').orderBy('f.created_at', 'desc').limit(2000).execute();
+    const rows = await q.orderBy('f.fuel_date', 'desc').orderBy('f.created_at', 'desc').execute();
     return this.withEconomy(db, rows);
+  }
+
+  /**
+   * One page of the fuel log (gap #59): tab = posted / voided, or `unbilled` (on a station's account, not on a bill
+   * yet); vehicle, station, date, branch (the user's branches in SQL), search; totals of the posted fill-ups.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: VehicleFuelLogQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VehicleFuelLogDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    const extra = query.unbilled ? [sql<boolean>`${sql.raw(UNBILLED)}`] : [];
+    const result = await pageDocuments<FuelRow>(
+      db,
+      FUEL_LIST,
+      {
+        status: query.status,
+        partyId: query.supplierId,
+        fromDate: query.fromDate ?? query.from,
+        toDate: query.toDate ?? query.to,
+        branchId: query.branchId,
+        q: query.q,
+        extra,
+        narrow,
+      },
+      scope,
+      paging,
+    );
+    return { ...result, rows: await this.withEconomy(db, result.rows) };
   }
 
   async listByIds(db: Kysely<TenantDatabase>, ids: readonly string[]): Promise<VehicleFuelLogDto[]> {
@@ -300,6 +336,23 @@ async function custodyOf(db: Kysely<TenantDatabase>, employeeId: string) {
     .orderBy('created_at', 'desc')
     .executeTakeFirst();
 }
+
+const UNBILLED = "d.payment_method = 'account' AND d.station_bill_id IS NULL AND d.status = 'posted'";
+
+/** The fuel log in SQL (gap #59); `d` = vehicle_fuel_logs, with fuelQuery()'s joins and columns. */
+const FUEL_LIST: DocumentListSpec = {
+  from:
+    'vehicle_fuel_logs d JOIN vehicles v ON v.id = d.vehicle_id LEFT JOIN treasuries t ON t.id = d.treasury_id ' +
+    'LEFT JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN fleet_station_bills b ON b.id = d.station_bill_id',
+  extraColumns: 'v.plate_number, t.name AS treasury_name, s.name AS supplier_name, b.number AS bill_number',
+  dateExpr: 'd.fuel_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 'v.plate_number', 'v.code', 'd.station_name', 's.name', 'd.driver_name'],
+  orderBy: 'd.fuel_date DESC, d.created_at DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status = 'posted' THEN d.amount_minor ELSE 0 END", currency: 'd.currency' },
+  extraCounts: { unbilled: UNBILLED },
+};
 
 export function fuelQuery(db: Kysely<TenantDatabase>) {
   return db

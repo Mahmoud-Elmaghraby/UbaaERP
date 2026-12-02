@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Treasury module (الخزائن): where money sits (cash boxes, banks, e-wallets),
@@ -203,8 +204,14 @@ export type CreateTreasuryVoucherDto = z.infer<typeof createTreasuryVoucherSchem
 export const cancelTreasuryVoucherSchema = z.object({ reason: z.string().trim().min(1).max(500) });
 export type CancelTreasuryVoucherDto = z.infer<typeof cancelTreasuryVoucherSchema>;
 
-export const treasuryVoucherQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page of the filtered list (gap #59, no silent cap) — tab (`status` = expense / income /
+ * transfer for posted vouchers of that kind, or cancelled), treasury (either side), item, voucher date, branch, search
+ * by number / counterparty / description / reference / item / treasury; totals of the whole result. Without: the plain list.
+ */
+export const treasuryVoucherQuerySchema = documentPageQuerySchema.extend({
   kind: treasuryVoucherKindSchema.optional(),
+  categoryId: z.string().uuid().optional(),
   treasuryId: z.string().uuid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),

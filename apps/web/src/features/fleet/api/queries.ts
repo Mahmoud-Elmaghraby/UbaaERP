@@ -285,10 +285,6 @@ export function useVehicleCostReport(params: { from: string; to: string; vehicle
 
 // ── trips (migration 0163) ──
 
-export function useTrips(params: { vehicleId?: string; status?: string; from?: string; to?: string } = {}) {
-  return useQuery({ queryKey: ['fleet', 'trips', params], queryFn: () => apiGet<VehicleTripDto[]>(`/vehicle-trips${query(params)}`) });
-}
-
 export function useTrip(id: string | null | undefined) {
   return useQuery({ queryKey: ['fleet', 'trip', id], queryFn: () => apiGet<VehicleTripDto>(`/vehicle-trips/${id}`), enabled: Boolean(id) });
 }

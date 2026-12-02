@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Light fleet, part 2 (migration 0161 — owner's design 2026-11-30): the money side. The fuel log (FL-) paid
@@ -107,7 +108,12 @@ export const voidFleetCostSchema = z.object({
 });
 export type VoidFleetCostDto = z.infer<typeof voidFleetCostSchema>;
 
-export const vehicleFuelLogQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page of the filtered list (gap #59) — tab (`status` posted / voided, or `unbilled`),
+ * vehicle, station (`supplierId`), fill-up date (`fromDate` / `toDate`), branch, search by number / plate / station /
+ * driver; totals of the posted fill-ups. Without: the plain list (a station bill's unbilled fill-ups).
+ */
+export const vehicleFuelLogQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   supplierId: z.string().uuid().optional(),
   from: isoDate.optional(),

@@ -37,7 +37,7 @@ import {
 } from '@erp-platform/ui';
 
 import { useCustomFieldDefinitions } from '../../../settings/queries';
-import { useDeliveries } from '../../api/deliveries/queries';
+import { useDeliveryPickerSearch } from '../../api/deliveries/queries';
 import { useCreateSalesReturn } from '../../api/sales-returns/queries';
 import { useDeliveryReturnable, type ReturnableDeliveryLine } from '../../hooks/sales-returns/use-delivery-returnable';
 import { useVariantIndex } from '../../../../components/product/use-variant-index';
@@ -103,21 +103,9 @@ function SalesReturnEditor() {
   const [params] = useSearchParams();
   const createReturn = useCreateSalesReturn();
   const { data: definitions } = useCustomFieldDefinitions(SALES_RETURN_ENTITY_TYPE);
-  const { data: deliveries } = useDeliveries();
   const [drafts, setDrafts] = useState<LineDrafts>({});
   const [linesError, setLinesError] = useState<string | null>(null);
-
-  // Only a confirmed delivery (goods actually left) can be returned against — SalesReturnsService.create() checks the same.
-  const deliveryDocuments = useMemo<PickableDocument[]>(() => {
-    return (deliveries ?? [])
-      .filter((delivery) => delivery.status === 'confirmed')
-      .map((delivery) => ({
-        id: delivery.id,
-        number: delivery.deliveryNumber,
-        date: delivery.deliveryDate ?? String(delivery.createdAt),
-        party: delivery.customerName ?? null,
-      }));
-  }, [deliveries]);
+  const [deliveryQuery, setDeliveryQuery] = useState('');
 
   const formSchema = useMemo(() => {
     const staticSchema = createSalesReturnSchema.omit({ lines: true, customFields: true });
@@ -136,6 +124,19 @@ function SalesReturnEditor() {
   });
 
   const deliveryId = form.watch('deliveryId');
+  // Only a confirmed delivery (goods actually left) can be returned against — SalesReturnsService.create() checks the
+  // same. Searched on the server (gap #59), never the whole list.
+  const { deliveries, none: noReturnableDeliveries } = useDeliveryPickerSearch(deliveryQuery, 'confirmed', deliveryId || null);
+  const deliveryDocuments = useMemo<PickableDocument[]>(
+    () =>
+      deliveries.map((delivery) => ({
+        id: delivery.id,
+        number: delivery.deliveryNumber,
+        date: delivery.deliveryDate ?? String(delivery.createdAt),
+        party: delivery.customerName ?? null,
+      })),
+    [deliveries],
+  );
   const { lines, isLoading: linesLoading } = useDeliveryReturnable(deliveryId || null);
 
   // `lines` is rebuilt every render, so reset only on delivery change / load.
@@ -211,6 +212,7 @@ function SalesReturnEditor() {
                           documents={deliveryDocuments}
                           value={field.value}
                           onChange={(id) => field.onChange(id)}
+                          onQueryChange={setDeliveryQuery}
                           placeholder={t('sales.salesReturns.pickDelivery')}
                         />
                         <FormMessage />
@@ -231,7 +233,7 @@ function SalesReturnEditor() {
                     )}
                   />
                 </div>
-                {deliveryDocuments.length === 0 && deliveries ? (
+                {noReturnableDeliveries ? (
                   <p className="mt-3 text-sm text-muted-foreground">{t('sales.salesReturns.noReturnableDeliveries')}</p>
                 ) : null}
               </SectionCard>

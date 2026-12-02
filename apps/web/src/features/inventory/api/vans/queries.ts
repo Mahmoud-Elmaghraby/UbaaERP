@@ -4,7 +4,6 @@ import type {
   ReceiveStockTransferDto,
   RepVanDto,
   StockLevelDto,
-  StockTransferDto,
   StockTransferWithLinesDto,
   UpdateVanLoadDto,
 } from '@erp-platform/contracts';
@@ -14,6 +13,8 @@ import { invalidateStockViews } from '../stock-documents/queries';
 
 /** Migration 0158: the rep's van and its load requests (/van-loads). */
 const VAN_LOADS = ['van-loads'] as const;
+/** The loads list is server-paged (gap #59) under this key; the mutations below invalidate it. */
+export const VAN_LOADS_KEY = VAN_LOADS;
 
 export function useMyVan(enabled = true) {
   return useQuery({
@@ -27,14 +28,6 @@ export function useMyVanStock(enabled: boolean) {
   return useQuery({
     queryKey: [...VAN_LOADS, 'my-van', 'stock'],
     queryFn: () => apiGet<StockLevelDto[]>('/van-loads/my-van/stock'),
-    enabled,
-  });
-}
-
-export function useVanLoads(enabled = true) {
-  return useQuery({
-    queryKey: [...VAN_LOADS, 'list'],
-    queryFn: () => apiGet<StockTransferDto[]>('/van-loads'),
     enabled,
   });
 }

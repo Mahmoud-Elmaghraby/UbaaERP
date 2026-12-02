@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, ClipboardCheck, Plus, Truck } from 'lucide-react';
-import type { StockTransferWithLinesDto } from '@erp-platform/contracts';
+import type { ColumnDef } from '@tanstack/react-table';
+import type { StockTransferDto, StockTransferStatusDto, StockTransferWithLinesDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
@@ -33,8 +34,9 @@ import {
   useReceiveVanLoad,
   useUpdateVanLoad,
   useVanLoad,
-  useVanLoads,
+  VAN_LOADS_KEY,
 } from '../../api/vans/queries';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
 import { useWarehouseLocations, useWarehouses } from '../../api/warehouses/queries';
 import { useVariantLookupMap } from '../../api/products/queries';
 import { useInventorySettings } from '../../api/catalog/queries';
@@ -62,7 +64,6 @@ export function MyVanPage() {
   const navigate = useNavigate();
   const { data: van, isLoading } = useMyVan();
   const { data: stock, isLoading: stockLoading } = useMyVanStock(Boolean(van));
-  const { data: loads, isLoading: loadsLoading } = useVanLoads(Boolean(van));
   const { data: locations } = useWarehouseLocations(van?.warehouseId);
   const { data: warehouses } = useWarehouses();
   const variants = useVariantLookupMap();
@@ -143,40 +144,57 @@ export function MyVanPage() {
         <CardHeader>
           <CardTitle className="text-base">{t('vans.loads.title')}</CardTitle>
         </CardHeader>
-        <CardContent className="p-0">
-          {loadsLoading ? (
-            <Skeleton className="m-4 h-24" />
-          ) : (loads ?? []).length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">{t('vans.loads.empty')}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('inventory.transfers.number')}</TableHead>
-                  <TableHead>{t('inventory.transfers.date')}</TableHead>
-                  <TableHead>{t('inventory.transfers.from')}</TableHead>
-                  <TableHead>{t('common.status')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(loads ?? []).map((load) => (
-                  <TableRow key={load.id} className="cursor-pointer" onClick={() => navigate(`${MY_VAN_PATH}/loads/${load.id}`)}>
-                    <TableCell className="font-medium tabular-nums">{load.transferNumber}</TableCell>
-                    <TableCell className="tabular-nums">{load.transferDate}</TableCell>
-                    <TableCell>{warehouseName.get(load.fromWarehouseId) ?? '—'}</TableCell>
-                    <TableCell>
-                      <Badge variant={TRANSFER_STATUS_VARIANT[load.status]} dot>
-                        {t(`vans.loads.statuses.${load.status}`)}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+        <CardContent>
+          <VanLoadsList />
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+type LoadTab = 'all' | StockTransferStatusDto;
+const LOAD_TABS: readonly LoadTab[] = ['all', 'draft', 'in_transit', 'received', 'cancelled'];
+
+/** The rep's load requests, server-paged (gap #59): the API returns only his own van's, in SQL. */
+function VanLoadsList() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const columns = useMemo<ColumnDef<StockTransferDto>[]>(
+    () => [
+      { id: 'number', header: t('inventory.transfers.number'), cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.transferNumber}</span> },
+      { id: 'date', header: t('inventory.transfers.date'), cell: ({ row }) => <span className="tabular-nums">{row.original.transferDate}</span> },
+      { id: 'from', header: t('inventory.transfers.from'), cell: ({ row }) => row.original.fromWarehouseName ?? '—' },
+      {
+        id: 'status',
+        header: t('common.status'),
+        cell: ({ row }) => (
+          <Badge variant={TRANSFER_STATUS_VARIANT[row.original.status]} dot>
+            {t(`vans.loads.statuses.${row.original.status}`)}
+          </Badge>
+        ),
+      },
+    ],
+    [t],
+  );
+  return (
+    <ServerDocumentList<StockTransferDto, LoadTab>
+      embedded
+      title={t('vans.loads.title')}
+      path="/van-loads"
+      queryKey={VAN_LOADS_KEY}
+      tabs={LOAD_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`vans.loads.statuses.${tab}`))}
+      branches={false}
+      columns={columns}
+      searchPlaceholder={t('inventory.transfers.search')}
+      onRowClick={(load) => navigate(`${MY_VAN_PATH}/loads/${load.id}`)}
+      empty={{ icon: <Truck />, title: t('vans.loads.empty'), description: '' }}
+      exportSpec={{
+        fileName: 'van-loads',
+        header: [t('inventory.transfers.number'), t('inventory.transfers.date'), t('inventory.transfers.from'), t('common.status')],
+        row: (load) => [load.transferNumber, load.transferDate, load.fromWarehouseName ?? '', t(`vans.loads.statuses.${load.status}`)],
+      }}
+    />
   );
 }
 

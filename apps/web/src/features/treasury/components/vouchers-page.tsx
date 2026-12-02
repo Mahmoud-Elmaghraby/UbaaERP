@@ -1,32 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Ban, MinusCircle, PlusCircle, Printer } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { TreasuryVoucherDto, TreasuryVoucherKindDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
   Can,
-  Card,
-  CardContent,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   Input,
   Label,
-  PageHeader,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Textarea,
   toast,
 } from '@erp-platform/ui';
@@ -37,9 +28,11 @@ import {
   useTreasuryCategories,
   useTreasuryLookup,
   useTreasuryTransferTargets,
-  useTreasuryVouchers,
 } from '../api/queries';
-import { decimalToMinorUnits, formatAmount } from '../../../lib/money';
+import { decimalToMinorUnits, minorUnitsToDecimalString } from '../../../lib/money';
+import { Amount, AMOUNT_CELL } from '../../../components/amount';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { ApiError } from '../../../lib/api-client';
 import { openPrint } from '../../../components/printing/print-button';
 import { useBranches } from '../../settings/queries';
@@ -47,154 +40,180 @@ import { useActiveCostCenters } from '../../accounting/hooks/use-active-cost-cen
 
 const NO_COST_CENTER = '__none__';
 const KIND_ICONS = { expense: MinusCircle, income: PlusCircle, transfer: ArrowLeftRight } as const;
-const ALL = '__all__';
 
 function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** سندات الخزينة — expenses, other income and transfers; record, print, cancel. */
+type VoucherTab = 'all' | TreasuryVoucherKindDto | 'cancelled';
+const VOUCHER_TABS: readonly VoucherTab[] = ['all', 'expense', 'income', 'transfer', 'cancelled'];
+const VOUCHER_FILTER_KEYS = ['treasury', 'item'] as const;
+
+/**
+ * سندات الخزينة — expenses, other income and transfers; record, print, cancel. Server-paged (gap #59, replaces the
+ * old silent 1,000-voucher cap): tabs per kind (posted) and cancelled, with counts; treasury, item, date and branch
+ * filters; search by number / counterparty / description / reference; totals of the whole result; Excel export.
+ */
 export function TreasuryVouchersPage() {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<TreasuryVoucherKindDto | undefined>(undefined);
-  const [treasuryId, setTreasuryId] = useState<string | undefined>(undefined);
-  const { data: vouchers, isLoading } = useTreasuryVouchers({ kind, treasuryId });
-  const { data: allBranches = [] } = useBranches();
-  const branchNames = useMemo(() => new Map(allBranches.map((b) => [b.id, b.name])), [allBranches]);
   const { data: treasuries } = useTreasuryLookup();
+  const { data: categories } = useTreasuryCategories();
   // Gap #102: a transfer sent into one of my treasuries from a treasury I can't use (another branch's) is incoming.
   const mine = useMemo(() => new Set((treasuries ?? []).filter((x) => x.canDeposit || x.canWithdraw).map((x) => x.id)), [treasuries]);
-  const isIncoming = (v: TreasuryVoucherDto) => v.kind === 'transfer' && !mine.has(v.treasuryId) && Boolean(v.toTreasuryId && mine.has(v.toTreasuryId));
   const [creating, setCreating] = useState<TreasuryVoucherKindDto | null>(null);
   const [cancelling, setCancelling] = useState<TreasuryVoucherDto | null>(null);
 
+  const columns = useMemo<ColumnDef<TreasuryVoucherDto>[]>(() => {
+    const isIncoming = (v: TreasuryVoucherDto) => v.kind === 'transfer' && !mine.has(v.treasuryId) && Boolean(v.toTreasuryId && mine.has(v.toTreasuryId));
+    return [
+      { id: 'number', header: t('treasury.vouchers.number'), cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.voucherNumber}</span> },
+      { id: 'date', header: t('statements.columns.date'), cell: ({ row }) => <span className="tabular-nums">{row.original.voucherDate}</span> },
+      {
+        id: 'kind',
+        header: t('treasury.vouchers.kind'),
+        cell: ({ row }) => {
+          const v = row.original;
+          return (
+            <span className="flex flex-wrap gap-1">
+              <Badge variant={v.kind === 'expense' ? 'danger' : v.kind === 'income' ? 'success' : 'info'}>{t(`treasury.vouchers.kinds.${v.kind}`)}</Badge>
+              {isIncoming(v) ? <Badge variant="success">{t('treasury.vouchers.incoming')}</Badge> : null}
+              {v.status === 'cancelled' ? <Badge variant="neutral">{t('treasury.vouchers.cancelled')}</Badge> : null}
+            </span>
+          );
+        },
+      },
+      { id: 'treasury', header: t('treasury.select.label'), cell: ({ row }) => row.original.treasuryName },
+      {
+        id: 'item',
+        header: t('treasury.vouchers.itemOrTarget'),
+        cell: ({ row }) => (row.original.kind === 'transfer' ? `← ${row.original.toTreasuryName ?? ''}` : row.original.categoryName),
+      },
+      {
+        id: 'counterparty',
+        header: t('treasury.vouchers.counterparty'),
+        cell: ({ row }) => (
+          <span>
+            {row.original.counterparty ?? ''}
+            {row.original.description ? <span className="block text-xs text-muted-foreground">{row.original.description}</span> : null}
+          </span>
+        ),
+      },
+      {
+        id: 'amount',
+        header: () => <div className={AMOUNT_CELL}>{t('treasury.vouchers.amount')}</div>,
+        cell: ({ row }) => (
+          <div className={`${AMOUNT_CELL} font-semibold ${row.original.status === 'cancelled' ? 'text-muted-foreground line-through' : ''}`}>
+            <Amount value={row.original.amount.amountMinorUnits} currency={row.original.amount.currency} />
+          </div>
+        ),
+      },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => {
+          const v = row.original;
+          return (
+            <div className="whitespace-nowrap text-end">
+              <Button variant="ghost" size="icon" title={t('printing.print')} onClick={() => openPrint('treasury_voucher', v.id)}>
+                <Printer className="h-4 w-4" />
+              </Button>
+              {v.status === 'posted' && !isIncoming(v) ? (
+                <Can permission="treasury.vouchers.manage">
+                  <Button variant="ghost" size="icon" title={t('treasury.vouchers.cancel')} onClick={() => setCancelling(v)}>
+                    <Ban className="h-4 w-4" />
+                  </Button>
+                </Can>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ];
+  }, [t, mine]);
+
+  const newButtons = (
+    <Can permission="treasury.vouchers.manage">
+      {(['expense', 'income', 'transfer'] as const).map((k) => {
+        const Icon = KIND_ICONS[k];
+        return (
+          <Button key={k} variant={k === 'expense' ? 'default' : 'outline'} onClick={() => setCreating(k)}>
+            <Icon />
+            {t(`treasury.vouchers.new.${k}`)}
+          </Button>
+        );
+      })}
+    </Can>
+  );
+
   return (
-    <div className="grid gap-6">
-      <PageHeader
+    <>
+      <ServerDocumentList<TreasuryVoucherDto, VoucherTab>
         title={t('treasury.vouchers.title')}
         description={t('treasury.vouchers.subtitle')}
-        actions={
-          <Can permission="treasury.vouchers.manage">
-            {(['expense', 'income', 'transfer'] as const).map((k) => {
-              const Icon = KIND_ICONS[k];
-              return (
-                <Button key={k} variant={k === 'expense' ? 'default' : 'outline'} onClick={() => setCreating(k)}>
-                  <Icon />
-                  {t(`treasury.vouchers.new.${k}`)}
-                </Button>
-              );
-            })}
-          </Can>
+        headerActions={newButtons}
+        path="/treasury-vouchers"
+        queryKey={['treasury', 'vouchers']}
+        tabs={VOUCHER_TABS}
+        tabLabel={(tab) =>
+          tab === 'all' ? t('common.all') : tab === 'cancelled' ? t('treasury.vouchers.cancelled') : t(`treasury.vouchers.kinds.${tab}`)
         }
+        extraFilterKeys={VOUCHER_FILTER_KEYS}
+        extraQuery={(params) => ({ treasuryId: params.get('treasury') ?? undefined, categoryId: params.get('item') ?? undefined })}
+        toolbarExtra={({ params, update }) => (
+          <>
+            <SelectFilter
+              value={params.get('treasury')}
+              onChange={(treasury) => update({ treasury })}
+              options={treasuries ?? []}
+              allLabel={t('treasury.allTreasuries')}
+              label={t('treasury.select.label')}
+              className="w-52"
+            />
+            <SelectFilter
+              value={params.get('item')}
+              onChange={(item) => update({ item })}
+              options={categories ?? []}
+              allLabel={t('treasury.vouchers.allItems')}
+              label={t('treasury.vouchers.item')}
+              className="w-52"
+            />
+          </>
+        )}
+        columns={columns}
+        branchColumnAt={4}
+        searchPlaceholder={t('treasury.vouchers.search')}
+        totals={{ count: (count) => t('list.count', { count }) }}
+        exportSpec={{
+          fileName: 'treasury-vouchers',
+          header: [
+            t('treasury.vouchers.number'),
+            t('statements.columns.date'),
+            t('treasury.vouchers.kind'),
+            t('treasury.select.label'),
+            t('treasury.vouchers.itemOrTarget'),
+            t('treasury.vouchers.counterparty'),
+            t('documents.notes'),
+            t('treasury.vouchers.amount'),
+            t('common.status'),
+          ],
+          row: (v) => [
+            v.voucherNumber,
+            v.voucherDate,
+            t(`treasury.vouchers.kinds.${v.kind}`),
+            v.treasuryName,
+            v.kind === 'transfer' ? (v.toTreasuryName ?? '') : (v.categoryName ?? ''),
+            v.counterparty ?? '',
+            v.description ?? '',
+            Number(minorUnitsToDecimalString(v.amount.amountMinorUnits)),
+            v.status === 'cancelled' ? t('treasury.vouchers.cancelled') : '',
+          ],
+        }}
       />
-
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grid gap-1.5">
-          <Label>{t('treasury.vouchers.kind')}</Label>
-          <Select value={kind ?? ALL} onValueChange={(v) => setKind(v === ALL ? undefined : (v as TreasuryVoucherKindDto))}>
-            <SelectTrigger className="w-44">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t('treasury.vouchers.allKinds')}</SelectItem>
-              {(['expense', 'income', 'transfer'] as const).map((k) => (
-                <SelectItem key={k} value={k}>
-                  {t(`treasury.vouchers.kinds.${k}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label>{t('treasury.select.label')}</Label>
-          <Select value={treasuryId ?? ALL} onValueChange={(v) => setTreasuryId(v === ALL ? undefined : v)}>
-            <SelectTrigger className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t('treasury.allTreasuries')}</SelectItem>
-              {(treasuries ?? []).map((x) => (
-                <SelectItem key={x.id} value={x.id}>
-                  {x.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {isLoading ? <Skeleton className="h-48 w-full" /> : null}
-
-      <Card>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('treasury.vouchers.number')}</TableHead>
-                <TableHead>{t('statements.columns.date')}</TableHead>
-                <TableHead>{t('treasury.vouchers.kind')}</TableHead>
-                <TableHead>{t('treasury.select.label')}</TableHead>
-                {branchNames.size > 1 ? <TableHead>{t('branches.label')}</TableHead> : null}
-                <TableHead>{t('treasury.vouchers.itemOrTarget')}</TableHead>
-                <TableHead>{t('treasury.vouchers.counterparty')}</TableHead>
-                <TableHead className="text-end">{t('treasury.vouchers.amount')}</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(vouchers ?? []).length === 0 && !isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    {t('treasury.vouchers.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : null}
-              {(vouchers ?? []).map((v) => (
-                <TableRow key={v.id} className={v.status === 'cancelled' ? 'text-muted-foreground line-through' : ''}>
-                  <TableCell dir="ltr" className="text-start font-medium">{v.voucherNumber}</TableCell>
-                  <TableCell dir="ltr" className="tabular-nums">{v.voucherDate}</TableCell>
-                  <TableCell>
-                    <Badge variant={v.kind === 'expense' ? 'danger' : v.kind === 'income' ? 'success' : 'info'}>
-                      {t(`treasury.vouchers.kinds.${v.kind}`)}
-                    </Badge>
-                    {isIncoming(v) ? <Badge variant="success" className="ms-1">{t('treasury.vouchers.incoming')}</Badge> : null}
-                    {v.status === 'cancelled' ? <Badge variant="neutral" className="ms-1">{t('treasury.vouchers.cancelled')}</Badge> : null}
-                  </TableCell>
-                  <TableCell>{v.treasuryName}</TableCell>
-                  {branchNames.size > 1 ? (
-                    <TableCell className="text-muted-foreground">{v.branchId ? branchNames.get(v.branchId) : ''}</TableCell>
-                  ) : null}
-                  <TableCell>{v.kind === 'transfer' ? `← ${v.toTreasuryName ?? ''}` : v.categoryName}</TableCell>
-                  <TableCell>
-                    {v.counterparty ?? ''}
-                    {v.description ? <span className="block text-xs text-muted-foreground">{v.description}</span> : null}
-                  </TableCell>
-                  <TableCell className="text-end font-semibold tabular-nums" dir="ltr">
-                    {formatAmount(v.amount.amountMinorUnits)} <span className="text-xs text-muted-foreground">{v.amount.currency}</span>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-end">
-                    <Button variant="ghost" size="icon" title={t('printing.print')} onClick={() => openPrint('treasury_voucher', v.id)}>
-                      <Printer className="h-4 w-4" />
-                    </Button>
-                    {v.status === 'posted' && !isIncoming(v) ? (
-                      <Can permission="treasury.vouchers.manage">
-                        <Button variant="ghost" size="icon" title={t('treasury.vouchers.cancel')} onClick={() => setCancelling(v)}>
-                          <Ban className="h-4 w-4" />
-                        </Button>
-                      </Can>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
 
       <VoucherDialog kind={creating} onClose={() => setCreating(null)} />
       <CancelDialog voucher={cancelling} onClose={() => setCancelling(null)} />
-    </div>
+    </>
   );
 }
 

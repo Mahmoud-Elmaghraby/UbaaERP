@@ -5,8 +5,12 @@ import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type {
   StockTransferLineRow,
   StockTransferListFilter,
+  StockTransferListRow,
+  StockTransferPageFilter,
   StockTransferRepository,
 } from '../../application/ports/stock-transfer.repository';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   DispatchedPiece,
   StockTransfer,
@@ -81,6 +85,23 @@ function headerToDomain(row: HeaderRow): StockTransfer {
   };
 }
 
+/**
+ * The transfers list in SQL (gap #59); `d` = stock_transfers. A transfer shows in both branches (the sending and the
+ * receiving one), like BranchAccessInterceptor's rule for the plain list — so the branch limit is a condition here,
+ * not `branchColumn`. The date is read as text (`transfer_day`) so no time zone shifts it.
+ */
+const TRANSFER_LIST: DocumentListSpec = {
+  from: 'stock_transfers d JOIN warehouses fw ON fw.id = d.from_warehouse_id JOIN warehouses tw ON tw.id = d.to_warehouse_id',
+  extraColumns: "to_char(d.transfer_date, 'YYYY-MM-DD') AS transfer_day, fw.name AS from_warehouse_name, tw.name AS to_warehouse_name",
+  dateExpr: 'd.transfer_date',
+  branchColumn: null,
+  searchColumns: ['d.transfer_number', 'fw.name', 'tw.name', 'd.notes'],
+};
+
+function eitherBranch(branchIds: string[]) {
+  return sql<boolean>`(fw.branch_id = ANY(${branchIds}::uuid[]) OR tw.branch_id = ANY(${branchIds}::uuid[]))`;
+}
+
 function jsonArray<T>(value: unknown): T[] {
   if (Array.isArray(value)) return value as T[];
   if (typeof value === 'string') {
@@ -104,8 +125,39 @@ export class KyselyStockTransferRepository implements StockTransferRepository {
     if (filter.toVansOnly) {
       query = query.where('to_warehouse_id', 'in', db.selectFrom('warehouses').select('id').where('kind', '=', 'van'));
     }
-    const rows = await query.orderBy('created_at', 'desc').limit(1000).execute();
+    const rows = await query.orderBy('created_at', 'desc').execute();
     return rows.map((row) => headerToDomain(row as HeaderRow));
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: StockTransferPageFilter,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockTransferListRow>> {
+    const narrow = [...(filters.narrow ?? [])];
+    if (scope.branchIds) narrow.push(eitherBranch(scope.branchIds));
+    if (filters.branchId) narrow.push(eitherBranch([filters.branchId]));
+    if (filter.warehouseId) narrow.push(sql<boolean>`(d.from_warehouse_id = ${filter.warehouseId}::uuid OR d.to_warehouse_id = ${filter.warehouseId}::uuid)`);
+    if (filter.fromWarehouseId) narrow.push(sql<boolean>`d.from_warehouse_id = ${filter.fromWarehouseId}::uuid`);
+    if (filter.toWarehouseId) narrow.push(sql<boolean>`d.to_warehouse_id = ${filter.toWarehouseId}::uuid`);
+    if (filter.toVansOnly) narrow.push(sql<boolean>`tw.kind = 'van'`);
+    const result = await pageDocuments<HeaderRow & { transfer_day: string; from_warehouse_name: string; to_warehouse_name: string }>(
+      db,
+      TRANSFER_LIST,
+      { ...filters, branchId: undefined, narrow },
+      scope,
+      page,
+    );
+    return {
+      ...result,
+      rows: result.rows.map((row) => ({
+        ...headerToDomain({ ...row, transfer_date: row.transfer_day }),
+        fromWarehouseName: row.from_warehouse_name,
+        toWarehouseName: row.to_warehouse_name,
+      })),
+    };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<StockTransfer | null> {

@@ -1,14 +1,42 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateDeliveryDto, DeliveryDto, DeliveryWithLinesDto } from '@erp-platform/contracts';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CreateDeliveryDto, DeliveryDto, DeliveryWithLinesDto, DocumentPageDto } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 
 const LIST_KEY = ['deliveries'];
 
-/** Unscoped list — like Goods Receipts, GET /deliveries has no required filter, so
- * Deliveries gets its own routed page with a plain master list. */
-export function useDeliveries() {
-  return useQuery({ queryKey: LIST_KEY, queryFn: () => apiGet<DeliveryDto[]>('/deliveries') });
+/** Rows a delivery picker loads per search. */
+const PICKER_SIZE = 30;
+
+/**
+ * A delivery picker's rows from the server (gap #59): the newest `status` deliveries matching what is typed (number,
+ * order number or customer, Arabic-folded by the API), plus the chosen one when it isn't among them — never the whole
+ * list (14k+ deliveries after two months at Alomda).
+ */
+export function useDeliveryPickerSearch(query: string, status: DeliveryDto['status'], selectedId: string | null | undefined) {
+  const [debounced, setDebounced] = useState(query);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const results = useQuery({
+    queryKey: [...LIST_KEY, 'picker', status, debounced],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: String(PICKER_SIZE), offset: '0', status });
+      if (debounced) params.set('q', debounced);
+      return apiGet<DocumentPageDto<DeliveryDto>>(`/deliveries?${params.toString()}`);
+    },
+    placeholderData: keepPreviousData,
+  });
+  const rows = results.data?.items ?? [];
+  const missing = Boolean(selectedId && results.data && !rows.some((d) => d.id === selectedId));
+  const selected = useDelivery(missing ? selectedId : null);
+  return {
+    deliveries: missing && selected.data ? [selected.data as DeliveryDto, ...rows] : rows,
+    /** Nothing of this status at all (no search typed). */
+    none: Boolean(results.data && !debounced && results.data.total === 0),
+  };
 }
 
 /** Scoped list (?salesOrderId=) — used by the create form's delivering worksheet to find

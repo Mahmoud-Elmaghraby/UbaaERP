@@ -20,7 +20,11 @@ import {
   type UpdateVehicleTripDto,
   type VehicleTripDto,
   type VehicleTripQueryDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -65,12 +69,19 @@ export class VehicleTripsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  list(
+  async list(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(vehicleTripQuerySchema)) query: VehicleTripQueryDto,
-  ): Promise<VehicleTripDto[]> {
-    return this.service.list(this.connections.getClient(schema), query, readActor(schema, user));
+  ): Promise<VehicleTripDto[] | DocumentPageDto<VehicleTripDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59), the user's branches in SQL. Without: the plain list.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, query, readActor(schema, user), await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.list(db, query, readActor(schema, user));
   }
 
   /** Confirmed delivery notes of the vehicle's branch that no live trip holds. */

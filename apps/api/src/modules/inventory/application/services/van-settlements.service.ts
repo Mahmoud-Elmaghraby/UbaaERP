@@ -28,6 +28,8 @@ import { localIsoDate } from '../../../../shared/time/local-date';
 import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
 import { DAMAGED_LOCATION_CODE, DAMAGED_LOCATION_NAME } from '../../../../shared/catalog/stock-locations';
 import { VAN_SHORTAGE_REASON_NAME, vanByWarehouse, type RepVan } from '../../../../shared/vans/rep-vans';
+import { documentFiltersOf, pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import {
   VAN_SETTLEMENT_APPROVED,
   VAN_SETTLEMENT_CHARGED_TO_REP,
@@ -106,8 +108,28 @@ export class VanSettlementsService {
     let q = this.summaryQuery(db);
     if (query.status) q = q.where('s.status', '=', query.status);
     if (query.vanWarehouseId) q = q.where('s.van_warehouse_id', '=', query.vanWarehouseId);
-    const rows = await q.orderBy('s.count_at', 'desc').limit(1000).execute();
+    if (query.salesRepId) q = q.where('s.sales_rep_id', '=', query.salesRepId);
+    const rows = await q.orderBy('s.count_at', 'desc').execute();
     return rows.map(toSummary);
+  }
+
+  /**
+   * One page of the settlements (gap #59): status tab, van (a rep's own van is forced by the controller), rep,
+   * settlement date, branch (the user's branches in SQL), search; totals = cash expected of the non-voided ones,
+   * with their shortages (cash short + stock shortage at cost) as the second figure.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: VanSettlementQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VanSettlementSummaryDto>> {
+    const narrow = [
+      ...(query.vanWarehouseId ? [sql<boolean>`d.van_warehouse_id = ${query.vanWarehouseId}::uuid`] : []),
+      ...(query.salesRepId ? [sql<boolean>`d.sales_rep_id = ${query.salesRepId}::uuid`] : []),
+    ];
+    const result = await pageDocuments<Parameters<typeof toSummary>[0]>(db, SETTLEMENT_LIST, { ...documentFiltersOf(query), narrow }, scope, paging);
+    return { ...result, rows: result.rows.map(toSummary) };
   }
 
   async vanOf(db: Kysely<TenantDatabase>, id: string): Promise<string> {
@@ -1179,6 +1201,22 @@ function isoDay(value: string | Date | null | undefined): string | null {
 function wrongStatus(number: string, status: string): BusinessRuleError {
   return new BusinessRuleError(`Settlement ${number} is ${status}.`, { code: 'VAN_SETTLEMENT.WRONG_STATUS', params: { number, status } });
 }
+
+/** The settlements list in SQL (gap #59); `d` = van_settlements. */
+const SETTLEMENT_LIST: DocumentListSpec = {
+  from: 'van_settlements d JOIN warehouses w ON w.id = d.van_warehouse_id JOIN sales_reps r ON r.id = d.sales_rep_id',
+  extraColumns: 'w.name AS van_name, r.name AS rep_name',
+  dateExpr: 'd.settlement_date',
+  branchColumn: 'd.branch_id',
+  searchColumns: ['d.number', 'w.name', 'r.name'],
+  orderBy: 'd.count_at DESC, d.id DESC',
+  money: {
+    amount: "CASE WHEN d.status = 'voided' THEN 0 ELSE d.cash_expected_minor END",
+    currency: 'd.currency',
+    outstanding:
+      "CASE WHEN d.status = 'voided' THEN 0 ELSE GREATEST(d.cash_expected_minor - COALESCE(d.cash_counted_minor, d.cash_expected_minor), 0) + d.stock_shortage_cost_minor END",
+  },
+};
 
 function toSummary(r: {
   id: string;

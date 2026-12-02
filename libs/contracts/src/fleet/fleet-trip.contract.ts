@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Light fleet, part 3b (migration 0163 — owner's design 2026-11-30): vehicle trips (TR-). A movement log — vehicle,
@@ -121,7 +122,11 @@ export type TripDeliveriesDto = z.infer<typeof tripDeliveriesSchema>;
 export const cancelTripSchema = z.object({ reason: z.string().trim().min(1).max(500) });
 export type CancelTripDto = z.infer<typeof cancelTripSchema>;
 
-export const vehicleTripQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page of the filtered list (gap #59) — status tab, vehicle, driver, trip date
+ * (`fromDate` / `toDate`), branch, search by number / plate / driver / route / rep. Without: the plain list.
+ */
+export const vehicleTripQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   status: vehicleTripStatusSchema.optional(),
   driverEmployeeId: z.string().uuid().optional(),

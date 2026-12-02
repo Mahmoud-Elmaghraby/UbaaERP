@@ -7,6 +7,8 @@ import {
   type CreateTreasuryVoucherDto,
   type TreasuryVoucherDto,
   type TreasuryVoucherQueryDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
@@ -19,6 +21,8 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { TreasuryVouchersService } from '../application/treasury-vouchers.service';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
 import { allowedBranchIds } from '../../../shared/branches/branch-access.interceptor';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions('treasury.vouchers.manage')
@@ -33,13 +37,20 @@ export class TreasuryVouchersController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission('treasury.view', 'treasury.vouchers.manage')
-  list(
+  async list(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(treasuryVoucherQuerySchema)) query: TreasuryVoucherQueryDto,
-  ): Promise<TreasuryVoucherDto[]> {
+  ): Promise<TreasuryVoucherDto[] | DocumentPageDto<TreasuryVoucherDto>> {
     // Branch-scoped in SQL, incoming transfers included (gap #102); BranchAccessInterceptor leaves this list alone.
-    return this.service.list(this.connections.getClient(schema), query, allowedBranchIds(user));
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page of the whole filtered result (gap #59). Without: the plain list (no cap).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.list(db, query, allowedBranchIds(user));
   }
 
   @Get(':id')

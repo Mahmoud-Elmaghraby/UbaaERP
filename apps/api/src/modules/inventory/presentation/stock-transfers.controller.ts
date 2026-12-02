@@ -16,9 +16,12 @@ import {
   createStockTransferSchema,
   inTransitValueSchema,
   receiveStockTransferSchema,
+  stockTransferQuerySchema,
   stockTransferSchema,
-  stockTransferStatusSchema,
   stockTransferWithLinesSchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type StockTransferQueryDto,
   updateStockTransferSchema,
   type CreateStockTransferDto,
   type InTransitValueDto,
@@ -37,6 +40,8 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { INVENTORY_PERMISSIONS as P, canViewCosts } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { StockTransfersService } from '../application/services/stock-transfers.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import type { StockTransferWithLines } from '../domain/stock-transfer.entity';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyToDto } from './money.mapper';
@@ -79,13 +84,28 @@ export class StockTransfersController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...VIEW)
+  /**
+   * With `limit`: one page of the filtered list (gap #59) — status tab, from / to / either warehouse, date, branch
+   * (either side, the user's branches in SQL), search. Without: the plain list.
+   */
   async list(
     @CurrentTenantSchema() schema: string,
-    @Query('status') status?: string,
-    @Query('warehouseId') warehouseId?: string,
-  ): Promise<StockTransferDto[]> {
-    const parsedStatus = stockTransferStatusSchema.safeParse(status).data;
-    const rows = await this.service.list(this.connections.getClient(schema), { status: parsedStatus, warehouseId });
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(stockTransferQuerySchema)) query: StockTransferQueryDto,
+  ): Promise<StockTransferDto[] | DocumentPageDto<StockTransferDto>> {
+    const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(
+        db,
+        documentFiltersOf(query),
+        { warehouseId: query.warehouseId, fromWarehouseId: query.fromWarehouseId, toWarehouseId: query.toWarehouseId },
+        await listScopeOf(db, user),
+        paging,
+      );
+      return toDocumentPageDto(page, page.rows.map((row) => stockTransferSchema.parse(row)), paging);
+    }
+    const rows = await this.service.list(db, { status: query.status, warehouseId: query.warehouseId, toWarehouseId: query.toWarehouseId });
     return rows.map((row) => stockTransferSchema.parse(row));
   }
 

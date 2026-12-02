@@ -7,7 +7,14 @@ import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { ProductUnitResolver } from '../../../../shared/catalog/product-unit-resolver';
 import { StockAvailabilityChecker } from '../../../../shared/catalog/stock-availability-checker';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
-import { STOCK_TRANSFER_REPOSITORY, type StockTransferRepository } from '../ports/stock-transfer.repository';
+import {
+  STOCK_TRANSFER_REPOSITORY,
+  type StockTransferListRow,
+  type StockTransferPageFilter,
+  type StockTransferRepository,
+} from '../ports/stock-transfer.repository';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { WAREHOUSE_REPOSITORY, type WarehouseRepository } from '../ports/warehouse.repository';
 import {
   WAREHOUSE_LOCATION_REPOSITORY,
@@ -62,6 +69,17 @@ export class StockTransfersService {
     filter: { status?: StockTransferStatus; warehouseId?: string; toWarehouseId?: string; toVansOnly?: boolean } = {},
   ): Promise<StockTransfer[]> {
     return this.transfers.list(db, filter);
+  }
+
+  /** One page of the list (gap #59): filters, the branch limit (either side) in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: StockTransferPageFilter,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockTransferListRow>> {
+    return this.transfers.listPage(db, filters, filter, scope, paging);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<StockTransferWithLines> {

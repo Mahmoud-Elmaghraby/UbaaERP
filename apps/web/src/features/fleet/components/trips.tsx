@@ -1,21 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Route, Trash2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { TripDeliveryDto, VehicleDto, VehicleTripDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
   Can,
-  Card,
-  CardContent,
   Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   Input,
-  PageHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -34,6 +32,8 @@ import {
 
 import { FLEET } from '../../../lib/permissions';
 import { PrintButton } from '../../../components/printing/print-button';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { useSalesReps } from '../../sales/api/sales-reps/queries';
 import {
   useAddTripDeliveries,
@@ -46,7 +46,6 @@ import {
   useTakeTripOut,
   useTrip,
   useTripDeliveryCandidates,
-  useTrips,
   useVehicles,
 } from '../api/queries';
 import { fleetError, formatKm, NONE, todayIso } from './fleet-common';
@@ -86,57 +85,123 @@ function parseKm(text: string): number | null {
   return text.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-export function TripsTable({ trips, showVehicle = true, onOpen }: { trips: VehicleTripDto[]; showVehicle?: boolean; onOpen: (id: string) => void }) {
+type TripTab = 'all' | VehicleTripDto['status'];
+const TRIP_TABS: readonly TripTab[] = ['all', 'planned', 'out', 'returned', 'cancelled'];
+const TRIP_FILTER_KEYS = ['vehicle'] as const;
+
+/**
+ * The trips, server-paged (gap #59): status tabs with counts, vehicle (fleet-wide list), date and branch filters,
+ * search by number / plate / driver / route / rep, Excel export. A driver only gets his own trips (in SQL). A row
+ * opens the trip.
+ */
+function TripsList({ vehicleId, embedded, newButton, onOpen }: { vehicleId?: string; embedded?: boolean; newButton?: ReactNode; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
-  if (trips.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">{t('fleet.trips.none')}</p>;
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t('fleet.trips.number')}</TableHead>
-          <TableHead>{t('fleet.trips.date')}</TableHead>
-          {showVehicle ? <TableHead>{t('fleet.vehicle')}</TableHead> : null}
-          <TableHead>{t('fleet.fields.driver')}</TableHead>
-          <TableHead>{t('fleet.trips.route')}</TableHead>
-          <TableHead>{t('fleet.trips.deliveries')}</TableHead>
-          <TableHead>{t('fleet.trips.distance')}</TableHead>
-          <TableHead>{t('common.status')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {trips.map((trip) => (
-          <TableRow key={trip.id} className="cursor-pointer" onClick={() => onOpen(trip.id)}>
-            <TableCell className="font-medium text-primary">{trip.number}</TableCell>
-            <TableCell className="whitespace-nowrap">{trip.tripDate}</TableCell>
-            {showVehicle ? (
-              <TableCell>
-                <Link className="text-primary hover:underline" to={`/fleet/vehicles/${trip.vehicleId}`} onClick={(e) => e.stopPropagation()}>
-                  {trip.vehiclePlate}
+  const { data: vehicles = [] } = useVehicles({ includeRetired: true });
+  const vehicleOptions = useMemo(() => vehicles.map((v) => ({ id: v.id, name: `${v.plateNumber} · ${v.code}` })), [vehicles]);
+  const showVehicle = !vehicleId;
+  const baseQuery = useMemo(() => (vehicleId ? { vehicleId } : undefined), [vehicleId]);
+  const columns = useMemo<ColumnDef<VehicleTripDto>[]>(
+    () => [
+      { id: 'number', header: t('fleet.trips.number'), cell: ({ row }) => <span className="font-medium text-primary">{row.original.number}</span> },
+      { id: 'date', header: t('fleet.trips.date'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.tripDate}</span> },
+      ...(showVehicle
+        ? [
+            {
+              id: 'vehicle',
+              header: t('fleet.vehicle'),
+              cell: ({ row }) => (
+                <Link className="text-primary hover:underline" to={`/fleet/vehicles/${row.original.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+                  {row.original.vehiclePlate}
                 </Link>
-              </TableCell>
-            ) : null}
-            <TableCell>{trip.driverName}</TableCell>
-            <TableCell>{trip.route ?? '—'}</TableCell>
-            <TableCell className="whitespace-nowrap">
-              {trip.deliveryCount === 0
-                ? '—'
-                : t('fleet.trips.deliveriesSummary', { count: trip.deliveryCount, delivered: trip.deliveredCount, returned: trip.returnedCount })}
-            </TableCell>
-            <TableCell>{trip.distanceKm !== null ? `${formatKm(trip.distanceKm)} ${t('fleet.km')}` : '—'}</TableCell>
-            <TableCell>
-              <TripStatusBadge status={trip.status} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+              ),
+            } satisfies ColumnDef<VehicleTripDto>,
+          ]
+        : []),
+      { id: 'driver', header: t('fleet.fields.driver'), cell: ({ row }) => row.original.driverName },
+      { id: 'route', header: t('fleet.trips.route'), cell: ({ row }) => row.original.route ?? '—' },
+      {
+        id: 'deliveries',
+        header: t('fleet.trips.deliveries'),
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap">
+            {row.original.deliveryCount === 0
+              ? '—'
+              : t('fleet.trips.deliveriesSummary', { count: row.original.deliveryCount, delivered: row.original.deliveredCount, returned: row.original.returnedCount })}
+          </span>
+        ),
+      },
+      {
+        id: 'distance',
+        header: t('fleet.trips.distance'),
+        cell: ({ row }) => (row.original.distanceKm !== null ? `${formatKm(row.original.distanceKm)} ${t('fleet.km')}` : '—'),
+      },
+      { id: 'status', header: t('common.status'), cell: ({ row }) => <TripStatusBadge status={row.original.status} /> },
+    ],
+    [t, showVehicle],
+  );
+  return (
+    <ServerDocumentList<VehicleTripDto, TripTab>
+      embedded={embedded}
+      title={t('fleet.trips.title')}
+      description={t('fleet.trips.subtitle')}
+      newButton={newButton}
+      path="/vehicle-trips"
+      queryKey={['fleet', 'trips']}
+      tabs={TRIP_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`fleet.trips.status.${tab}`))}
+      baseQuery={baseQuery}
+      extraFilterKeys={showVehicle ? TRIP_FILTER_KEYS : undefined}
+      extraQuery={showVehicle ? (params) => ({ vehicleId: params.get('vehicle') ?? undefined }) : undefined}
+      toolbarExtra={
+        showVehicle
+          ? ({ params, update }) => (
+              <SelectFilter
+                value={params.get('vehicle')}
+                onChange={(vehicle) => update({ vehicle })}
+                options={vehicleOptions}
+                allLabel={t('fleet.allVehicles')}
+                label={t('fleet.vehicle')}
+                className="w-52"
+              />
+            )
+          : undefined
+      }
+      branchColumn={false}
+      branches={showVehicle}
+      columns={columns}
+      searchPlaceholder={t('fleet.trips.search')}
+      onRowClick={(trip) => onOpen(trip.id)}
+      empty={{ icon: <Route />, title: t('fleet.trips.none'), description: t('fleet.trips.subtitle') }}
+      exportSpec={{
+        fileName: 'vehicle-trips',
+        header: [
+          t('fleet.trips.number'),
+          t('fleet.trips.date'),
+          t('fleet.vehicle'),
+          t('fleet.fields.driver'),
+          t('fleet.trips.route'),
+          t('fleet.trips.deliveries'),
+          t('fleet.trips.distance'),
+          t('common.status'),
+        ],
+        row: (trip) => [
+          trip.number,
+          trip.tripDate,
+          trip.vehiclePlate,
+          trip.driverName,
+          trip.route ?? '',
+          trip.deliveryCount,
+          trip.distanceKm,
+          t(`fleet.trips.status.${trip.status}`),
+        ],
+      }}
+    />
   );
 }
 
 /** The trips tab on a vehicle's page. */
 export function VehicleTripsSection({ vehicle }: { vehicle: VehicleDto }) {
   const { t } = useTranslation();
-  const { data: trips = [] } = useTrips({ vehicleId: vehicle.id });
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   return (
@@ -149,7 +214,7 @@ export function VehicleTripsSection({ vehicle }: { vehicle: VehicleDto }) {
           </Button>
         </div>
       </Can>
-      <TripsTable trips={trips} showVehicle={false} onOpen={setOpenId} />
+      <TripsList vehicleId={vehicle.id} embedded onOpen={setOpenId} />
       <TripFormDialog open={creating} vehicleId={vehicle.id} onClose={() => setCreating(false)} onCreated={setOpenId} />
       <TripDialog id={openId} onClose={() => setOpenId(null)} />
     </div>
@@ -158,57 +223,22 @@ export function VehicleTripsSection({ vehicle }: { vehicle: VehicleDto }) {
 
 export function TripsPage() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<string>(NONE);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const { data: trips = [], isLoading } = useTrips({ status: status === NONE ? undefined : status, from: from || undefined, to: to || undefined });
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const newButton = (
+    <Can permission={FLEET.tripsManage}>
+      <Button onClick={() => setCreating(true)}>
+        <Plus />
+        {t('fleet.trips.new')}
+      </Button>
+    </Can>
+  );
   return (
-    <div className="grid gap-4">
-      <PageHeader
-        title={t('fleet.trips.title')}
-        description={t('fleet.trips.subtitle')}
-        actions={
-          <Can permission={FLEET.tripsManage}>
-            <Button onClick={() => setCreating(true)}>
-              <Plus />
-              {t('fleet.trips.new')}
-            </Button>
-          </Can>
-        }
-      />
-      <Card>
-        <CardContent className="grid gap-4 p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label={t('common.status')}>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>{t('common.all')}</SelectItem>
-                  {(['planned', 'out', 'returned', 'cancelled'] as const).map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {t(`fleet.trips.status.${s}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label={t('fleet.trips.from')}>
-              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </Field>
-            <Field label={t('fleet.trips.to')}>
-              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-            </Field>
-          </div>
-          {isLoading ? <p className="text-sm text-muted-foreground">{t('common.loading')}</p> : <TripsTable trips={trips} onOpen={setOpenId} />}
-        </CardContent>
-      </Card>
+    <>
+      <TripsList newButton={newButton} onOpen={setOpenId} />
       <TripFormDialog open={creating} onClose={() => setCreating(false)} onCreated={setOpenId} />
       <TripDialog id={openId} onClose={() => setOpenId(null)} />
-    </div>
+    </>
   );
 }
 

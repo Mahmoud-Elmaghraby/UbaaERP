@@ -9,8 +9,6 @@ import type {
   StockAdjustmentReasonDto,
   StockAdjustmentStatusDto,
   StockAdjustmentWithLinesDto,
-  StockTransferDto,
-  StockTransferStatusDto,
   StockTransferWithLinesDto,
   UpdateStockAdjustmentDto,
   UpdateStockAdjustmentReasonDto,
@@ -40,12 +38,8 @@ export function invalidateStockViews(queryClient: QueryClient) {
 
 // ---- transfers ------------------------------------------------------------
 
-export function useStockTransfers(status?: StockTransferStatusDto) {
-  return useQuery({
-    queryKey: [...TRANSFERS, 'list', status ?? 'all'],
-    queryFn: () => apiGet<StockTransferDto[]>(`/stock-transfers${status ? `?status=${status}` : ''}`),
-  });
-}
+/** The transfers list is server-paged (gap #59) under this key; the transfer mutations invalidate it. */
+export const STOCK_TRANSFERS_KEY = TRANSFERS;
 
 export function useStockTransfer(id: string | undefined) {
   return useQuery({

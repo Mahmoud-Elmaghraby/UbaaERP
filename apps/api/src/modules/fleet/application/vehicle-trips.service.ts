@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateVehicleTripDto,
   MarkTripDeliveryDto,
@@ -18,6 +18,8 @@ import { withTransaction } from '../../../database/tenant/transaction.util';
 import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { toIsoDay } from '../../../shared/time/document-date-guard';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { localIsoDate } from '../../../shared/time/local-date';
 import { FeatureAvailabilityService } from '../../../shared/plans/feature-availability.service';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
@@ -73,11 +75,42 @@ export class VehicleTripsService {
     if (query.vehicleId) q = q.where('t.vehicle_id', '=', query.vehicleId);
     if (query.status) q = q.where('t.status', '=', query.status);
     if (query.driverEmployeeId) q = q.where('t.driver_employee_id', '=', query.driverEmployeeId);
-    if (query.from) q = q.where('t.trip_date', '>=', query.from);
-    if (query.to) q = q.where('t.trip_date', '<=', query.to);
-    const rows = await q.orderBy('t.trip_date', 'desc').orderBy('t.number', 'desc').limit(1000).execute();
+    const from = query.fromDate ?? query.from;
+    const to = query.toDate ?? query.to;
+    if (from) q = q.where('t.trip_date', '>=', from);
+    if (to) q = q.where('t.trip_date', '<=', to);
+    const rows = await q.orderBy('t.trip_date', 'desc').orderBy('t.number', 'desc').execute();
     const counts = await countsOf(db, rows.map((r) => r.id));
     return rows.map((row) => toTripDto(row, counts.get(row.id)));
+  }
+
+  /**
+   * One page of the trips (gap #59): status tab, vehicle, driver, trip date, branch (the user's branches in SQL),
+   * search. A driver without fleet.trips.manage only ever gets his own trips, as in the plain list.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: VehicleTripQueryDto,
+    actor: TripActor,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VehicleTripDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (actor.ownTripsOnly) {
+      const own = await ownEmployeeId(db, actor.userId);
+      narrow.push(own ? sql<boolean>`d.driver_employee_id = ${own}::uuid` : sql<boolean>`FALSE`);
+    }
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    if (query.driverEmployeeId) narrow.push(sql<boolean>`d.driver_employee_id = ${query.driverEmployeeId}::uuid`);
+    const result = await pageDocuments<TripRow>(
+      db,
+      TRIP_LIST,
+      { status: query.status, fromDate: query.fromDate ?? query.from, toDate: query.toDate ?? query.to, branchId: query.branchId, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    const counts = await countsOf(db, result.rows.map((r) => r.id));
+    return { ...result, rows: result.rows.map((row) => toTripDto(row, counts.get(row.id))) };
   }
 
   async get(db: Kysely<TenantDatabase>, id: string, actor?: TripActor): Promise<VehicleTripDto> {
@@ -369,6 +402,16 @@ export class VehicleTripsService {
 }
 
 // ── queries & mapping ─────────────────────────────────────────────────────────
+
+/** The trips list in SQL (gap #59); `d` = vehicle_trips, with tripQuery()'s joins and columns. */
+const TRIP_LIST: DocumentListSpec = {
+  from: 'vehicle_trips d JOIN vehicles v ON v.id = d.vehicle_id LEFT JOIN sales_reps r ON r.id = d.sales_rep_id',
+  extraColumns: 'v.code AS vehicle_code, v.plate_number AS vehicle_plate, r.name AS sales_rep_name',
+  dateExpr: 'd.trip_date',
+  branchColumn: 'd.branch_id',
+  searchColumns: ['d.number', 'v.plate_number', 'v.code', 'd.driver_name', 'd.helper_name', 'd.route', 'r.name'],
+  orderBy: 'd.trip_date DESC, d.number DESC, d.id DESC',
+};
 
 function tripQuery(db: Kysely<TenantDatabase>) {
   return db

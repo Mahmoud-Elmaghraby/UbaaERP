@@ -17,9 +17,12 @@ import {
   createVanLoadSchema,
   receiveStockTransferSchema,
   repVanSchema,
+  stockTransferQuerySchema,
   stockTransferSchema,
-  stockTransferStatusSchema,
   updateVanLoadSchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type StockTransferQueryDto,
   type CreateVanLoadDto,
   type ReceiveStockTransferDto,
   type RepVanDto,
@@ -53,6 +56,8 @@ import { StockMovementsService } from '../application/services/stock-movements.s
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { withLinesToDto } from './stock-transfers.controller';
 import { stockLevelToDto } from './stock.controller';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 const STAFF = [P.transfersManage, P.transfersApprove] as const;
 
@@ -98,16 +103,26 @@ export class VanLoadsController {
 
   /** Staff: every van's loads (or one van's). A rep: his own van's. */
   @Get()
+  /** With `limit`: one page (gap #59) — status tab, van, source warehouse, date, branch, search; the rep rule in SQL. */
   async list(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
-    @Query('status') status?: string,
-    @Query('vanWarehouseId') vanWarehouseId?: string,
-  ): Promise<StockTransferDto[]> {
+    @Query(new ZodValidationPipe(stockTransferQuerySchema)) query: StockTransferQueryDto,
+  ): Promise<StockTransferDto[] | DocumentPageDto<StockTransferDto>> {
     const db = this.connections.getClient(schema);
-    const parsedStatus = stockTransferStatusSchema.safeParse(status).data;
-    const toWarehouseId = isStaff(user) ? vanWarehouseId : (await this.ownVan(db, user)).warehouseId;
-    const rows = await this.transfers.list(db, { status: parsedStatus, toWarehouseId, toVansOnly: true });
+    const toWarehouseId = isStaff(user) ? query.vanWarehouseId : (await this.ownVan(db, user)).warehouseId;
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.transfers.page(
+        db,
+        documentFiltersOf(query),
+        { toWarehouseId, toVansOnly: true, fromWarehouseId: query.fromWarehouseId },
+        await listScopeOf(db, user),
+        paging,
+      );
+      return toDocumentPageDto(page, page.rows.map((row) => stockTransferSchema.parse(row)), paging);
+    }
+    const rows = await this.transfers.list(db, { status: query.status, toWarehouseId, toVansOnly: true });
     return rows.map((row) => stockTransferSchema.parse(row));
   }
 

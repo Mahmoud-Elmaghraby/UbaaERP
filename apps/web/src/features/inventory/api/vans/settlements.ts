@@ -5,16 +5,15 @@ import type {
   UpdateVanSettlementCountDto,
   VanSettlementDto,
   VanSettlementReviewDto,
-  VanSettlementStatusDto,
-  VanSettlementSummaryDto,
   VoidVanSettlementDto,
 } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../../../lib/api-client';
 import { invalidateStockViews } from '../stock-documents/queries';
 
-/** Migration 0159: the rep's settlement (/van-settlements). */
-const KEY = ['van-settlements'] as const;
+/** Migration 0159: the rep's settlement (/van-settlements); the list is server-paged (gap #59) under this key. */
+export const VAN_SETTLEMENTS_KEY = ['van-settlements'] as const;
+const KEY = VAN_SETTLEMENTS_KEY;
 
 function useInvalidate() {
   const queryClient = useQueryClient();
@@ -29,17 +28,6 @@ function useInvalidate() {
       queryClient.invalidateQueries({ queryKey: ['hr'] }),
     ]);
   };
-}
-
-export function useVanSettlements(filter: { status?: VanSettlementStatusDto; vanWarehouseId?: string } = {}) {
-  const params = new URLSearchParams();
-  if (filter.status) params.set('status', filter.status);
-  if (filter.vanWarehouseId) params.set('vanWarehouseId', filter.vanWarehouseId);
-  const query = params.toString();
-  return useQuery({
-    queryKey: [...KEY, 'list', query],
-    queryFn: () => apiGet<VanSettlementSummaryDto[]>(`/van-settlements${query ? `?${query}` : ''}`),
-  });
 }
 
 export function useVanSettlement(id: string | undefined) {

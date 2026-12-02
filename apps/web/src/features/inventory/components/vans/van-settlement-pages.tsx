@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FileQuestion, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type {
   UpdateVanSettlementCountDto,
   VanSettlementDto,
   VanSettlementLineDto,
   VanSettlementStatusDto,
+  VanSettlementSummaryDto,
   VanShortageTreatmentDto,
 } from '@erp-platform/contracts';
 import {
@@ -21,8 +23,7 @@ import {
   DialogTitle,
   EmptyState,
   Input,
-  Label,
-  PageHeader,
+  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -47,6 +48,9 @@ import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
 import { TreasurySelect } from '../../../../components/document/treasury-select';
 import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
 import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../../../components/document/document-layout';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
+import { SelectFilter } from '../../../../components/list/select-filter';
+import { Amount, AMOUNT_CELL } from '../../../../components/amount';
 import { ProductVariantPicker } from '../../../../components/product/product-variant-picker';
 import { variantDisplayName } from '../../../../components/product/variant-search';
 import { useVariantLookupMap } from '../../api/products/queries';
@@ -58,7 +62,7 @@ import {
   useVanSettlement,
   useVanSettlementAction,
   useVanSettlementReview,
-  useVanSettlements,
+  VAN_SETTLEMENTS_KEY,
 } from '../../api/vans/settlements';
 
 export const VAN_SETTLEMENTS_PATH = '/inventory/van-settlements';
@@ -92,13 +96,21 @@ function parseMinor(text: string): string | null {
 
 // ── list ──────────────────────────────────────────────────────────────────
 
-/** تسويات المناديب: a rep sees his own van's, a supervisor every van's. */
+type SettlementTab = 'all' | VanSettlementStatusDto;
+const SETTLEMENT_TABS: readonly SettlementTab[] = ['all', 'draft', 'approved', 'voided'];
+const SETTLEMENT_FILTER_KEYS = ['van'] as const;
+
+/**
+ * تسويات المناديب, server-paged (gap #59): a rep sees his own van's, a supervisor every van's (filter by van); status
+ * tabs with counts, date / branch filters, search by number / van / rep, totals (cash expected and shortages of the
+ * non-voided ones), Excel export.
+ */
 export function VanSettlementsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const isStaff = useHasPermission(INV.vanSettlementsManage);
-  const [status, setStatus] = useState<VanSettlementStatusDto | 'all'>('all');
-  const { data, isLoading } = useVanSettlements(status === 'all' ? {} : { status });
+  const { data: warehouses } = useWarehouses();
+  const vans = useMemo(() => (warehouses ?? []).filter((warehouse) => warehouse.kind === 'van'), [warehouses]);
   const [creating, setCreating] = useState(false);
   const create = useCreateVanSettlement();
 
@@ -111,76 +123,121 @@ export function VanSettlementsPage() {
     }
   }
 
+  const columns = useMemo<ColumnDef<VanSettlementSummaryDto>[]>(
+    () => [
+      { id: 'number', header: t('vans.settlements.number'), cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.number}</span> },
+      { id: 'date', header: t('vans.settlements.date'), cell: ({ row }) => <span className="tabular-nums">{formatDate(row.original.settlementDate)}</span> },
+      { id: 'van', header: t('vans.settlements.van'), cell: ({ row }) => row.original.vanName },
+      { id: 'rep', header: t('vans.settlements.rep'), cell: ({ row }) => row.original.salesRepName },
+      {
+        id: 'expected',
+        header: () => <div className={AMOUNT_CELL}>{t('vans.settlements.cash.expected')}</div>,
+        cell: ({ row }) => (
+          <div className={AMOUNT_CELL}>
+            <Amount value={row.original.cashExpectedMinorUnits} />
+          </div>
+        ),
+      },
+      {
+        id: 'counted',
+        header: () => <div className={AMOUNT_CELL}>{t('vans.settlements.cash.counted')}</div>,
+        cell: ({ row }) => (
+          <div className={AMOUNT_CELL}>
+            {row.original.cashCountedMinorUnits === null ? <span className="text-muted-foreground">—</span> : <Amount value={row.original.cashCountedMinorUnits} />}
+          </div>
+        ),
+      },
+      {
+        id: 'loan',
+        header: () => <div className={AMOUNT_CELL}>{t('vans.settlements.loan')}</div>,
+        cell: ({ row }) => (
+          <div className={AMOUNT_CELL}>
+            <Amount value={row.original.loanMinorUnits} zeroAsDash />
+          </div>
+        ),
+      },
+      {
+        id: 'status',
+        header: t('common.status'),
+        cell: ({ row }) => (
+          <Badge variant={STATUS_VARIANT[row.original.status]} dot>
+            {t(`vans.settlements.statuses.${row.original.status}`)}
+          </Badge>
+        ),
+      },
+    ],
+    [t],
+  );
+
+  const newButton = isStaff ? (
+    <Button onClick={() => setCreating(true)}>
+      <Plus />
+      {t('vans.settlements.new')}
+    </Button>
+  ) : (
+    <Can permission={INV.vanUse}>
+      <Button onClick={newOwn} disabled={create.isPending}>
+        <Plus />
+        {t('vans.settlements.new')}
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-6">
-      <PageHeader
+    <>
+      <ServerDocumentList<VanSettlementSummaryDto, SettlementTab>
         title={t('vans.settlements.title')}
         description={t('vans.settlements.description')}
-        actions={
+        newButton={newButton}
+        path="/van-settlements"
+        queryKey={VAN_SETTLEMENTS_KEY}
+        tabs={SETTLEMENT_TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`vans.settlements.statuses.${tab}`))}
+        branchColumn={false}
+        extraFilterKeys={SETTLEMENT_FILTER_KEYS}
+        extraQuery={(params) => ({ vanWarehouseId: params.get('van') ?? undefined })}
+        toolbarExtra={({ params, update }) =>
           isStaff ? (
-            <Button onClick={() => setCreating(true)}>
-              <Plus />
-              {t('vans.settlements.new')}
-            </Button>
-          ) : (
-            <Can permission={INV.vanUse}>
-              <Button onClick={newOwn} disabled={create.isPending}>
-                <Plus />
-                {t('vans.settlements.new')}
-              </Button>
-            </Can>
-          )
+            <SelectFilter
+              value={params.get('van')}
+              onChange={(van) => update({ van })}
+              options={vans}
+              allLabel={t('vans.settlements.allVans')}
+              label={t('vans.settlements.van')}
+            />
+          ) : null
         }
+        columns={columns}
+        searchPlaceholder={t('vans.settlements.search')}
+        onRowClick={(row) => navigate(`${VAN_SETTLEMENTS_PATH}/${row.id}`)}
+        empty={{ icon: <FileQuestion />, title: t('vans.settlements.empty'), description: t('vans.settlements.description') }}
+        totals={{ count: (count) => t('list.count', { count }), outstanding: t('vans.settlements.shortages') }}
+        exportSpec={{
+          fileName: 'van-settlements',
+          header: [
+            t('vans.settlements.number'),
+            t('vans.settlements.date'),
+            t('vans.settlements.van'),
+            t('vans.settlements.rep'),
+            t('vans.settlements.cash.expected'),
+            t('vans.settlements.cash.counted'),
+            t('vans.settlements.loan'),
+            t('common.status'),
+          ],
+          row: (row) => [
+            row.number,
+            row.settlementDate,
+            row.vanName,
+            row.salesRepName,
+            Number(minorUnitsToDecimalString(row.cashExpectedMinorUnits)),
+            row.cashCountedMinorUnits === null ? null : Number(minorUnitsToDecimalString(row.cashCountedMinorUnits)),
+            Number(minorUnitsToDecimalString(row.loanMinorUnits)),
+            t(`vans.settlements.statuses.${row.status}`),
+          ],
+        }}
       />
-      <div className="flex flex-wrap gap-2">
-        {(['all', 'draft', 'approved', 'voided'] as const).map((key) => (
-          <Button key={key} size="sm" variant={status === key ? 'default' : 'outline'} onClick={() => setStatus(key)}>
-            {key === 'all' ? t('common.all') : t(`vans.settlements.statuses.${key}`)}
-          </Button>
-        ))}
-      </div>
-      {isLoading ? (
-        <Skeleton className="h-48 w-full" />
-      ) : (data ?? []).length === 0 ? (
-        <EmptyState icon={<FileQuestion />} title={t('vans.settlements.empty')} />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('vans.settlements.number')}</TableHead>
-                <TableHead>{t('vans.settlements.date')}</TableHead>
-                <TableHead>{t('vans.settlements.van')}</TableHead>
-                <TableHead>{t('vans.settlements.rep')}</TableHead>
-                <TableHead className="text-end">{t('vans.settlements.cash.expected')}</TableHead>
-                <TableHead className="text-end">{t('vans.settlements.cash.counted')}</TableHead>
-                <TableHead className="text-end">{t('vans.settlements.loan')}</TableHead>
-                <TableHead>{t('common.status')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data ?? []).map((row) => (
-                <TableRow key={row.id} className="cursor-pointer" onClick={() => navigate(`${VAN_SETTLEMENTS_PATH}/${row.id}`)}>
-                  <TableCell className="font-medium tabular-nums">{row.number}</TableCell>
-                  <TableCell className="tabular-nums">{formatDate(row.settlementDate)}</TableCell>
-                  <TableCell>{row.vanName}</TableCell>
-                  <TableCell>{row.salesRepName}</TableCell>
-                  <TableCell className="text-end tabular-nums">{minorUnitsToDecimalString(row.cashExpectedMinorUnits)}</TableCell>
-                  <TableCell className="text-end tabular-nums">{row.cashCountedMinorUnits === null ? '—' : minorUnitsToDecimalString(row.cashCountedMinorUnits)}</TableCell>
-                  <TableCell className="text-end tabular-nums">{row.loanMinorUnits === '0' ? '—' : minorUnitsToDecimalString(row.loanMinorUnits)}</TableCell>
-                  <TableCell>
-                    <Badge variant={STATUS_VARIANT[row.status]} dot>
-                      {t(`vans.settlements.statuses.${row.status}`)}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
       {creating ? <NewSettlementDialog onClose={() => setCreating(false)} /> : null}
-    </div>
+    </>
   );
 }
 

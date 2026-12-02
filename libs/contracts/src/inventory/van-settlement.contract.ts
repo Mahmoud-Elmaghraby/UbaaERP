@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Migration 0159: the rep's van settlement (تسوية المندوب, VS-). Money is in minor units of the company
@@ -135,9 +136,14 @@ export const vanSettlementSchema = vanSettlementSummarySchema.extend({
 });
 export type VanSettlementDto = z.infer<typeof vanSettlementSchema>;
 
-export const vanSettlementQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page of the filtered list (gap #59) — status tab, van, rep, settlement date, branch,
+ * search by number / van / rep. Without: the plain list.
+ */
+export const vanSettlementQuerySchema = documentPageQuerySchema.extend({
   status: vanSettlementStatusSchema.optional(),
   vanWarehouseId: z.string().uuid().optional(),
+  salesRepId: z.string().uuid().optional(),
 });
 export type VanSettlementQueryDto = z.infer<typeof vanSettlementQuerySchema>;
 

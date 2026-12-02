@@ -27,6 +27,7 @@ export function DocumentPicker({
   placeholder,
   disabled,
   className,
+  onQueryChange,
 }: {
   documents: readonly PickableDocument[];
   value: string | null | undefined;
@@ -34,6 +35,8 @@ export function DocumentPicker({
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  /** Server search (gap #59): the typed text goes to the caller, which loads `documents` already matching it. */
+  onQueryChange?: (query: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -43,10 +46,15 @@ export function DocumentPicker({
       onValueChange={onChange}
       getValue={(d) => d.id}
       getLabel={(d) => (d.party ? `${d.number} — ${d.party}` : d.number)}
-      search={(items, query) => {
-        const needle = normalizeForSearch(query);
-        return items.filter((d) => normalizeForSearch(`${d.number} ${d.party ?? ''}`).includes(needle));
-      }}
+      search={
+        onQueryChange
+          ? (items) => [...items]
+          : (items, query) => {
+              const needle = normalizeForSearch(query);
+              return items.filter((d) => normalizeForSearch(`${d.number} ${d.party ?? ''}`).includes(needle));
+            }
+      }
+      onQueryChange={onQueryChange}
       renderItem={(d) => (
         <span className="flex min-w-0 items-center gap-3">
           <span className="shrink-0 font-medium tabular-nums">{d.number}</span>

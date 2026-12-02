@@ -13,7 +13,6 @@ import type {
   TreasuryTransferTargetDto,
   TreasuryStatementDto,
   TreasuryVoucherDto,
-  TreasuryVoucherKindDto,
   UpdateTreasuryCategoryDto,
   UpdateTreasuryDto,
 } from '@erp-platform/contracts';
@@ -99,13 +98,6 @@ export function useSaveTreasuryCategory() {
 export function useDeleteTreasuryCategory() {
   const invalidate = useInvalidateTreasury();
   return useMutation({ mutationFn: (id: string) => apiDelete<void>(`/treasury-categories/${id}`), onSuccess: invalidate });
-}
-
-export function useTreasuryVouchers(params: { kind?: TreasuryVoucherKindDto; treasuryId?: string; from?: string; to?: string }) {
-  return useQuery({
-    queryKey: ['treasury', 'vouchers', params],
-    queryFn: () => apiGet<TreasuryVoucherDto[]>(`/treasury-vouchers${query(params)}`),
-  });
 }
 
 export function useCreateTreasuryVoucher() {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CancelTreasuryVoucherDto,
   CreateTreasuryVoucherDto,
@@ -18,6 +18,8 @@ import { NumberingSequencesService } from '../../settings/application/services/n
 import { SupervisorApprovalService } from '../../../shared/auth/supervisor-approval';
 import { lockRowsForUpdate } from '../../../shared/persistence/row-locks';
 import { localIsoDate } from '../../../shared/time/local-date';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import { branchCondition, type ListScope } from '../../../shared/list-scope/list-scope';
 import type { PosCashMovementDto, PosCashMovementRowDto } from '@erp-platform/contracts';
 import { resolveBranchId } from '../../../shared/branches/branch-resolver';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
@@ -80,10 +82,43 @@ export class TreasuryVouchersService {
       const id = query.treasuryId;
       q = q.where((eb) => eb.or([eb('v.treasury_id', '=', id), eb('v.to_treasury_id', '=', id)]));
     }
-    if (query.from) q = q.where('v.voucher_date', '>=', query.from);
-    if (query.to) q = q.where('v.voucher_date', '<=', query.to);
-    const rows = await q.orderBy('v.voucher_date', 'desc').orderBy('v.created_at', 'desc').limit(1000).execute();
+    if (query.categoryId) q = q.where('v.category_id', '=', query.categoryId);
+    const from = query.fromDate ?? query.from;
+    const to = query.toDate ?? query.to;
+    if (from) q = q.where('v.voucher_date', '>=', from);
+    if (to) q = q.where('v.voucher_date', '<=', to);
+    const rows = await q.orderBy('v.voucher_date', 'desc').orderBy('v.created_at', 'desc').execute();
     return rows.map(toDto);
+  }
+
+  /**
+   * One page of the vouchers (gap #59 — replaces the old silent 1,000-row cap): newest voucher date first; tab =
+   * kind of the posted vouchers, or cancelled; treasury (either side), item, date, branch, search; totals of the whole
+   * filtered result (cancelled ones count 0). A branch-limited user sees their branches' vouchers plus the transfers
+   * sent into their treasuries (gap #102), as in the plain list.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: TreasuryVoucherQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<TreasuryVoucherDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    const ofBranches = (branchIds: string[]) =>
+      sql<boolean>`(${branchCondition({ branchIds, mainBranchId: scope.mainBranchId }, 'd.branch_id')} OR tt.branch_id = ANY(${branchIds}::uuid[]))`;
+    if (scope.branchIds) narrow.push(ofBranches(scope.branchIds));
+    if (query.branchId) narrow.push(ofBranches([query.branchId]));
+    if (query.kind) narrow.push(sql<boolean>`d.kind = ${query.kind}`);
+    if (query.treasuryId) narrow.push(sql<boolean>`(d.treasury_id = ${query.treasuryId}::uuid OR d.to_treasury_id = ${query.treasuryId}::uuid)`);
+    if (query.categoryId) narrow.push(sql<boolean>`d.category_id = ${query.categoryId}::uuid`);
+    const result = await pageDocuments<VoucherRow>(
+      db,
+      VOUCHER_LIST,
+      { status: query.status, fromDate: query.fromDate ?? query.from, toDate: query.toDate ?? query.to, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(toDto) };
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<TreasuryVoucherDto> {
@@ -468,6 +503,23 @@ export class TreasuryVouchersService {
       .select(['t.name as treasury_name', 'tt.name as to_treasury_name', 'c.name as category_name']);
   }
 }
+
+/**
+ * The vouchers list in SQL (gap #59); `d` = treasury_vouchers. The tab ("status") is the kind of a posted voucher, or
+ * 'cancelled'; the branch limit is a condition of page() (it also reaches incoming transfers).
+ */
+const VOUCHER_LIST: DocumentListSpec = {
+  from:
+    'treasury_vouchers d JOIN treasuries t ON t.id = d.treasury_id LEFT JOIN treasuries tt ON tt.id = d.to_treasury_id ' +
+    'LEFT JOIN treasury_categories c ON c.id = d.category_id',
+  extraColumns: 't.name AS treasury_name, tt.name AS to_treasury_name, c.name AS category_name',
+  dateExpr: 'd.voucher_date',
+  branchColumn: null,
+  searchColumns: ['d.voucher_number', 'd.counterparty', 'd.description', 'd.reference', 'c.name', 't.name', 'tt.name'],
+  statusExpr: "CASE WHEN d.status = 'cancelled' THEN 'cancelled' ELSE d.kind END",
+  orderBy: 'd.voucher_date DESC, d.created_at DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status = 'cancelled' THEN 0 ELSE d.amount END", currency: 'd.currency' },
+};
 
 type TreasuryRow = {
   id: string;

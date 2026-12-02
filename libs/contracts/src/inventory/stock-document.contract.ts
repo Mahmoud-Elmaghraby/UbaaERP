@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema, nonNegativeMoneySchema } from './money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -27,8 +28,27 @@ export const stockTransferSchema = z.object({
   cancelledAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  /** Filled on the paged list (gap #59). */
+  fromWarehouseName: z.string().optional(),
+  toWarehouseName: z.string().optional(),
 });
 export type StockTransferDto = z.infer<typeof stockTransferSchema>;
+
+/**
+ * GET /stock-transfers and /van-loads. With `limit` / `offset`: one page of the filtered list (gap #59) — status tab
+ * (draft / in transit / received / cancelled), from / to / either warehouse, transfer date, branch (either side), search
+ * by number or warehouse name. Without: the plain list.
+ */
+export const stockTransferQuerySchema = documentPageQuerySchema.extend({
+  status: stockTransferStatusSchema.optional(),
+  /** Either side. */
+  warehouseId: z.string().uuid().optional(),
+  fromWarehouseId: z.string().uuid().optional(),
+  toWarehouseId: z.string().uuid().optional(),
+  /** /van-loads (staff): one van's loads. */
+  vanWarehouseId: z.string().uuid().optional(),
+});
+export type StockTransferQueryDto = z.infer<typeof stockTransferQuerySchema>;
 
 export const transferLotSchema = z.object({
   lotNumber: z.string().trim().min(1).max(100),

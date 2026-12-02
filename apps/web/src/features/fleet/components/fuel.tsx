@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Plus, Settings2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { FleetStationBillDto, FuelPaymentMethodDto, VehicleFuelLogDto } from '@erp-platform/contracts';
 import {
   Badge,
@@ -37,8 +38,10 @@ import {
 } from '@erp-platform/ui';
 
 import { FLEET } from '../../../lib/permissions';
-import { decimalToMinorUnits, sumMinorUnits } from '../../../lib/money';
-import { Amount } from '../../../components/amount';
+import { decimalToMinorUnits, minorUnitsToDecimalString, sumMinorUnits } from '../../../lib/money';
+import { Amount, AMOUNT_CELL } from '../../../components/amount';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { TreasurySelect } from '../../../components/document/treasury-select';
 import { SupplierPicker } from '../../purchases/lib/supplier-picker';
 import { useBaseCurrency } from '../../settings/queries';
@@ -82,95 +85,168 @@ function safeMinor(text: string): string | null {
 
 // ── the fuel log ─────────────────────────────────────────────────────────────
 
-/** The fuel log of one vehicle, or of the whole fleet. */
+type FuelTab = 'all' | 'posted' | 'unbilled' | 'voided';
+const FUEL_TABS: readonly FuelTab[] = ['all', 'posted', 'unbilled', 'voided'];
+const FUEL_FILTER_KEYS = ['vehicle'] as const;
+const fuelTabQuery = (tab: FuelTab) => (tab === 'all' ? {} : tab === 'unbilled' ? { unbilled: true } : { status: tab });
+
+/**
+ * The fuel log of one vehicle, or of the whole fleet — server-paged (gap #59): tabs posted / on account not billed
+ * yet / voided with counts, vehicle and station filters (fleet-wide), date and branch filters, search by number /
+ * plate / station / driver, totals of the posted fill-ups, Excel export.
+ */
 export function FuelLogsSection({ vehicleId }: { vehicleId?: string }) {
   const { t } = useTranslation();
-  const [includeVoided, setIncludeVoided] = useState(false);
-  const { data: logs = [] } = useFuelLogs({ vehicleId, includeVoided });
   const [creating, setCreating] = useState(false);
   const [voiding, setVoiding] = useState<VehicleFuelLogDto | null>(null);
+  const { data: vehicles = [] } = useVehicles({ includeRetired: true });
+  const vehicleOptions = useMemo(() => vehicles.map((v) => ({ id: v.id, name: `${v.plateNumber} · ${v.code}` })), [vehicles]);
+  const baseQuery = useMemo(() => (vehicleId ? { vehicleId } : undefined), [vehicleId]);
+  const fleetWide = !vehicleId;
+
+  const columns = useMemo<ColumnDef<VehicleFuelLogDto>[]>(
+    () => [
+      { id: 'number', header: t('fleet.fuel.number'), cell: ({ row }) => <span className="font-mono text-xs">{row.original.number}</span> },
+      { id: 'date', header: t('fleet.fuel.date'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.fuelDate}</span> },
+      ...(fleetWide
+        ? [
+            {
+              id: 'vehicle',
+              header: t('fleet.vehicle'),
+              cell: ({ row }) => (
+                <Link className="text-primary hover:underline" to={`/fleet/vehicles/${row.original.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+                  {row.original.vehiclePlate}
+                </Link>
+              ),
+            } satisfies ColumnDef<VehicleFuelLogDto>,
+          ]
+        : []),
+      { id: 'liters', header: t('fleet.fuel.liters'), cell: ({ row }) => <span className="tabular-nums">{formatKm(row.original.liters)}</span> },
+      {
+        id: 'amount',
+        header: () => <div className={AMOUNT_CELL}>{t('fleet.fuel.amount')}</div>,
+        cell: ({ row }) => (
+          <div className={`${AMOUNT_CELL} ${row.original.status === 'voided' ? 'text-muted-foreground line-through' : ''}`}>
+            <Amount value={row.original.amount.amountMinorUnits} currency={row.original.amount.currency} />
+          </div>
+        ),
+      },
+      { id: 'odometer', header: t('fleet.fields.odometer'), cell: ({ row }) => <span className="tabular-nums">{formatKm(row.original.odometer)}</span> },
+      {
+        id: 'kmPerLiter',
+        header: t('fleet.fuel.kmPerLiter'),
+        cell: ({ row }) => <span className="tabular-nums">{row.original.kmPerLiter !== null ? row.original.kmPerLiter.toFixed(2) : '—'}</span>,
+      },
+      {
+        id: 'paidBy',
+        header: t('fleet.fuel.paidBy'),
+        cell: ({ row }) => {
+          const f = row.original;
+          return f.paymentMethod === 'treasury' ? (
+            f.treasuryName
+          ) : (
+            <span className="flex flex-wrap items-center gap-1">
+              <Badge variant="neutral">{t('fleet.fuel.onAccount')}</Badge>
+              {f.supplierName}
+              {f.stationBillNumber ? <span className="font-mono text-xs text-muted-foreground">({f.stationBillNumber})</span> : null}
+            </span>
+          );
+        },
+      },
+      { id: 'driver', header: t('fleet.fuel.driver'), cell: ({ row }) => row.original.driverName ?? '—' },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => {
+          const f = row.original;
+          return (
+            <div className="text-end">
+              {f.status === 'voided' ? (
+                <Badge variant="neutral">{t('fleet.fuel.voided')}</Badge>
+              ) : f.stationBillId ? null : (
+                <Can permission={FLEET.servicesManage}>
+                  <Button variant="ghost" size="sm" onClick={() => setVoiding(f)}>
+                    {t('fleet.fuel.void')}
+                  </Button>
+                </Can>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [t, fleetWide],
+  );
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label className="flex items-center gap-2 text-sm font-normal">
-          <Checkbox checked={includeVoided} onCheckedChange={(c) => setIncludeVoided(c === true)} />
-          {t('fleet.fuel.includeVoided')}
-        </Label>
-        <Can permission={RECORD_FUEL}>
+      <Can permission={RECORD_FUEL}>
+        <div>
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />
             {t('fleet.fuel.new')}
           </Button>
-        </Can>
-      </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('fleet.fuel.number')}</TableHead>
-            <TableHead>{t('fleet.fuel.date')}</TableHead>
-            {!vehicleId ? <TableHead>{t('fleet.vehicle')}</TableHead> : null}
-            <TableHead>{t('fleet.fuel.liters')}</TableHead>
-            <TableHead>{t('fleet.fuel.amount')}</TableHead>
-            <TableHead>{t('fleet.fields.odometer')}</TableHead>
-            <TableHead>{t('fleet.fuel.kmPerLiter')}</TableHead>
-            <TableHead>{t('fleet.fuel.paidBy')}</TableHead>
-            <TableHead>{t('fleet.fuel.driver')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {logs.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground">
-                {t('fleet.fuel.empty')}
-              </TableCell>
-            </TableRow>
-          ) : null}
-          {logs.map((f) => (
-            <TableRow key={f.id} className={f.status === 'voided' ? 'text-muted-foreground line-through' : ''}>
-              <TableCell className="font-mono text-xs">{f.number}</TableCell>
-              <TableCell className="whitespace-nowrap">{f.fuelDate}</TableCell>
-              {!vehicleId ? (
-                <TableCell>
-                  <Link className="text-primary hover:underline" to={`/fleet/vehicles/${f.vehicleId}`}>
-                    {f.vehiclePlate}
-                  </Link>
-                </TableCell>
-              ) : null}
-              <TableCell className="tabular-nums">{formatKm(f.liters)}</TableCell>
-              <TableCell>
-                <Amount value={f.amount.amountMinorUnits} currency={f.amount.currency} />
-              </TableCell>
-              <TableCell className="tabular-nums">{formatKm(f.odometer)}</TableCell>
-              <TableCell className="tabular-nums">{f.kmPerLiter !== null ? f.kmPerLiter.toFixed(2) : '—'}</TableCell>
-              <TableCell>
-                {f.paymentMethod === 'treasury' ? (
-                  f.treasuryName
-                ) : (
-                  <span className="flex flex-wrap items-center gap-1">
-                    <Badge variant="neutral">{t('fleet.fuel.onAccount')}</Badge>
-                    {f.supplierName}
-                    {f.stationBillNumber ? <span className="font-mono text-xs text-muted-foreground">({f.stationBillNumber})</span> : null}
-                  </span>
-                )}
-              </TableCell>
-              <TableCell>{f.driverName ?? '—'}</TableCell>
-              <TableCell className="text-end">
-                {f.status === 'voided' ? (
-                  <Badge variant="neutral">{t('fleet.fuel.voided')}</Badge>
-                ) : f.stationBillId ? null : (
-                  <Can permission={FLEET.servicesManage}>
-                    <Button variant="ghost" size="sm" onClick={() => setVoiding(f)}>
-                      {t('fleet.fuel.void')}
-                    </Button>
-                  </Can>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+        </div>
+      </Can>
+      <ServerDocumentList<VehicleFuelLogDto, FuelTab>
+        embedded
+        title={t('fleet.fuel.log')}
+        path="/vehicle-fuel-logs"
+        queryKey={['fleet', 'fuel']}
+        tabs={FUEL_TABS}
+        tabLabel={(tab) => t(`fleet.fuel.tabs.${tab}`)}
+        tabQuery={fuelTabQuery}
+        baseQuery={baseQuery}
+        partyKey={fleetWide ? 'supplierId' : undefined}
+        extraFilterKeys={fleetWide ? FUEL_FILTER_KEYS : undefined}
+        extraQuery={fleetWide ? (params) => ({ vehicleId: params.get('vehicle') ?? undefined }) : undefined}
+        toolbarExtra={
+          fleetWide
+            ? ({ params, update }) => (
+                <SelectFilter
+                  value={params.get('vehicle')}
+                  onChange={(vehicle) => update({ vehicle })}
+                  options={vehicleOptions}
+                  allLabel={t('fleet.allVehicles')}
+                  label={t('fleet.vehicle')}
+                  className="w-52"
+                />
+              )
+            : undefined
+        }
+        branches={fleetWide}
+        branchColumn={false}
+        columns={columns}
+        searchPlaceholder={t('fleet.fuel.search')}
+        totals={{ count: (count) => t('fleet.fuel.count', { count }) }}
+        exportSpec={{
+          fileName: 'fuel-log',
+          header: [
+            t('fleet.fuel.number'),
+            t('fleet.fuel.date'),
+            t('fleet.vehicle'),
+            t('fleet.fuel.liters'),
+            t('fleet.fuel.amount'),
+            t('fleet.fields.odometer'),
+            t('fleet.fuel.kmPerLiter'),
+            t('fleet.fuel.paidBy'),
+            t('fleet.fuel.driver'),
+            t('common.status'),
+          ],
+          row: (f) => [
+            f.number,
+            f.fuelDate,
+            f.vehiclePlate,
+            f.liters,
+            Number(minorUnitsToDecimalString(f.amount.amountMinorUnits)),
+            f.odometer,
+            f.kmPerLiter,
+            f.paymentMethod === 'treasury' ? (f.treasuryName ?? '') : `${t('fleet.fuel.onAccount')} ${f.supplierName ?? ''}`,
+            f.driverName ?? '',
+            f.status === 'voided' ? t('fleet.fuel.voided') : '',
+          ],
+        }}
+      />
       <FuelLogDialog vehicleId={vehicleId} open={creating} onClose={() => setCreating(false)} />
       <VoidFuelDialog log={voiding} onClose={() => setVoiding(null)} />
     </div>
