@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Leave days: whole or half days. */
@@ -78,9 +79,14 @@ export type CreateLeaveRequestDto = z.infer<typeof createLeaveRequestSchema>;
 export const decideLeaveRequestSchema = z.object({ note: z.string().trim().max(300).nullable().optional() });
 export type DecideLeaveRequestDto = z.infer<typeof decideLeaveRequestSchema>;
 
-export const leaveRequestQuerySchema = z.object({
+/**
+ * Leave requests overlapping from…to (or fromDate…toDate); with `limit` / `offset` a server page (gap #59): status
+ * tab, employee, department, search by number / employee / leave type.
+ */
+export const leaveRequestQuerySchema = documentPageQuerySchema.extend({
   status: leaveRequestStatusSchema.optional(),
   employeeId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
 });

@@ -15,7 +15,6 @@ import {
   EmptyState,
   Input,
   Label,
-  PageHeader,
   Skeleton,
   toast,
   useHasPermission,
@@ -35,10 +34,12 @@ import {
   useCommissionLineDocuments,
   useCommissionSheet,
   useCommissionSheetAction,
-  useCommissionSheets,
   useCreateCommissionSheet,
   useDeleteCommissionSheet,
 } from '../../api/sales-reps/commissions';
+import { useSalesReps } from '../../api/sales-reps/queries';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
+import { SelectFilter } from '../../../../components/list/select-filter';
 import { currentMonth, shiftMonth } from './commission-setup-page';
 
 const PATH = '/sales/commissions';
@@ -60,13 +61,20 @@ function monthEnd(month: string): string {
 
 // ── list ──────────────────────────────────────────────────────────────────
 
-/** كشوف عمولات المناديب. */
+type SheetTab = 'all' | CommissionSheetStatusDto;
+const SHEET_TABS: readonly SheetTab[] = ['all', 'draft', 'approved', 'voided'];
+const SHEET_FILTER_KEYS = ['rep'] as const;
+
+/**
+ * كشوف عمولات المناديب — server-paged (gap #59): status tabs with counts, month range, a rep (sheets with a line for
+ * him), search by number / month, the commission of the whole result and what is still unsettled, Excel export.
+ */
 export function CommissionSheetsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [year, setYear] = useState(() => new Date().getFullYear());
-  const { data, isLoading } = useCommissionSheets({ year });
   const [creating, setCreating] = useState(false);
+  const { data: reps = [] } = useSalesReps();
+  const repOptions = useMemo(() => reps.map((r) => ({ id: r.id, name: `${r.name} · ${r.code}` })), [reps]);
   const columns = useMemo<ColumnDef<CommissionSheetSummaryDto>[]>(
     () => [
       { accessorKey: 'number', header: t('commissions.sheets.number'), cell: ({ row }) => <span className="tabular-nums text-muted-foreground">{row.original.number}</span> },
@@ -82,38 +90,69 @@ export function CommissionSheetsPage() {
     ],
     [t],
   );
+  const newButton = (
+    <Can permission={SALES.commissionsManage}>
+      <Button onClick={() => setCreating(true)}>
+        <Plus className="me-1 h-4 w-4" />
+        {t('commissions.sheets.add')}
+      </Button>
+    </Can>
+  );
   return (
-    <div className="grid gap-5">
-      <PageHeader
+    <>
+      <ServerDocumentList<CommissionSheetSummaryDto, SheetTab>
         title={t('commissions.sheets.title')}
         description={t('commissions.sheets.subtitle')}
-        actions={
-          <>
-            <Button variant="outline" onClick={() => navigate('/sales/commissions/setup')}>
-              <Settings2 className="me-1 h-4 w-4" />
-              {t('commissions.setup.title')}
-            </Button>
-            <Can permission={SALES.commissionsManage}>
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="me-1 h-4 w-4" />
-                {t('commissions.sheets.add')}
-              </Button>
-            </Can>
-          </>
+        headerActions={
+          <Button variant="outline" onClick={() => navigate('/sales/commissions/setup')}>
+            <Settings2 className="me-1 h-4 w-4" />
+            {t('commissions.setup.title')}
+          </Button>
         }
+        newButton={newButton}
+        path="/commission-sheets"
+        queryKey={['commissions', 'sheets']}
+        tabs={SHEET_TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`commissions.sheets.statuses.${tab}`))}
+        extraFilterKeys={SHEET_FILTER_KEYS}
+        extraQuery={(params) => ({ salesRepId: params.get('rep') ?? undefined })}
+        toolbarExtra={({ params, update }) => (
+          <SelectFilter
+            value={params.get('rep')}
+            onChange={(rep) => update({ rep })}
+            options={repOptions}
+            allLabel={t('commissions.sheets.allReps')}
+            label={t('commissions.sheets.rep')}
+            className="w-52"
+          />
+        )}
+        branches={false}
+        columns={columns}
+        searchPlaceholder={t('commissions.sheets.search')}
+        onRowClick={(r) => navigate(`${PATH}/${r.id}`)}
+        totals={{ count: (count) => t('commissions.sheets.count', { count }), outstanding: t('commissions.sheets.totals.open') }}
+        exportSpec={{
+          fileName: 'commission-sheets',
+          header: [
+            t('commissions.sheets.number'),
+            t('commissions.month'),
+            t('commissions.sheets.repCount'),
+            t('commissions.sheets.total'),
+            t('commissions.sheets.settled'),
+            t('common.status'),
+          ],
+          row: (r) => [
+            r.number,
+            r.month,
+            r.repCount,
+            Number(minorUnitsToDecimalString(r.totalMinorUnits)),
+            Number(minorUnitsToDecimalString(r.settledMinorUnits)),
+            t(`commissions.sheets.statuses.${r.status}`),
+          ],
+        }}
       />
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => setYear(year - 1)}>
-          {year - 1}
-        </Button>
-        <span className="px-2 font-semibold tabular-nums">{year}</span>
-        <Button variant="outline" size="sm" onClick={() => setYear(year + 1)}>
-          {year + 1}
-        </Button>
-      </div>
-      <DataTable columns={columns} data={data ?? []} isLoading={isLoading} onRowClick={(r) => navigate(`${PATH}/${r.id}`)} />
       <NewSheetDialog open={creating} onClose={() => setCreating(false)} />
-    </div>
+    </>
   );
 }
 

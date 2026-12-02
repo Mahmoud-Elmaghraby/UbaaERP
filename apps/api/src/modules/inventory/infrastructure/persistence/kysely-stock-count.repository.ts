@@ -8,6 +8,19 @@ import type {
   StockCountRepository,
 } from '../../application/ports/stock-count.repository';
 import type { StockCount, StockCountKind, StockCountLine, StockCountStatus } from '../../domain/stock-count.entity';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/**
+ * The counts list as a paged list (gap #59): the branch is the warehouse's; the date is the count date (else the
+ * day it was created); search by number, warehouse or notes.
+ */
+const COUNT_LIST: DocumentListSpec = {
+  from: 'stock_counts d JOIN warehouses w ON w.id = d.warehouse_id',
+  dateExpr: 'COALESCE(d.count_date, d.created_at::date)',
+  branchColumn: 'w.branch_id',
+  searchColumns: ['d.count_number', 'w.name', 'd.notes'],
+};
 
 // DATE columns are read as 'YYYY-MM-DD' text so no time zone ever shifts the day.
 const COUNT_COLUMNS = [
@@ -106,6 +119,20 @@ export class KyselyStockCountRepository implements StockCountRepository {
     if (filter.kind) query = query.where('kind', '=', filter.kind);
     const rows = await query.orderBy('created_at', 'desc').execute();
     return rows.map((row) => countToDomain(row as CountRow));
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { kind?: StockCountKind; warehouseId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockCount>> {
+    const narrow = [...(filters.narrow ?? [])];
+    if (filter.kind) narrow.push(sql<boolean>`d.kind = ${filter.kind}`);
+    if (filter.warehouseId) narrow.push(sql<boolean>`d.warehouse_id = ${filter.warehouseId}::uuid`);
+    const result = await pageDocuments<CountRow>(db, COUNT_LIST, { ...filters, narrow }, scope, page);
+    return { ...result, rows: result.rows.map(countToDomain) };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<StockCount | null> {

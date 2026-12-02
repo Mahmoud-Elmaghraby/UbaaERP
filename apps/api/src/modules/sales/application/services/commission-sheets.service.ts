@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   AdjustCommissionLineDto,
   CommissionBasisDto,
@@ -31,6 +31,8 @@ import { assertMappingsConfigured } from '../../../../shared/accounting-mappings
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
 import { computeCommission, splitByWeight, type CommissionPlanKind } from '../../domain/commission';
 import { commissionBases } from './commission-bases';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 /** Accounting books the sheet: Dr commission expense (split by the base's branches) / Cr commissions payable. */
 export const SALES_COMMISSION_SHEET_APPROVED = 'sales.commission_sheet.approved';
@@ -111,6 +113,32 @@ export class CommissionSheetsService {
     if (query.year) q = q.where('s.month', '>=', `${query.year}-01-01`).where('s.month', '<=', `${query.year}-12-01`);
     if (query.status) q = q.where('s.status', '=', query.status);
     return (await q.orderBy('s.month', 'desc').orderBy('s.number', 'desc').execute()).map(toSummary);
+  }
+
+  /**
+   * One page of the sheets (gap #59): status tab with counts, month range, a rep (sheets with a line for him),
+   * search by number / month; totals = the commission of the whole result and what is still unsettled (voided
+   * sheets count as 0). Sheets are company-wide (no branch); there is no reps' own-sheets rule.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: CommissionSheetQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<CommissionSheetSummaryDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.year) narrow.push(sql<boolean>`d.month BETWEEN ${`${query.year}-01-01`}::date AND ${`${query.year}-12-01`}::date`);
+    if (query.salesRepId) {
+      narrow.push(sql<boolean>`EXISTS (SELECT 1 FROM commission_sheet_lines rl WHERE rl.sheet_id = d.id AND rl.sales_rep_id = ${query.salesRepId}::uuid)`);
+    }
+    const result = await pageDocuments<Parameters<typeof toSummary>[0]>(
+      db,
+      SHEET_LIST,
+      { status: query.status, fromDate: query.fromDate, toDate: query.toDate, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(toSummary) };
   }
 
   async get(db: Kysely<TenantDatabase>, id: string): Promise<CommissionSheetDto> {
@@ -618,6 +646,25 @@ export class CommissionSheetsService {
       ]);
   }
 }
+
+/** The sheets list in SQL (gap #59), with the same rep count / total / settled as summaryQuery(). */
+const SHEET_LIST: DocumentListSpec = {
+  from: `commission_sheets d LEFT JOIN LATERAL (
+      SELECT count(*)::text AS rep_count, coalesce(sum(l.commission_minor), 0) AS total_minor,
+             coalesce(sum(l.commission_minor) FILTER (WHERE l.payment_id IS NOT NULL OR EXISTS (
+               SELECT 1 FROM hr_pay_adjustments a WHERE a.commission_sheet_line_id = l.id AND a.payroll_run_id IS NOT NULL)), 0) AS settled_minor
+      FROM commission_sheet_lines l WHERE l.sheet_id = d.id) x ON TRUE`,
+  extraColumns: 'x.rep_count, x.total_minor::text AS total, x.settled_minor::text AS settled',
+  dateExpr: 'd.month',
+  branchColumn: null,
+  searchColumns: ['d.number', "to_char(d.month, 'YYYY-MM')"],
+  orderBy: 'd.month DESC, d.number DESC',
+  money: {
+    amount: "CASE WHEN d.status = 'voided' THEN 0 ELSE x.total_minor END",
+    currency: 'd.currency',
+    outstanding: "CASE WHEN d.status = 'voided' THEN 0 ELSE x.total_minor - x.settled_minor END",
+  },
+};
 
 function toSummary(r: {
   id: string;

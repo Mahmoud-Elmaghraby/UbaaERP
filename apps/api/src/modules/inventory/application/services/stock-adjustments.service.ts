@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { isPostgresUniqueViolation } from '../../../../shared/errors/domain-errors';
@@ -115,6 +117,17 @@ export class StockAdjustmentsService {
     filter: { status?: StockAdjustmentStatus; warehouseId?: string } = {},
   ): Promise<StockAdjustment[]> {
     return this.adjustments.list(db, filter);
+  }
+
+  /** One page of the list (gap #59): status tabs, warehouse / date / branch filters, search; branches in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { warehouseId?: string },
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockAdjustment>> {
+    return this.adjustments.listPage(db, filters, filter, scope, paging);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<StockAdjustmentWithLines> {

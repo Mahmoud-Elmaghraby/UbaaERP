@@ -36,7 +36,7 @@ describe('RolesService', () => {
 
   beforeEach(() => {
     roles = { list: jest.fn(), findById: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() };
-    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn() };
+    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
     service = new RolesService(roles, auditLogs);
   });
 

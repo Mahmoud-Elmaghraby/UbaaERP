@@ -3,7 +3,6 @@ import type {
   CreateStockCountDto,
   LoadStockCountDto,
   StockCountDto,
-  StockCountKindDto,
   StockCountWithLinesDto,
   UpdateStockCountDto,
   UpsertStockCountLineDto,
@@ -14,12 +13,8 @@ import { apiDelete, apiGet, apiPatch, apiPost } from '../../../../lib/api-client
 const LIST_KEY = ['stock-counts'] as const;
 const detailKey = (id: string) => ['stock-counts', 'detail', id] as const;
 
-export function useStockCounts(kind: StockCountKindDto) {
-  return useQuery({
-    queryKey: [...LIST_KEY, kind],
-    queryFn: () => apiGet<StockCountDto[]>(`/stock-counts?kind=${kind}`),
-  });
-}
+/** The counts list is server-paged (gap #59) under this key; the count mutations invalidate it. */
+export const STOCK_COUNTS_KEY = LIST_KEY;
 
 export function useStockCount(id: string | undefined) {
   return useQuery({

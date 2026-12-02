@@ -1,7 +1,11 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
   landedCostSchema,
   applyLandedCostSchema,
+  landedCostQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type LandedCostQueryDto,
   type LandedCostDto,
   type ApplyLandedCostDto,
 } from '@erp-platform/contracts';
@@ -16,6 +20,8 @@ import { RequirePermissions } from '../../../shared/auth/require-permissions.dec
 import { INVENTORY_PERMISSIONS as P } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { LandedCostsService } from '../application/services/landed-costs.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
@@ -60,9 +66,22 @@ export class LandedCostsController {
     private readonly events: InventoryEventPublisher,
   ) {}
 
+  /**
+   * With `limit`: one page of the filtered list (gap #59) — allocation-method tabs with counts, date, search by notes
+   * / reference, totals of the cost for the whole result. Without: the plain list.
+   */
   @Get()
-  async list(@CurrentTenantSchema() schema: string): Promise<LandedCostDto[]> {
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(landedCostQuerySchema)) query: LandedCostQueryDto,
+  ): Promise<LandedCostDto[] | DocumentPageDto<LandedCostDto>> {
     const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows.map(landedCostToDto), paging);
+    }
     const landedCosts = await this.service.list(db);
     return landedCosts.map(landedCostToDto);
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** A pay month, 'YYYY-MM'. */
@@ -121,9 +122,14 @@ export type RepayLoanDto = z.infer<typeof repayLoanSchema>;
 export const postponeLoanSchema = z.object({ month: payMonthSchema });
 export type PostponeLoanDto = z.infer<typeof postponeLoanSchema>;
 
-export const loanQuerySchema = z.object({
+/**
+ * The loans list; with `limit` / `offset` a server page (gap #59): status tab (or `open`), employee, department,
+ * date (paid out, else requested), search by number / employee.
+ */
+export const loanQuerySchema = documentPageQuerySchema.extend({
   status: loanStatusSchema.optional(),
   employeeId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
   /** Only loans still being repaid. */
   open: z.enum(['true', 'false']).optional(),
 });

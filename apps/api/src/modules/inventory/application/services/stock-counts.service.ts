@@ -3,6 +3,8 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
 import { NumberingSequencesService } from '../../../settings/application/services/numbering-sequences.service';
@@ -64,6 +66,17 @@ export class StockCountsService {
 
   list(db: Kysely<TenantDatabase>, kind?: StockCountKind): Promise<StockCount[]> {
     return this.counts.list(db, { kind });
+  }
+
+  /** One page of the list (gap #59): one kind, status tabs, warehouse / date / branch filters, search. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { kind?: StockCountKind; warehouseId?: string },
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockCount>> {
+    return this.counts.listPage(db, filters, filter, scope, paging);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<StockCountWithLines> {

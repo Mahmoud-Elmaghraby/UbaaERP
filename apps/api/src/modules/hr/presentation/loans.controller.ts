@@ -23,7 +23,11 @@ import {
   type PayAdjustmentQueryDto,
   type PostponeLoanDto,
   type RepayLoanDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -58,8 +62,19 @@ export class LoansController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(HR.loansView, HR.loansManage, HR.loansApprove)
-  list(@CurrentTenantSchema() schema: string, @Query(new ZodValidationPipe(loanQuerySchema)) query: LoanQueryDto): Promise<LoanSummaryDto[]> {
-    return this.service.list(this.connections.getClient(schema), query);
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(loanQuerySchema)) query: LoanQueryDto,
+  ): Promise<LoanSummaryDto[] | DocumentPageDto<LoanSummaryDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59). Without: the plain list (scripts / tests).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.list(db, query);
   }
 
   @Get(':id')

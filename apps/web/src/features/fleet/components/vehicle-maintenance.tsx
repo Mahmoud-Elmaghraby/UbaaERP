@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { FleetPaymentMethodDto, VehicleServicePlanDto, VehicleServiceRecordDto, VehicleServiceTypeDto } from '@erp-platform/contracts';
 import {
   Badge,
@@ -39,8 +40,10 @@ import {
 } from '@erp-platform/ui';
 
 import { FLEET, PURCH } from '../../../lib/permissions';
-import { decimalToMinorUnits, sumMinorUnits } from '../../../lib/money';
-import { Amount } from '../../../components/amount';
+import { decimalToMinorUnits, minorUnitsToDecimalString, sumMinorUnits } from '../../../lib/money';
+import { Amount, AMOUNT_CELL } from '../../../components/amount';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { SupplierPicker } from '../../purchases/lib/supplier-picker';
 import { TreasurySelect } from '../../../components/document/treasury-select';
@@ -52,7 +55,6 @@ import {
   useDeleteServiceType,
   useSaveServiceType,
   useServicePlans,
-  useServiceRecords,
   useServiceTypes,
   useUpdateServicePlan,
   useVehicles,
@@ -277,86 +279,144 @@ function PlanDialog({ vehicleId, open, onClose }: { vehicleId: string; open: boo
 
 // ── maintenance log ──────────────────────────────────────────────────────────
 
-/** The maintenance log (MS-) of one vehicle, or of the whole fleet. */
+type RecordTab = 'all' | 'done' | 'voided';
+const RECORD_TABS: readonly RecordTab[] = ['all', 'done', 'voided'];
+const RECORD_FILTER_KEYS = ['vehicle'] as const;
+
+/**
+ * The maintenance log (MS-) of one vehicle, or of the whole fleet — server-paged (gap #59): tabs done / voided with
+ * counts, vehicle (fleet-wide) and supplier filters, service date and branch, search by number / plate / workshop,
+ * totals of the cost (a voided record counts 0), Excel export.
+ */
 export function ServiceRecordsSection({ vehicleId }: { vehicleId?: string }) {
   const { t } = useTranslation();
-  const [includeVoided, setIncludeVoided] = useState(false);
-  const { data: records = [] } = useServiceRecords({ vehicleId, includeVoided });
   const [creating, setCreating] = useState(false);
   const [voiding, setVoiding] = useState<VehicleServiceRecordDto | null>(null);
+  const fleetWide = !vehicleId;
+  const baseQuery = useMemo(() => (vehicleId ? { vehicleId } : undefined), [vehicleId]);
+  const { data: vehicles = [] } = useVehicles({ includeRetired: true });
+  const vehicleOptions = useMemo(() => vehicles.map((v) => ({ id: v.id, name: `${v.plateNumber} · ${v.code}` })), [vehicles]);
+
+  const columns = useMemo<ColumnDef<VehicleServiceRecordDto>[]>(
+    () => [
+      { id: 'number', header: t('fleet.services.number'), cell: ({ row }) => <span className="font-mono text-xs">{row.original.number}</span> },
+      { id: 'date', header: t('fleet.services.date'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.serviceDate}</span> },
+      ...(fleetWide
+        ? [
+            {
+              id: 'vehicle',
+              header: t('fleet.vehicle'),
+              cell: ({ row }) => (
+                <Link className="text-primary hover:underline" to={`/fleet/vehicles/${row.original.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+                  {row.original.vehiclePlate}
+                </Link>
+              ),
+            } satisfies ColumnDef<VehicleServiceRecordDto>,
+          ]
+        : []),
+      { id: 'items', header: t('fleet.services.items'), cell: ({ row }) => row.original.items.map((i) => i.serviceTypeName ?? i.description).join('، ') },
+      { id: 'odometer', header: t('fleet.fields.odometer'), cell: ({ row }) => <span className="tabular-nums">{formatKm(row.original.odometer)}</span> },
+      { id: 'vendor', header: t('fleet.services.vendor'), cell: ({ row }) => row.original.supplierName ?? row.original.vendorName ?? '—' },
+      {
+        id: 'total',
+        header: () => <div className={AMOUNT_CELL}>{t('fleet.services.total')}</div>,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className={`${AMOUNT_CELL} ${r.status === 'voided' ? 'text-muted-foreground line-through' : ''}`}>
+              <Amount value={r.total.amountMinorUnits} currency={r.total.currency} />
+              {r.paymentMethod !== 'none' ? (
+                <div className="text-xs text-muted-foreground">{r.paymentMethod === 'treasury' ? r.treasuryName : t('fleet.payment.onSupplier')}</div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => (
+          <div className="text-end">
+            {row.original.status === 'voided' ? (
+              <Badge variant="neutral">{t('fleet.services.voided')}</Badge>
+            ) : (
+              <Can permission={FLEET.servicesManage}>
+                <Button variant="ghost" size="sm" onClick={() => setVoiding(row.original)}>
+                  {t('fleet.services.void')}
+                </Button>
+              </Can>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [t, fleetWide],
+  );
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label className="flex items-center gap-2 text-sm font-normal">
-          <Checkbox checked={includeVoided} onCheckedChange={(c) => setIncludeVoided(c === true)} />
-          {t('fleet.services.includeVoided')}
-        </Label>
-        <Can permission={FLEET.servicesManage}>
+      <Can permission={FLEET.servicesManage}>
+        <div>
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />
             {t('fleet.services.new')}
           </Button>
-        </Can>
-      </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('fleet.services.number')}</TableHead>
-            <TableHead>{t('fleet.services.date')}</TableHead>
-            {!vehicleId ? <TableHead>{t('fleet.vehicle')}</TableHead> : null}
-            <TableHead>{t('fleet.services.items')}</TableHead>
-            <TableHead>{t('fleet.fields.odometer')}</TableHead>
-            <TableHead>{t('fleet.services.vendor')}</TableHead>
-            <TableHead>{t('fleet.services.total')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {records.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
-                {t('fleet.services.empty')}
-              </TableCell>
-            </TableRow>
-          ) : null}
-          {records.map((r) => (
-            <TableRow key={r.id} className={r.status === 'voided' ? 'text-muted-foreground line-through' : ''}>
-              <TableCell className="font-mono text-xs">{r.number}</TableCell>
-              <TableCell className="whitespace-nowrap">{r.serviceDate}</TableCell>
-              {!vehicleId ? (
-                <TableCell>
-                  <Link className="text-primary hover:underline" to={`/fleet/vehicles/${r.vehicleId}`}>
-                    {r.vehiclePlate}
-                  </Link>
-                </TableCell>
-              ) : null}
-              <TableCell>{r.items.map((i) => i.serviceTypeName ?? i.description).join('، ')}</TableCell>
-              <TableCell className="tabular-nums">{formatKm(r.odometer)}</TableCell>
-              <TableCell>{r.supplierName ?? r.vendorName ?? '—'}</TableCell>
-              <TableCell>
-                <Amount value={r.total.amountMinorUnits} currency={r.total.currency} />
-                {r.paymentMethod !== 'none' ? (
-                  <div className="text-xs text-muted-foreground">
-                    {r.paymentMethod === 'treasury' ? r.treasuryName : t('fleet.payment.onSupplier')}
-                  </div>
-                ) : null}
-              </TableCell>
-              <TableCell className="text-end">
-                {r.status === 'voided' ? (
-                  <Badge variant="neutral">{t('fleet.services.voided')}</Badge>
-                ) : (
-                  <Can permission={FLEET.servicesManage}>
-                    <Button variant="ghost" size="sm" onClick={() => setVoiding(r)}>
-                      {t('fleet.services.void')}
-                    </Button>
-                  </Can>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+        </div>
+      </Can>
+      <ServerDocumentList<VehicleServiceRecordDto, RecordTab>
+        embedded
+        title={t('fleet.services.log')}
+        path="/vehicle-services"
+        queryKey={['fleet', 'services']}
+        tabs={RECORD_TABS}
+        tabLabel={(tab) => t(`fleet.services.tabs.${tab}`)}
+        baseQuery={baseQuery}
+        partyKey={fleetWide ? 'supplierId' : undefined}
+        extraFilterKeys={fleetWide ? RECORD_FILTER_KEYS : undefined}
+        extraQuery={fleetWide ? (params) => ({ vehicleId: params.get('vehicle') ?? undefined }) : undefined}
+        toolbarExtra={
+          fleetWide
+            ? ({ params, update }) => (
+                <SelectFilter
+                  value={params.get('vehicle')}
+                  onChange={(vehicle) => update({ vehicle })}
+                  options={vehicleOptions}
+                  allLabel={t('fleet.allVehicles')}
+                  label={t('fleet.vehicle')}
+                  className="w-52"
+                />
+              )
+            : undefined
+        }
+        branches={fleetWide}
+        branchColumn={false}
+        columns={columns}
+        searchPlaceholder={t('fleet.services.search')}
+        totals={{ count: (count) => t('fleet.services.count', { count }) }}
+        exportSpec={{
+          fileName: 'maintenance-log',
+          header: [
+            t('fleet.services.number'),
+            t('fleet.services.date'),
+            t('fleet.vehicle'),
+            t('fleet.services.items'),
+            t('fleet.fields.odometer'),
+            t('fleet.services.vendor'),
+            t('fleet.services.total'),
+            t('common.status'),
+          ],
+          row: (r) => [
+            r.number,
+            r.serviceDate,
+            r.vehiclePlate,
+            r.items.map((i) => i.serviceTypeName ?? i.description).join('، '),
+            r.odometer,
+            r.supplierName ?? r.vendorName ?? '',
+            Number(minorUnitsToDecimalString(r.total.amountMinorUnits)),
+            r.status === 'voided' ? t('fleet.services.voided') : '',
+          ],
+        }}
+      />
       <ServiceRecordDialog vehicleId={vehicleId} open={creating} onClose={() => setCreating(false)} />
       <VoidRecordDialog record={voiding} onClose={() => setVoiding(null)} />
     </div>

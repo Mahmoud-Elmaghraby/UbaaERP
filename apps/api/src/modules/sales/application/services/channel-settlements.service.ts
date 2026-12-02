@@ -5,6 +5,7 @@ import { Money } from '@erp-platform/shared-kernel';
 import type {
   ChannelSettlementDto,
   ChannelSettlementLineDto,
+  ChannelSettlementQueryDto,
   ChannelSettlementSummaryDto,
   ChannelUnpaidOrderDto,
   SaveChannelSettlementDto,
@@ -23,6 +24,8 @@ import { PaymentsReceivedService } from './payments-received.service';
 import { SalesReturnsService } from './sales-returns.service';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 export const CHANNEL_SETTLEMENT_POSTED = 'sales.channel_settlement.posted';
 
@@ -37,6 +40,41 @@ export interface ChannelSettlementPostedMetadata {
 }
 
 const money = (minor: bigint, currency: string) => ({ amountMinorUnits: minor.toString(), currency });
+
+/** The settlements list in SQL (gap #59): each statement with its order / refund / fee sums (minor units). */
+const SETTLEMENT_LIST: DocumentListSpec = {
+  from: `channel_settlements d JOIN sales_channels c ON c.id = d.sales_channel_id
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(SUM(l.amount) FILTER (WHERE l.kind = 'order'), 0) AS orders,
+             COALESCE(SUM(l.amount) FILTER (WHERE l.kind = 'refund'), 0) AS refunds,
+             COALESCE(SUM(l.amount) FILTER (WHERE l.kind = 'fee'), 0) AS fees
+      FROM channel_settlement_lines l WHERE l.channel_settlement_id = d.id) sums ON TRUE`,
+  extraColumns: 'c.name AS channel_name, sums.orders::text AS orders_total, sums.refunds::text AS refunds_total, sums.fees::text AS fees_total',
+  dateExpr: 'd.statement_date',
+  branchColumn: 'd.branch_id',
+  searchColumns: ['d.settlement_number', 'd.statement_reference', 'c.name'],
+  orderBy: 'd.statement_date DESC, d.created_at DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status = 'cancelled' THEN 0 ELSE sums.orders - sums.refunds - sums.fees END", currency: 'd.currency' },
+};
+
+interface SettlementListRow {
+  id: string;
+  settlement_number: string;
+  sales_channel_id: string;
+  status: string;
+  statement_date: string;
+  period_from: string | null;
+  period_to: string | null;
+  statement_reference: string | null;
+  currency: string;
+  payment_received_id: string | null;
+  notes: string | null;
+  created_at: Date;
+  channel_name: string;
+  orders_total: string;
+  refunds_total: string;
+  fees_total: string;
+}
 
 interface InvoiceState {
   id: string;
@@ -77,7 +115,8 @@ export class ChannelSettlementsService {
       .selectAll('s')
       .select('c.name as channel_name');
     if (channelId) q = q.where('s.sales_channel_id', '=', channelId);
-    const rows = await q.orderBy('s.statement_date', 'desc').orderBy('s.created_at', 'desc').limit(500).execute();
+    // No cap (gap #59): the screen pages the list (page()); this plain list is one channel's (or a script's).
+    const rows = await q.orderBy('s.statement_date', 'desc').orderBy('s.created_at', 'desc').execute();
     if (rows.length === 0) return [];
     const sums = await db
       .selectFrom('channel_settlement_lines')
@@ -89,6 +128,31 @@ export class ChannelSettlementsService {
       const of = (kind: string) => BigInt(sums.find((s) => s.channel_settlement_id === row.id && s.kind === kind)?.total ?? '0');
       return summary(row, row.channel_name, of('order'), of('refund'), of('fee'));
     });
+  }
+
+  /**
+   * One page of the settlements (gap #59): status tab (draft / posted / cancelled) with counts, channel, statement
+   * date, branch (the user's branches in SQL), search by number / statement reference / channel; totals = the net
+   * payout of the whole result (cancelled ones count as 0).
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: ChannelSettlementQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<ChannelSettlementSummaryDto>> {
+    const narrow = query.channelId ? [sql<boolean>`d.sales_channel_id = ${query.channelId}::uuid`] : [];
+    const result = await pageDocuments<SettlementListRow>(
+      db,
+      SETTLEMENT_LIST,
+      { status: query.status, fromDate: query.fromDate, toDate: query.toDate, branchId: query.branchId, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    return {
+      ...result,
+      rows: result.rows.map((row) => summary(row, row.channel_name, BigInt(row.orders_total), BigInt(row.refunds_total), BigInt(row.fees_total))),
+    };
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<ChannelSettlementDto> {
@@ -442,9 +506,17 @@ export class ChannelSettlementsService {
       .select(['id', 'invoice_number', 'external_reference', 'invoice_date', 'created_at'])
       .where('sales_channel_id', '=', channelId)
       .where('status', '=', 'posted')
+      // Only invoices still open on their stored total (migration 0148) — no cap (gap #59): the old oldest-first
+      // 2,000 could fill up with paid orders and silently hide newer unpaid ones. invoiceStates() below stays the
+      // exact figure.
+      .where(
+        sql<boolean>`COALESCE(sales_invoices.grand_total, 0) > COALESCE((
+          SELECT SUM(a.allocated_amount_amount) FROM payment_allocations a
+          JOIN payments_received p ON p.id = a.payment_received_id
+          WHERE p.status = 'posted' AND a.sales_invoice_id = sales_invoices.id), 0)`,
+      )
       .orderBy('invoice_date')
       .orderBy('created_at')
-      .limit(2000)
       .execute();
     const states = await this.invoiceStates(db, rows.map((r) => r.id), null);
     const today = localIsoDate();

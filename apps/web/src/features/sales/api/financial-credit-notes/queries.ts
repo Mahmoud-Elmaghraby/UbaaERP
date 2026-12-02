@@ -3,21 +3,12 @@ import type {
   AllocateFinancialCreditNoteDto,
   CreateFinancialCreditNoteDto,
   FinancialCreditNoteDto,
-  FinancialCreditNoteRowDto,
   VoidPaymentDto,
 } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 
 const KEY = ['financial-credit-notes'];
-
-export function useFinancialCreditNotes(filters: { customerId?: string; salesInvoiceId?: string } = {}) {
-  const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => Boolean(v)) as [string, string][]).toString();
-  return useQuery({
-    queryKey: [...KEY, 'list', filters],
-    queryFn: () => apiGet<FinancialCreditNoteRowDto[]>(`/financial-credit-notes${query ? `?${query}` : ''}`),
-  });
-}
 
 export function useFinancialCreditNote(id: string | null | undefined) {
   return useQuery({

@@ -1,33 +1,23 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus } from 'lucide-react';
-import type { StockCountKindDto } from '@erp-platform/contracts';
+import type { ColumnDef } from '@tanstack/react-table';
+import type { StockCountDto, StockCountKindDto, StockCountStatusDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  EmptyState,
   Input,
   Label,
-  PageHeader,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -35,85 +25,136 @@ import {
   toast,
 } from '@erp-platform/ui';
 
-import { useCreateStockCount, useStockCounts } from '../../api/stock-counts/queries';
+import { STOCK_COUNTS_KEY, useCreateStockCount } from '../../api/stock-counts/queries';
 import { useWarehouses } from '../../api/warehouses/queries';
+import { ServerDocumentList } from '../../../../components/list/server-document-list';
+import { SelectFilter } from '../../../../components/list/select-filter';
 import { ApiError } from '../../../../lib/api-client';
 import { COUNT_STATUS_VARIANT, COUNTS_PATH } from './count-status';
 
-/** الجرد ورصيد أول المدة — list of both kinds, one tab each. */
+type CountTab = 'all' | StockCountStatusDto;
+const TABS: readonly CountTab[] = ['all', 'draft', 'posted', 'cancelled'];
+const FILTER_KEYS = ['kind', 'warehouse'] as const;
+
+/** The count date, else the day it was created. */
+function countDate(count: StockCountDto): string {
+  return count.countDate ?? new Date(count.createdAt).toLocaleDateString('en-CA');
+}
+
+/**
+ * الجرد ورصيد أول المدة — both kinds, one switch; server-paged (gap #59): status tabs with counts, warehouse / date /
+ * branch filters (the warehouse's branch), search by number / warehouse / notes, Excel export. A row opens the count.
+ */
 export function StockCountsPage() {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   const kind: StockCountKindDto = params.get('kind') === 'opening' ? 'opening' : 'stocktake';
-  const { data: counts, isLoading } = useStockCounts(kind);
   const { data: warehouses } = useWarehouses();
-  const warehouseName = new Map((warehouses ?? []).map((warehouse) => [warehouse.id, warehouse.name]));
+  const warehouseName = useMemo(() => new Map((warehouses ?? []).map((warehouse) => [warehouse.id, warehouse.name])), [warehouses]);
   const [createOpen, setCreateOpen] = useState(false);
 
+  const columns = useMemo<ColumnDef<StockCountDto>[]>(
+    () => [
+      {
+        id: 'number',
+        header: t('inventory.counts.number'),
+        cell: ({ row }) => (
+          <Link className="font-medium text-primary hover:underline" to={`${COUNTS_PATH}/${row.original.id}`} onClick={(e) => e.stopPropagation()}>
+            {row.original.countNumber}
+          </Link>
+        ),
+      },
+      { id: 'warehouse', header: t('documents.warehouse'), cell: ({ row }) => warehouseName.get(row.original.warehouseId) ?? '—' },
+      {
+        id: 'date',
+        header: t('inventory.counts.date'),
+        cell: ({ row }) => <span className="tabular-nums">{countDate(row.original)}</span>,
+      },
+      {
+        id: 'status',
+        header: t('inventory.counts.status'),
+        cell: ({ row }) => (
+          <Badge variant={COUNT_STATUS_VARIANT[row.original.status]} dot>
+            {t(`inventory.counts.statuses.${row.original.status}`)}
+          </Badge>
+        ),
+      },
+      {
+        id: 'notes',
+        header: t('documents.notes'),
+        cell: ({ row }) => <span className="block max-w-64 truncate text-muted-foreground">{row.original.notes ?? ''}</span>,
+      },
+    ],
+    [t, warehouseName],
+  );
+
+  const newButton = (
+    <Button onClick={() => setCreateOpen(true)}>
+      <Plus />
+      {kind === 'opening' ? t('inventory.counts.newOpening') : t('inventory.counts.newStocktake')}
+    </Button>
+  );
+
   return (
-    <div className="grid gap-6">
-      <PageHeader
+    <>
+      <ServerDocumentList<StockCountDto, CountTab>
         title={t('inventory.counts.title')}
         description={t('inventory.counts.description')}
-        actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus />
-            {kind === 'opening' ? t('inventory.counts.newOpening') : t('inventory.counts.newStocktake')}
-          </Button>
-        }
-      />
-      <Tabs value={kind} onValueChange={(value) => setParams({ kind: value }, { replace: true })}>
-        <TabsList>
-          <TabsTrigger value="stocktake">{t('inventory.counts.kinds.stocktake')}</TabsTrigger>
-          <TabsTrigger value="opening">{t('inventory.counts.kinds.opening')}</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <Skeleton className="m-5 h-32" />
-          ) : (counts ?? []).length === 0 ? (
-            <EmptyState
-              className="py-12"
-              icon={<ClipboardList />}
-              title={kind === 'opening' ? t('inventory.counts.emptyOpening') : t('inventory.counts.emptyStocktake')}
+        newButton={newButton}
+        path="/stock-counts"
+        queryKey={STOCK_COUNTS_KEY}
+        tabs={TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`inventory.counts.statuses.${tab}`))}
+        baseQuery={{ kind }}
+        branchColumn={false}
+        extraFilterKeys={FILTER_KEYS}
+        extraQuery={(query) => ({ warehouseId: query.get('warehouse') ?? undefined })}
+        toolbarExtra={({ params: query, update }) => (
+          <>
+            <Tabs value={kind} onValueChange={(value) => update({ kind: value === 'opening' ? 'opening' : null, status: null })}>
+              <TabsList>
+                <TabsTrigger value="stocktake">{t('inventory.counts.kinds.stocktake')}</TabsTrigger>
+                <TabsTrigger value="opening">{t('inventory.counts.kinds.opening')}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <SelectFilter
+              value={query.get('warehouse')}
+              onChange={(warehouse) => update({ warehouse })}
+              options={warehouses ?? []}
+              allLabel={t('inventory.documents.allWarehouses')}
+              label={t('documents.warehouse')}
             />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('inventory.counts.number')}</TableHead>
-                  <TableHead>{t('documents.warehouse')}</TableHead>
-                  <TableHead>{t('inventory.counts.date')}</TableHead>
-                  <TableHead>{t('inventory.counts.status')}</TableHead>
-                  <TableHead>{t('documents.notes')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(counts ?? []).map((count) => (
-                  <TableRow key={count.id}>
-                    <TableCell className="font-medium">
-                      <Link className="text-primary hover:underline" to={`${COUNTS_PATH}/${count.id}`}>
-                        {count.countNumber}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{warehouseName.get(count.warehouseId) ?? '—'}</TableCell>
-                    <TableCell>{count.countDate ?? new Date(count.createdAt).toLocaleDateString('en-CA')}</TableCell>
-                    <TableCell>
-                      <Badge variant={COUNT_STATUS_VARIANT[count.status]} dot>
-                        {t(`inventory.counts.statuses.${count.status}`)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="max-w-64 truncate text-muted-foreground">{count.notes ?? ''}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+          </>
+        )}
+        columns={columns}
+        searchPlaceholder={t('inventory.counts.search')}
+        onRowClick={(count) => navigate(`${COUNTS_PATH}/${count.id}`)}
+        empty={{
+          icon: <ClipboardList />,
+          title: kind === 'opening' ? t('inventory.counts.emptyOpening') : t('inventory.counts.emptyStocktake'),
+          description: kind === 'opening' ? t('inventory.counts.openingHint') : t('inventory.counts.stocktakeHint'),
+        }}
+        exportSpec={{
+          fileName: kind === 'opening' ? 'opening-balances' : 'stock-counts',
+          header: [
+            t('inventory.counts.number'),
+            t('documents.warehouse'),
+            t('inventory.counts.date'),
+            t('inventory.counts.status'),
+            t('documents.notes'),
+          ],
+          row: (count) => [
+            count.countNumber,
+            warehouseName.get(count.warehouseId) ?? '',
+            countDate(count),
+            t(`inventory.counts.statuses.${count.status}`),
+            count.notes ?? '',
+          ],
+        }}
+      />
       <CreateCountDialog kind={kind} open={createOpen} onOpenChange={setCreateOpen} />
-    </div>
+    </>
   );
 }
 

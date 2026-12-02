@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   UserTreasuryAccessDto,
   AuditLogDto,
+  PageDto,
   ChangePasswordDto,
   ConfirmTotpDto,
   CreateRoleDto,
@@ -142,6 +143,21 @@ export function useAuditLogs(filters: AuditLogFilters) {
   return useQuery({
     queryKey: ['audit-logs', filters],
     queryFn: () => apiGet<AuditLogDto[]>(`/audit-logs${query ? `?${query}` : ''}`),
+  });
+}
+
+/** One page of the audit log with the number of matching entries (the audit log page, gap #59). */
+export function useAuditLogPage(filters: AuditLogFilters) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value) params.set(key, value);
+  });
+  params.set('withTotal', 'true');
+
+  return useQuery({
+    queryKey: ['audit-logs', 'page', filters],
+    queryFn: () => apiGet<PageDto<AuditLogDto>>(`/audit-logs?${params.toString()}`),
+    placeholderData: keepPreviousData,
   });
 }
 

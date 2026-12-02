@@ -16,7 +16,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Label,
   PageHeader,
   Select,
   SelectContent,
@@ -55,7 +54,6 @@ import {
   useFuelSummary,
   useSaveFleetSettings,
   useStationBill,
-  useStationBills,
   useVehicles,
   useVoidFuelLog,
   useVoidStationBill,
@@ -662,76 +660,104 @@ function FleetSettingsDialog({ open, onClose }: { open: boolean; onClose: () => 
 
 // ── stations' bills ──────────────────────────────────────────────────────────
 
-/** /fleet/station-bills — a station's monthly bill matched against its on-account fill-ups. */
+type BillTab = 'all' | 'posted' | 'voided';
+const BILL_TABS: readonly BillTab[] = ['all', 'posted', 'voided'];
+
+/**
+ * /fleet/station-bills — a station's monthly bill matched against its on-account fill-ups. Server-paged (gap #59):
+ * tabs posted / voided with counts, station, bill date and branch filters, search by number / station / the
+ * station's invoice number, totals of the posted bills, Excel export.
+ */
 export function StationBillsPage() {
   const { t } = useTranslation();
-  const [includeVoided, setIncludeVoided] = useState(false);
-  const { data: bills = [] } = useStationBills({ includeVoided });
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
+  const columns = useMemo<ColumnDef<FleetStationBillDto>[]>(
+    () => [
+      { id: 'number', header: t('fleet.bills.number'), cell: ({ row }) => <span className="font-mono text-xs">{row.original.number}</span> },
+      { id: 'date', header: t('fleet.bills.date'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.billDate}</span> },
+      { id: 'station', header: t('fleet.bills.station'), cell: ({ row }) => row.original.supplierName },
+      { id: 'stationInvoice', header: t('fleet.bills.stationInvoice'), cell: ({ row }) => row.original.supplierInvoiceNumber ?? '—' },
+      {
+        id: 'period',
+        header: t('fleet.bills.period'),
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap">
+            {row.original.periodFrom} → {row.original.periodTo}
+          </span>
+        ),
+      },
+      { id: 'fillUps', header: t('fleet.fuel.fillUps'), cell: ({ row }) => <span className="tabular-nums">{row.original.fillUpCount}</span> },
+      {
+        id: 'total',
+        header: () => <div className={AMOUNT_CELL}>{t('fleet.bills.total')}</div>,
+        cell: ({ row }) => (
+          <div className={`${AMOUNT_CELL} ${row.original.status === 'voided' ? 'text-muted-foreground line-through' : ''}`}>
+            <Amount value={row.original.total.amountMinorUnits} currency={row.original.total.currency} />
+          </div>
+        ),
+      },
+      {
+        id: 'status',
+        header: '',
+        cell: ({ row }) => (row.original.status === 'voided' ? <Badge variant="neutral">{t('fleet.fuel.voided')}</Badge> : null),
+      },
+    ],
+    [t],
+  );
+
+  const newButton = (
+    <Can permission={FLEET.servicesManage}>
+      <Button onClick={() => setCreating(true)}>
+        <Plus />
+        {t('fleet.bills.new')}
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-4">
-      <PageHeader
+    <>
+      <ServerDocumentList<FleetStationBillDto, BillTab>
         title={t('fleet.bills.title')}
         description={t('fleet.bills.subtitle')}
-        actions={
-          <Can permission={FLEET.servicesManage}>
-            <Button onClick={() => setCreating(true)}>
-              <Plus />
-              {t('fleet.bills.new')}
-            </Button>
-          </Can>
-        }
+        newButton={newButton}
+        path="/fleet-station-bills"
+        queryKey={['fleet', 'station-bills']}
+        tabs={BILL_TABS}
+        tabLabel={(tab) => t(`fleet.bills.tabs.${tab}`)}
+        partyKey="supplierId"
+        columns={columns}
+        searchPlaceholder={t('fleet.bills.search')}
+        onRowClick={(bill) => setOpenId(bill.id)}
+        totals={{ count: (count) => t('fleet.bills.count', { count }) }}
+        exportSpec={{
+          fileName: 'station-bills',
+          header: [
+            t('fleet.bills.number'),
+            t('fleet.bills.date'),
+            t('fleet.bills.station'),
+            t('fleet.bills.stationInvoice'),
+            t('fleet.bills.period'),
+            t('fleet.fuel.fillUps'),
+            t('fleet.bills.total'),
+            t('common.status'),
+          ],
+          row: (b) => [
+            b.number,
+            b.billDate,
+            b.supplierName,
+            b.supplierInvoiceNumber ?? '',
+            `${b.periodFrom} → ${b.periodTo}`,
+            b.fillUpCount,
+            Number(minorUnitsToDecimalString(b.total.amountMinorUnits)),
+            t(`fleet.bills.tabs.${b.status}`),
+          ],
+        }}
       />
-      <Card>
-        <CardContent className="grid gap-3 p-4">
-          <Label className="flex items-center gap-2 text-sm font-normal">
-            <Checkbox checked={includeVoided} onCheckedChange={(c) => setIncludeVoided(c === true)} />
-            {t('fleet.bills.includeVoided')}
-          </Label>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('fleet.bills.number')}</TableHead>
-                <TableHead>{t('fleet.bills.date')}</TableHead>
-                <TableHead>{t('fleet.bills.station')}</TableHead>
-                <TableHead>{t('fleet.bills.stationInvoice')}</TableHead>
-                <TableHead>{t('fleet.bills.period')}</TableHead>
-                <TableHead>{t('fleet.fuel.fillUps')}</TableHead>
-                <TableHead>{t('fleet.bills.total')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {bills.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
-                    {t('fleet.bills.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : null}
-              {bills.map((b) => (
-                <TableRow key={b.id} className={`cursor-pointer ${b.status === 'voided' ? 'text-muted-foreground line-through' : ''}`} onClick={() => setOpenId(b.id)}>
-                  <TableCell className="font-mono text-xs">{b.number}</TableCell>
-                  <TableCell className="whitespace-nowrap">{b.billDate}</TableCell>
-                  <TableCell>{b.supplierName}</TableCell>
-                  <TableCell>{b.supplierInvoiceNumber ?? '—'}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {b.periodFrom} → {b.periodTo}
-                  </TableCell>
-                  <TableCell className="tabular-nums">{b.fillUpCount}</TableCell>
-                  <TableCell>
-                    <Amount value={b.total.amountMinorUnits} currency={b.total.currency} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
       <NewStationBillDialog open={creating} onClose={() => setCreating(false)} onCreated={(bill) => setOpenId(bill.id)} />
       <StationBillDialog id={openId} onClose={() => setOpenId(null)} />
-    </div>
+    </>
   );
 }
 

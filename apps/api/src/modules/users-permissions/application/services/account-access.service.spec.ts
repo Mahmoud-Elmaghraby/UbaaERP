@@ -72,7 +72,7 @@ describe('AccountAccessService', () => {
     };
     tokens = { create: jest.fn(), findValidByHash: jest.fn(), markUsed: jest.fn() };
     refreshTokens = { create: jest.fn(), findByHash: jest.fn(), revoke: jest.fn(), revokeAllForUser: jest.fn() };
-    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn() };
+    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
     emailSender = { send: jest.fn() };
     service = new AccountAccessService(users, tokens, refreshTokens, auditLogs, emailSender);
   });

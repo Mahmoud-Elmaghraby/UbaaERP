@@ -9,6 +9,8 @@ import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../shared/time/local-date';
 import { lockRowsForUpdate } from '../../../shared/persistence/row-locks';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import type { FleetCostLine } from '../../../shared/events/fleet-cost-event';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { FleetMoneyService, voidDateFor, type FleetActor } from './fleet-money.service';
@@ -39,8 +41,35 @@ export class StationBillsService {
     if (query.from) q = q.where('b.bill_date', '>=', query.from);
     if (query.to) q = q.where('b.bill_date', '<=', query.to);
     if (!query.includeVoided) q = q.where('b.status', '=', 'posted');
-    const rows = await q.orderBy('b.bill_date', 'desc').orderBy('b.created_at', 'desc').limit(1000).execute();
+    const rows = await q.orderBy('b.bill_date', 'desc').orderBy('b.created_at', 'desc').execute();
     return rows.map((row) => toDto(row, []));
+  }
+
+  /**
+   * One page of the stations' bills (gap #59): tab = posted / voided, station, bill date, branch (the user's branches
+   * in SQL), search; totals of the posted bills.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: FleetStationBillQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<FleetStationBillDto>> {
+    const result = await pageDocuments<BillRow>(
+      db,
+      BILL_LIST,
+      {
+        status: query.status,
+        partyId: query.supplierId,
+        fromDate: query.fromDate ?? query.from,
+        toDate: query.toDate ?? query.to,
+        branchId: query.branchId,
+        q: query.q,
+      },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map((row) => toDto(row, [])) };
   }
 
   async get(db: Kysely<TenantDatabase>, id: string): Promise<FleetStationBillDto> {
@@ -192,6 +221,18 @@ function billQuery(db: Kysely<TenantDatabase>) {
     .selectAll('b')
     .select('s.name as supplier_name');
 }
+
+/** The stations' bills in SQL (gap #59); `d` = fleet_station_bills, with billQuery()'s join and columns. */
+const BILL_LIST: DocumentListSpec = {
+  from: 'fleet_station_bills d JOIN suppliers s ON s.id = d.supplier_id',
+  extraColumns: 's.name AS supplier_name',
+  dateExpr: 'd.bill_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 's.name', 'd.supplier_invoice_number', 'd.notes'],
+  orderBy: 'd.bill_date DESC, d.created_at DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status = 'posted' THEN d.total_minor ELSE 0 END", currency: 'd.currency' },
+};
 
 type BillRow = Awaited<ReturnType<ReturnType<typeof billQuery>['executeTakeFirstOrThrow']>>;
 

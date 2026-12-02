@@ -15,6 +15,8 @@ import type {
   StockAdjustmentReasonInput,
   StockAdjustmentStatus,
 } from '../../domain/stock-adjustment.entity';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 interface ReasonRow {
   id: string;
@@ -89,6 +91,20 @@ function headerToDomain(row: HeaderRow): StockAdjustment {
     updatedAt: row.updated_at,
   };
 }
+
+/**
+ * The adjustments list as a paged list (gap #59): the branch is the warehouse's; search by number, warehouse, reason
+ * or notes.
+ */
+const ADJUSTMENT_LIST: DocumentListSpec = {
+  from:
+    'stock_adjustments d JOIN warehouses w ON w.id = d.warehouse_id ' +
+    'LEFT JOIN stock_adjustment_reasons r ON r.id = d.reason_id',
+  dateExpr: 'd.adjustment_date',
+  branchColumn: 'w.branch_id',
+  searchColumns: ['d.adjustment_number', 'w.name', 'r.name', 'd.notes'],
+  orderBy: 'd.adjustment_date DESC, d.created_at DESC, d.id DESC',
+};
 
 function money(amount: string | null, currency: string | null): Money | null {
   return amount !== null && currency !== null ? Money.fromMinorUnits(BigInt(amount), currency) : null;
@@ -166,8 +182,21 @@ export class KyselyStockAdjustmentRepository implements StockAdjustmentRepositor
     let query = db.selectFrom('stock_adjustments').select(HEADER_COLUMNS);
     if (filter.status) query = query.where('status', '=', filter.status);
     if (filter.warehouseId) query = query.where('warehouse_id', '=', filter.warehouseId);
-    const rows = await query.orderBy('created_at', 'desc').limit(1000).execute();
+    const rows = await query.orderBy('created_at', 'desc').execute();
     return rows.map((row) => headerToDomain(row as HeaderRow));
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { warehouseId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockAdjustment>> {
+    const narrow = [...(filters.narrow ?? [])];
+    if (filter.warehouseId) narrow.push(sql<boolean>`d.warehouse_id = ${filter.warehouseId}::uuid`);
+    const result = await pageDocuments<HeaderRow>(db, ADJUSTMENT_LIST, { ...filters, narrow }, scope, page);
+    return { ...result, rows: result.rows.map(headerToDomain) };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<StockAdjustment | null> {

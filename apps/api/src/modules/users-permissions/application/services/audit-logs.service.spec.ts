@@ -6,7 +6,7 @@ import { AuditLogsService } from './audit-logs.service';
 const FAKE_DB = {} as Kysely<TenantDatabase>;
 
 function makeMockRepository(): jest.Mocked<AuditLogRepository> {
-  return { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn().mockResolvedValue([]) };
+  return { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
 }
 
 describe('AuditLogsService', () => {
@@ -42,5 +42,14 @@ describe('AuditLogsService', () => {
     const filters = { entityType: 'user', action: 'user.created' };
     await service.list(FAKE_DB, filters, 10, 20);
     expect(repository.list).toHaveBeenCalledWith(FAKE_DB, filters, 10, 20);
+  });
+
+  it('page() returns the bounded page with the number of matching entries', async () => {
+    repository.count.mockResolvedValue(113_030);
+    const filters = { userId: 'u1' };
+    const page = await service.page(FAKE_DB, filters, 500, 100);
+    expect(repository.list).toHaveBeenCalledWith(FAKE_DB, filters, 200, 100);
+    expect(repository.count).toHaveBeenCalledWith(FAKE_DB, filters);
+    expect(page).toEqual({ items: [], total: 113_030, limit: 200, offset: 100 });
   });
 });

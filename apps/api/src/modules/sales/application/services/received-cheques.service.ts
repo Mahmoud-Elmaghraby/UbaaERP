@@ -138,7 +138,8 @@ export class ReceivedChequesService {
       .where('p.status', '!=', 'voided');
     if (filters.status) query = query.where('p.cheque_status', '=', filters.status);
     if (filters.customerId) query = query.where('p.customer_id', '=', filters.customerId);
-    const rows = await query.orderBy('p.cheque_due_date').limit(2000).execute();
+    // No cap (gap #59): the cheques page uses page(); this plain list is the in-hand cheques to endorse.
+    const rows = await query.orderBy('p.cheque_due_date').execute();
     return rows.map((r) => ({
       id: r.id,
       paymentNumber: r.payment_number,

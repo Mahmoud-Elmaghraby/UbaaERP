@@ -11,6 +11,7 @@ import type {
   VehicleDto,
   VehicleFuelTypeDto,
   VehicleListQueryDto,
+  VehicleOdometerQueryDto,
   VehicleOdometerReadingDto,
   VehicleOwnershipDto,
   VehicleStatusDto,
@@ -21,6 +22,8 @@ import { withTransaction } from '../../../database/tenant/transaction.util';
 import { BusinessRuleError, isPostgresUniqueViolation } from '../../../shared/errors/domain-errors';
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
 import { localIsoDate } from '../../../shared/time/local-date';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { odometerClash, previousDay } from '../domain/fleet-due';
 import { FleetAlertsService } from './fleet-alerts.service';
@@ -249,9 +252,30 @@ export class VehiclesService {
       .where('vehicle_id', '=', vehicleId)
       .orderBy('reading_date', 'desc')
       .orderBy('reading', 'desc')
-      .limit(500)
       .execute();
     return rows.map(readingToDto);
+  }
+
+  /**
+   * One page of a vehicle's odometer log (gap #59 — every fill-up and trip adds a reading, so it outgrows the old
+   * 500-row cap within months): tab = the source (manual / service / fuel / trip), reading date, search in the notes.
+   */
+  async odometerPage(
+    db: Kysely<TenantDatabase>,
+    vehicleId: string,
+    query: VehicleOdometerQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VehicleOdometerReadingDto>> {
+    await this.assertExists(db, vehicleId);
+    const result = await pageDocuments<Parameters<typeof readingToDto>[0]>(
+      db,
+      ODOMETER_LIST,
+      { status: query.status, fromDate: query.fromDate, toDate: query.toDate, q: query.q, narrow: [sql<boolean>`d.vehicle_id = ${vehicleId}::uuid`] },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(readingToDto) };
   }
 
   async addReading(db: Kysely<TenantDatabase>, vehicleId: string, input: CreateVehicleOdometerReadingDto, actorUserId: string | null): Promise<VehicleOdometerReadingDto[]> {
@@ -485,6 +509,16 @@ function toDto(row: VehicleRow, alertCount: number): VehicleDto {
 function driverToDto(row: { id: string; vehicle_id: string; employee_id: string | null; driver_name: string; from_date: string; to_date: string | null; notes: string | null }): VehicleDriverDto {
   return { id: row.id, vehicleId: row.vehicle_id, employeeId: row.employee_id, driverName: row.driver_name, fromDate: row.from_date, toDate: row.to_date, notes: row.notes };
 }
+
+/** A vehicle's odometer log in SQL (gap #59); `d` = vehicle_odometer_readings, the source as the tab. */
+const ODOMETER_LIST: DocumentListSpec = {
+  from: 'vehicle_odometer_readings d',
+  dateExpr: 'd.reading_date',
+  branchColumn: null,
+  searchColumns: ['d.notes'],
+  statusExpr: 'd.source',
+  orderBy: 'd.reading_date DESC, d.reading DESC, d.id DESC',
+};
 
 function readingToDto(row: {
   id: string;

@@ -159,6 +159,13 @@ export const stockAdjustmentSchema = z.object({
 });
 export type StockAdjustmentDto = z.infer<typeof stockAdjustmentSchema>;
 
+/** The adjustments list (gap #59): with `limit`/`offset` one page (status tabs, warehouse, date, branch, search). */
+export const stockAdjustmentQuerySchema = documentPageQuerySchema.extend({
+  status: stockAdjustmentStatusSchema.optional(),
+  warehouseId: z.string().uuid().optional(),
+});
+export type StockAdjustmentQueryDto = z.infer<typeof stockAdjustmentQuerySchema>;
+
 export const stockAdjustmentLineSchema = z.object({
   id: z.string().uuid(),
   lineNumber: z.number().int(),

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateVehicleDocumentDto,
   FleetPaymentMethodDto,
@@ -17,6 +17,8 @@ import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { localIsoDate } from '../../../shared/time/local-date';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { documentStatus } from '../domain/fleet-due';
 import { FleetMoneyService, voidDateFor, type FleetActor } from './fleet-money.service';
 
@@ -56,9 +58,41 @@ export class VehicleDocumentsService {
     if (query.vehicleId) q = q.where('d.vehicle_id', '=', query.vehicleId);
     if (query.kind) q = q.where('d.kind', '=', query.kind);
     if (!query.includeRenewed) q = q.where('d.renewed_by_id', 'is', null);
-    const rows = await q.orderBy('d.expiry_date').orderBy('d.created_at', 'desc').limit(2000).execute();
+    const rows = await q.orderBy('d.expiry_date').orderBy('d.created_at', 'desc').execute();
     const today = localIsoDate();
     return rows.map((row) => toDto(row, today));
+  }
+
+  /**
+   * One page of the renewals (gap #59), soonest expiry first: tab = valid / due soon / expired / renewed (the same
+   * rule as documentStatus(), in SQL) or `current` (not renewed); vehicle, kind, expiry date, search. Renewals
+   * carry no branch — the list was never branch-limited.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: VehicleDocumentQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VehicleDocumentDto>> {
+    const today = localIsoDate();
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    if (query.kind) narrow.push(sql<boolean>`d.kind = ${query.kind}`);
+    const result = await pageDocuments<DocumentRow>(
+      db,
+      documentList(today),
+      {
+        status: query.status,
+        fromDate: query.fromDate,
+        toDate: query.toDate,
+        q: query.q,
+        extra: query.current ? [sql<boolean>`${sql.raw(CURRENT)}`] : [],
+        narrow,
+      },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map((row) => toDto(row, today)) };
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<VehicleDocumentDto> {
@@ -265,6 +299,30 @@ export class VehicleDocumentsService {
       await trx.deleteFrom('vehicle_documents').where('id', '=', id).execute();
     });
   }
+}
+
+const CURRENT = 'd.renewed_by_id IS NULL';
+
+/** The renewals in SQL (gap #59); `d` = vehicle_documents, with baseQuery()'s joins and columns. */
+function documentList(today: string): DocumentListSpec {
+  // `today` is the server's own date (localIsoDate), checked before it is written into the SQL.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`Bad date: ${today}`);
+  const day = `DATE '${today}'`;
+  return {
+    from:
+      'vehicle_documents d LEFT JOIN vehicles v ON v.id = d.vehicle_id LEFT JOIN employees e ON e.id = d.employee_id ' +
+      'LEFT JOIN treasuries t ON t.id = d.treasury_id LEFT JOIN suppliers s ON s.id = d.supplier_id',
+    extraColumns: 'v.plate_number AS vehicle_plate, e.full_name AS employee_name, t.name AS treasury_name, s.name AS supplier_name',
+    dateExpr: 'd.expiry_date',
+    branchColumn: null,
+    searchColumns: ['d.document_number', 'd.title', 'd.issuer', 'v.plate_number', 'v.code', 'e.full_name', 'd.holder_name'],
+    // documentStatus() (fleet-due.ts): renewed, else expired before today, else due soon inside its remind days.
+    statusExpr:
+      `CASE WHEN d.renewed_by_id IS NOT NULL THEN 'renewed' WHEN d.expiry_date < ${day} THEN 'expired' ` +
+      `WHEN d.expiry_date - ${day} <= d.remind_days THEN 'due_soon' ELSE 'valid' END`,
+    orderBy: 'd.expiry_date ASC, d.created_at DESC, d.id DESC',
+    extraCounts: { current: CURRENT },
+  };
 }
 
 function baseQuery(db: Kysely<TenantDatabase>) {

@@ -6,6 +6,10 @@ import {
   createVehicleServicePlanSchema,
   updateVehicleSchema,
   vehicleListQuerySchema,
+  vehicleOdometerQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type VehicleOdometerQueryDto,
   type AssignVehicleDriverDto,
   type CreateVehicleDto,
   type CreateVehicleOdometerReadingDto,
@@ -19,6 +23,8 @@ import {
   type VehicleOdometerReadingDto,
   type VehicleServicePlanDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -135,8 +141,20 @@ export class VehiclesController {
   @Get(':id/odometer')
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  odometer(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<VehicleOdometerReadingDto[]> {
-    return this.service.odometerLog(this.connections.getClient(schema), id);
+  async odometer(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodValidationPipe(vehicleOdometerQuerySchema)) query: VehicleOdometerQueryDto,
+  ): Promise<VehicleOdometerReadingDto[] | DocumentPageDto<VehicleOdometerReadingDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59). Without: the whole log.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.odometerPage(db, id, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.odometerLog(db, id);
   }
 
   @Post(':id/odometer')

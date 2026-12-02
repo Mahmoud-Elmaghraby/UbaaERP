@@ -98,10 +98,6 @@ export function useAssignDriver(vehicleId: string) {
   return useFleetMutation((input: AssignVehicleDriverDto) => apiPost<VehicleDriverDto[]>(`/vehicles/${vehicleId}/drivers`, input));
 }
 
-export function useOdometerLog(vehicleId: string) {
-  return useQuery({ queryKey: ['fleet', 'odometer', vehicleId], queryFn: () => apiGet<VehicleOdometerReadingDto[]>(`/vehicles/${vehicleId}/odometer`) });
-}
-
 export function useAddOdometerReading(vehicleId: string) {
   return useFleetMutation((input: CreateVehicleOdometerReadingDto) => apiPost<VehicleOdometerReadingDto[]>(`/vehicles/${vehicleId}/odometer`, input));
 }
@@ -111,10 +107,6 @@ export function useDeleteOdometerReading(vehicleId: string) {
 }
 
 // ── renewals ──
-
-export function useVehicleDocuments(params: { vehicleId?: string; kind?: string; includeRenewed?: boolean } = {}) {
-  return useQuery({ queryKey: ['fleet', 'documents', params], queryFn: () => apiGet<VehicleDocumentDto[]>(`/vehicle-documents${query(params)}`) });
-}
 
 export function useSaveVehicleDocument() {
   return useFleetMutation(({ id, input }: { id?: string; input: CreateVehicleDocumentDto | UpdateVehicleDocumentDto }) =>
@@ -165,10 +157,6 @@ export function useDeleteServicePlan() {
   return useFleetMutation((id: string) => apiDelete(`/vehicle-service-plans/${id}`));
 }
 
-export function useServiceRecords(params: { vehicleId?: string; from?: string; to?: string; includeVoided?: boolean } = {}) {
-  return useQuery({ queryKey: ['fleet', 'services', params], queryFn: () => apiGet<VehicleServiceRecordDto[]>(`/vehicle-services${query(params)}`) });
-}
-
 export function useCreateServiceRecord() {
   return useFleetMutation((input: CreateVehicleServiceRecordDto) => apiPost<VehicleServiceRecordDto>('/vehicle-services', input));
 }
@@ -203,10 +191,6 @@ export function useVoidFuelLog() {
   return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<VehicleFuelLogDto>(`/vehicle-fuel-logs/${id}/void`, input));
 }
 
-export function useStationBills(params: { supplierId?: string; from?: string; to?: string; includeVoided?: boolean } = {}) {
-  return useQuery({ queryKey: ['fleet', 'station-bills', params], queryFn: () => apiGet<FleetStationBillDto[]>(`/fleet-station-bills${query(params)}`) });
-}
-
 export function useStationBill(id: string | null) {
   return useQuery({ queryKey: ['fleet', 'station-bill', id], queryFn: () => apiGet<FleetStationBillDto>(`/fleet-station-bills/${id}`), enabled: Boolean(id) });
 }
@@ -233,6 +217,7 @@ export function useVoidDocumentPayment() {
 
 // ── rent (migration 0162) ──
 
+/** A vehicle's contracts (the plain list); /fleet/rent pages them on the server. */
 export function useRentContracts(params: { vehicleId?: string; supplierId?: string; status?: string } = {}) {
   return useQuery({ queryKey: ['fleet', 'rent-contracts', params], queryFn: () => apiGet<RentContractDto[]>(`/vehicle-rent-contracts${query(params)}`) });
 }
@@ -253,10 +238,6 @@ export function useChangeRentContract() {
 
 export function useGenerateRent() {
   return useFleetMutation(() => apiPost<GenerateRentChargesResultDto>('/vehicle-rent-contracts/generate', {}));
-}
-
-export function useRentCharges(params: { vehicleId?: string; contractId?: string; status?: string; from?: string; to?: string } = {}) {
-  return useQuery({ queryKey: ['fleet', 'rent-charges', params], queryFn: () => apiGet<RentChargeDto[]>(`/vehicle-rent-charges${query(params)}`) });
 }
 
 export function useUpdateRentCharge() {

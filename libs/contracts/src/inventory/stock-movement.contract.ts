@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from './money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 export const stockMovementTypeSchema = z.enum([
   'in',
@@ -27,6 +28,9 @@ export const stockMovementSchema = z.object({
   /** Readable source document number and its customer/supplier (list endpoint only). */
   referenceNumber: z.string().nullable().optional(),
   partyName: z.string().nullable().optional(),
+  /** The item's name and SKU (paged list only). */
+  productName: z.string().nullable().optional(),
+  sku: z.string().nullable().optional(),
   relatedMovementId: z.string().uuid().nullable(),
   stockLotId: z.string().uuid().nullable(),
   notes: z.string().nullable(),
@@ -36,6 +40,21 @@ export const stockMovementSchema = z.object({
   movementDate: z.string(),
 });
 export type StockMovementDto = z.infer<typeof stockMovementSchema>;
+
+/**
+ * The movements ledger (gap #59): with `limit`/`offset` one page (status = a movement type, the tabs count per type;
+ * `q` searches the item name / code / SKU / barcode and the notes); without, the plain list (`from`/`to`/`types`).
+ */
+export const stockMovementQuerySchema = documentPageQuerySchema.extend({
+  warehouseId: z.string().uuid().optional(),
+  locationId: z.string().uuid().optional(),
+  productVariantId: z.string().uuid().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Comma-separated movement types. */
+  types: z.string().max(200).optional(),
+});
+export type StockMovementQueryDto = z.infer<typeof stockMovementQuerySchema>;
 
 // Input cost: a stock unit cost can never be negative (inventory audit
 // 2026-10, H7) — the service enforces the same rule for internal callers.

@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import type { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type { StockCount, StockCountKind, StockCountLine, StockCountStatus } from '../../domain/stock-count.entity';
 
 export interface StockCountLineRow {
@@ -24,6 +26,14 @@ export interface CountableStockRow {
 
 export interface StockCountRepository {
   list(db: Kysely<TenantDatabase>, filter: { kind?: StockCountKind }): Promise<StockCount[]>;
+  /** One page, newest first (gap #59): status tabs of one kind, the warehouse's branch limited to the user's in SQL. */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { kind?: StockCountKind; warehouseId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockCount>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<StockCount | null>;
   /** Row-locks the count for the rest of the transaction (no double posting). */
   lockForUpdate(db: Kysely<TenantDatabase>, id: string): Promise<void>;

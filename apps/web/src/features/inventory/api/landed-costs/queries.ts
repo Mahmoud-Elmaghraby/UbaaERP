@@ -3,9 +3,8 @@ import type { ApplyLandedCostDto, LandedCostDto } from '@erp-platform/contracts'
 
 import { apiGet, apiPost } from '../../../../lib/api-client';
 
-export function useLandedCosts() {
-  return useQuery({ queryKey: ['landed-costs'], queryFn: () => apiGet<LandedCostDto[]>('/landed-costs') });
-}
+/** The landed costs list is server-paged (gap #59) under this key; applying one invalidates it. */
+export const LANDED_COSTS_KEY = ['landed-costs'] as const;
 
 export function useLandedCost(id: string | undefined) {
   return useQuery({

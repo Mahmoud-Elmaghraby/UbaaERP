@@ -37,6 +37,8 @@ export function StockPage() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
+    // The movements list is server-paged with its page in the URL: a new filter or view starts at page 1.
+    next.delete('page');
     setParams(next, { replace: true });
   }
 

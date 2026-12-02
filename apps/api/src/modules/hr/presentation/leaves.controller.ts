@@ -18,7 +18,11 @@ import {
   type LeaveTypeDto,
   type SaveLeaveBalanceDto,
   type SaveLeaveTypeDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -81,11 +85,19 @@ export class LeavesController {
   @Get('leave-requests')
   @RequirePermissions()
   @RequireAnyPermission(...VIEW)
-  listRequests(
+  async listRequests(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(leaveRequestQuerySchema)) query: LeaveRequestQueryDto,
-  ): Promise<LeaveRequestDto[]> {
-    return this.service.listRequests(this.connections.getClient(schema), query);
+  ): Promise<LeaveRequestDto[] | DocumentPageDto<LeaveRequestDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59). Without: the plain list (scripts / tests).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.pageRequests(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.listRequests(db, query);
   }
 
   /** Days a request would take and the balance left — nothing is saved. */

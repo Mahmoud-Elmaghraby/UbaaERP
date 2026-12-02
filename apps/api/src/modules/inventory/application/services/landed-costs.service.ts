@@ -3,6 +3,8 @@ import type { Kysely } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { LANDED_COST_REPOSITORY, type LandedCostRepository } from '../ports/landed-cost.repository';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import { STOCK_MOVEMENT_REPOSITORY, type StockMovementRepository } from '../ports/stock-movement.repository';
 import { STOCK_LEVEL_REPOSITORY, type StockLevelRepository } from '../ports/stock-level.repository';
 import type { StockMovement } from '../../domain/stock-movement.entity';
@@ -46,6 +48,16 @@ export class LandedCostsService {
 
   list(db: Kysely<TenantDatabase>): Promise<LandedCost[]> {
     return this.landedCosts.list(db);
+  }
+
+  /** One page of the list (gap #59): allocation-method tabs, date, search, cost totals. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<LandedCost>> {
+    return this.landedCosts.listPage(db, filters, scope, paging);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<LandedCost> {

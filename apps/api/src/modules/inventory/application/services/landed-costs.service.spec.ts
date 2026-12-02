@@ -81,6 +81,7 @@ function makeHeader(overrides: Partial<LandedCost> = {}): LandedCost {
 function makeMockLandedCostRepository(): jest.Mocked<LandedCostRepository> {
   return {
     list: jest.fn(),
+    listPage: jest.fn(),
     findById: jest.fn(),
     createHeader: jest.fn(),
     createAllocation: jest.fn(),
@@ -90,6 +91,7 @@ function makeMockLandedCostRepository(): jest.Mocked<LandedCostRepository> {
 function makeMockMovementRepository(): jest.Mocked<StockMovementRepository> {
   return {
     list: jest.fn(),
+    listPage: jest.fn(),
     findById: jest.fn(),
     create: jest.fn(),
     linkRelatedMovement: jest.fn(),

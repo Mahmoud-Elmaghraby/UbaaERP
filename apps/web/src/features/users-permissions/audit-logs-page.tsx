@@ -22,7 +22,7 @@ import {
 } from '@erp-platform/ui';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 
-import { useAuditLogs, useUsers, type AuditLogFilters } from './queries';
+import { useAuditLogPage, useUsers, type AuditLogFilters } from './queries';
 import { AuditChangeList, auditChangesText, hasAuditChanges } from '../../components/audit/audit-change-list';
 import { formatDateTime } from '../../lib/format-date';
 import { entityRoute } from '../../lib/entity-routes';
@@ -36,7 +36,8 @@ const FILTER_KEYS = ['module', 'user', 'action', 'from', 'to'] as const;
 
 /**
  * سجل المراجعة — who did what, when, on which record. Filters live in the URL (the user page
- * links here with ?user=…); 50 rows a page; a row opens its record and shows the recorded details.
+ * links here with ?user=…); 50 rows a page with the number of matching entries and pages (gap #59);
+ * a row opens its record and shows the recorded details.
  */
 export function AuditLogsPage() {
   const { t } = useTranslation();
@@ -57,7 +58,10 @@ export function AuditLogsPage() {
     limit: String(PAGE_SIZE),
     offset: String(page * PAGE_SIZE),
   };
-  const { data: logs, isLoading } = useAuditLogs(filters);
+  const { data: logPage, isLoading } = useAuditLogPage(filters);
+  const logs = logPage?.items;
+  const total = logPage?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   function update(key: (typeof FILTER_KEYS)[number], value: string | undefined) {
     const next = new URLSearchParams(params);
@@ -251,8 +255,10 @@ export function AuditLogsPage() {
           <ChevronRight />
           {t('audit.newer')}
         </Button>
-        <span className="text-sm tabular-nums text-muted-foreground">{t('audit.page', { page: page + 1 })}</span>
-        <Button variant="outline" size="sm" disabled={(logs?.length ?? 0) < PAGE_SIZE} onClick={() => setPage(page + 1)}>
+        <span className="text-sm tabular-nums text-muted-foreground">
+          {t('audit.pageOf', { page: page + 1, pages: pageCount })} · {t('audit.total', { count: total })}
+        </span>
+        <Button variant="outline" size="sm" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>
           {t('audit.older')}
           <ChevronLeft />
         </Button>

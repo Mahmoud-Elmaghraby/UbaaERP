@@ -3,7 +3,6 @@ import type {
   AllocateFinancialDebitNoteDto,
   CreateFinancialDebitNoteDto,
   FinancialDebitNoteDto,
-  FinancialDebitNoteRowDto,
   VoidPaymentDto,
 } from '@erp-platform/contracts';
 
@@ -11,14 +10,6 @@ import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
 import { useSupplierOutstandingInvoices } from '../supplier-payments/queries';
 
 const KEY = ['financial-debit-notes'];
-
-export function useFinancialDebitNotes(filters: { supplierId?: string; purchaseInvoiceId?: string } = {}) {
-  const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => Boolean(v)) as [string, string][]).toString();
-  return useQuery({
-    queryKey: [...KEY, 'list', filters],
-    queryFn: () => apiGet<FinancialDebitNoteRowDto[]>(`/financial-debit-notes${query ? `?${query}` : ''}`),
-  });
-}
 
 export function useFinancialDebitNote(id: string | null | undefined) {
   return useQuery({

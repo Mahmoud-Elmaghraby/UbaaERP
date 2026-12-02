@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Light fleet, part 3a (migration 0162 — owner's design 2026-11-30): a rented vehicle's rent contract (VR-), the
@@ -114,7 +115,12 @@ export const rentContractChangeSchema = z.discriminatedUnion('kind', [
 ]);
 export type RentContractChangeDto = z.infer<typeof rentContractChangeSchema>;
 
-export const rentContractQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page (gap #59), latest start first — tab (`status`), vehicle, lessor (`supplierId`),
+ * start date (`fromDate` / `toDate`), branch, search by number / plate / lessor / the lessor's reference.
+ * Without: the plain list (a vehicle's contracts).
+ */
+export const rentContractQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   supplierId: z.string().uuid().optional(),
   status: rentContractStatusSchema.optional(),
@@ -123,7 +129,12 @@ export type RentContractQueryDto = z.infer<typeof rentContractQuerySchema>;
 
 // ── charges (RT-) ───────────────────────────────────────────────────────────
 
-export const rentChargeQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page (gap #59), latest due first — tab (`status`), vehicle, contract, lessor
+ * (`supplierId`), due date (`fromDate` / `toDate`), branch, search by number / contract / plate / lessor; totals of
+ * the months' rent (voided and skipped count 0). Without: the plain list.
+ */
+export const rentChargeQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   contractId: z.string().uuid().optional(),
   status: rentChargeStatusSchema.optional(),

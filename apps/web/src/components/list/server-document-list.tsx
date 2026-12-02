@@ -142,7 +142,7 @@ export function ServerDocumentList<Row extends { id: string; branchId?: string |
 
   const exportButton = <ExportButton onClick={() => void exportAll()} busy={exporting} disabled={!page?.total} />;
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {props.embedded ? null : (
         <PageHeader
           title={props.title}

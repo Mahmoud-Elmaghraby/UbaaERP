@@ -136,7 +136,9 @@ export class FinancialDebitNotesService {
         ]),
       );
     }
-    const rows = await query.orderBy('n.created_at', 'desc').limit(5000).execute();
+    // No cap (gap #59): the screens page the merged debit-note list (PurchaseInvoiceRegisterService); this plain
+    // list is for one supplier / invoice.
+    const rows = await query.orderBy('n.created_at', 'desc').execute();
     const allocated = await this.allocatedByNote(db, rows.map((r) => r.id));
     return rows.map((row) => toDomain(row, row.supplier_name, allocated.get(row.id) ?? 0n));
   }

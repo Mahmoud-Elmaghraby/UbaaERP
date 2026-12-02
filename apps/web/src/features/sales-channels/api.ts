@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   ChannelSettlementDto,
-  ChannelSettlementSummaryDto,
   ChannelUnpaidOrderDto,
   SalesChannelDto,
   SaveChannelSettlementDto,
@@ -28,13 +27,6 @@ export function useUnpaidOrders(channelId: string | undefined) {
     queryKey: ['channel-settlements', 'unpaid', channelId],
     queryFn: () => apiGet<ChannelUnpaidOrderDto[]>(`/sales-channels/${channelId}/unpaid-orders`),
     enabled: Boolean(channelId),
-  });
-}
-
-export function useChannelSettlements(channelId?: string) {
-  return useQuery({
-    queryKey: ['channel-settlements', 'list', channelId ?? 'all'],
-    queryFn: () => apiGet<ChannelSettlementSummaryDto[]>(`/channel-settlements${channelId ? `?channelId=${channelId}` : ''}`),
   });
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   AttendanceDayDto,
   AttendanceImportDto,
@@ -14,6 +14,8 @@ import type {
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { AppSettingsRepository } from '../../../shared/app-settings/app-settings.repository';
 import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
@@ -269,8 +271,37 @@ export class AttendanceService {
         eb.or([eb('d.status', '=', 'absent'), eb('d.late_minutes', '>', 0), eb('d.early_leave_minutes', '>', 0), eb('d.missing_punch', '=', true)]),
       );
     }
-    const rows = await q.orderBy('d.work_date', 'desc').orderBy('e.code').limit(20_000).execute();
+    // No cap (gap #59): the screen pages the days (page()); this plain list is one period's, for scripts / tests.
+    const rows = await q.orderBy('d.work_date', 'desc').orderBy('e.code').execute();
     return rows.map(toDayDto);
+  }
+
+  /**
+   * One page of the attendance days of a period (gap #59): a count per status (the tabs), department, employee,
+   * exceptions only, search by employee name / code. HR lists aren't branch-limited and there is no employee
+   * self-service yet.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: AttendanceQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<AttendanceDayDto>> {
+    assertRange(query.from, query.to);
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.employeeId) narrow.push(sql<boolean>`d.employee_id = ${query.employeeId}::uuid`);
+    if (query.departmentId) narrow.push(sql<boolean>`e.department_id = ${query.departmentId}::uuid`);
+    if (query.exceptionsOnly === 'true') {
+      narrow.push(sql<boolean>`(d.status = 'absent' OR d.late_minutes > 0 OR d.early_leave_minutes > 0 OR d.missing_punch)`);
+    }
+    const result = await pageDocuments<Parameters<typeof toDayDto>[0]>(
+      db,
+      ATTENDANCE_LIST,
+      { status: query.status, fromDate: query.from, toDate: query.to, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(toDayDto) };
   }
 
   /** A day corrected by hand: the minutes are recomputed from the times given, then the day is locked. */
@@ -392,6 +423,16 @@ export class AttendanceService {
       ]);
   }
 }
+
+/** The attendance days in SQL (gap #59), the same columns as daysQuery(). */
+const ATTENDANCE_LIST: DocumentListSpec = {
+  from: 'hr_attendance_days d JOIN employees e ON e.id = d.employee_id',
+  extraColumns: 'e.code, e.full_name',
+  dateExpr: 'd.work_date',
+  branchColumn: null,
+  searchColumns: ['e.full_name', 'e.code'],
+  orderBy: 'd.work_date DESC, e.code, d.id',
+};
 
 function toDayDto(r: {
   id: string;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateLoanDto,
   CreatePayAdjustmentsDto,
@@ -20,6 +20,8 @@ import type {
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { OutboxWriterService } from '../../../shared/outbox/application/services/outbox-writer.service';
@@ -81,8 +83,35 @@ export class LoansService {
     if (query.status) q = q.where('l.status', '=', query.status);
     if (query.employeeId) q = q.where('l.employee_id', '=', query.employeeId);
     if (query.open === 'true') q = q.where('l.status', 'in', ['pending', 'approved', 'active']);
-    const rows = await q.orderBy('l.created_at', 'desc').limit(5000).execute();
+    // No cap (gap #59): the screen pages the list (page()); this plain list is for scripts / tests.
+    const rows = await q.orderBy('l.created_at', 'desc').execute();
     return rows.map(toSummary);
+  }
+
+  /**
+   * One page of the loans (gap #59): status tab with counts (plus `open` = pending / approved / active), employee,
+   * department, date (paid out, else requested), search by number / employee; totals = the amount lent and what is
+   * still owed (rejected / cancelled / voided loans count as 0). HR lists aren't branch-limited and there is no
+   * employee self-service yet.
+   */
+  async page(
+    db: Kysely<TenantDatabase>,
+    query: LoanQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<LoanSummaryDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.employeeId) narrow.push(sql<boolean>`d.employee_id = ${query.employeeId}::uuid`);
+    if (query.departmentId) narrow.push(sql<boolean>`e.department_id = ${query.departmentId}::uuid`);
+    const extra = query.open === 'true' ? [sql<boolean>`${sql.raw(OPEN_LOAN)}`] : [];
+    const result = await pageDocuments<Parameters<typeof toSummary>[0]>(
+      db,
+      LOAN_LIST,
+      { status: query.status, fromDate: query.fromDate, toDate: query.toDate, q: query.q, extra, narrow },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(toSummary) };
   }
 
   async get(db: Kysely<TenantDatabase>, id: string): Promise<LoanDto> {
@@ -463,7 +492,8 @@ export class LoansService {
     if (query.month) q = q.where('a.pay_month', '=', monthStart(query.month));
     if (query.employeeId) q = q.where('a.employee_id', '=', query.employeeId);
     if (query.kind) q = q.where('a.kind', '=', query.kind);
-    const rows = await q.orderBy('a.pay_month', 'desc').orderBy('e.code').limit(10_000).execute();
+    // No cap (gap #59): the screen asks for one month.
+    const rows = await q.orderBy('a.pay_month', 'desc').orderBy('e.code').execute();
     return rows.map((r) => ({
       id: r.id,
       employeeId: r.employee_id,
@@ -637,6 +667,26 @@ async function companyCurrency(db: Kysely<TenantDatabase>): Promise<string> {
   const row = await db.selectFrom('tenant_settings').select('currency_code').executeTakeFirst();
   return row?.currency_code ?? 'EGP';
 }
+
+const OPEN_LOAN = "d.status IN ('pending', 'approved', 'active')";
+const NOT_LENT = "d.status IN ('rejected', 'cancelled', 'voided')";
+
+/** The loans list in SQL (gap #59), the same columns as summaryQuery(). */
+const LOAN_LIST: DocumentListSpec = {
+  from: `hr_loans d JOIN employees e ON e.id = d.employee_id LEFT JOIN LATERAL (
+      SELECT count(*)::text AS installment_count, coalesce(sum(i.amount_minor - i.paid_minor), 0) AS remaining
+      FROM hr_loan_installments i WHERE i.loan_id = d.id) x ON TRUE`,
+  extraColumns: 'e.code AS employee_code, e.full_name AS employee_name, x.installment_count, x.remaining::text AS remaining',
+  dateExpr: 'COALESCE(d.disbursed_on, d.created_at::date)',
+  branchColumn: null,
+  searchColumns: ['d.number', 'e.full_name', 'e.code'],
+  money: {
+    amount: `CASE WHEN ${NOT_LENT} THEN 0 ELSE d.amount_minor END`,
+    currency: 'd.currency',
+    outstanding: `CASE WHEN ${NOT_LENT} THEN 0 ELSE x.remaining END`,
+  },
+  extraCounts: { open: OPEN_LOAN },
+};
 
 function toSummary(r: {
   id: string;

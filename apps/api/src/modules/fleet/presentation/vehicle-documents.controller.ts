@@ -11,7 +11,11 @@ import {
   type VehicleDocumentDto,
   type VehicleDocumentQueryDto,
   type VoidFleetCostDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -42,8 +46,19 @@ export class VehicleDocumentsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  list(@CurrentTenantSchema() schema: string, @Query(new ZodValidationPipe(vehicleDocumentQuerySchema)) query: VehicleDocumentQueryDto): Promise<VehicleDocumentDto[]> {
-    return this.service.list(this.connections.getClient(schema), query);
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(vehicleDocumentQuerySchema)) query: VehicleDocumentQueryDto,
+  ): Promise<VehicleDocumentDto[] | DocumentPageDto<VehicleDocumentDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59). Without: the plain list (alerts, a vehicle's renewals).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.list(db, query);
   }
 
   @Post()

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema, nonNegativeMoneySchema } from './money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -7,6 +8,14 @@ export const stockCountKindSchema = z.enum(['opening', 'stocktake']);
 export type StockCountKindDto = z.infer<typeof stockCountKindSchema>;
 export const stockCountStatusSchema = z.enum(['draft', 'posted', 'cancelled']);
 export type StockCountStatusDto = z.infer<typeof stockCountStatusSchema>;
+
+/** The counts list (gap #59): with `limit`/`offset` one page of one kind (status tabs, warehouse, date, branch, search). */
+export const stockCountQuerySchema = documentPageQuerySchema.extend({
+  kind: stockCountKindSchema.optional(),
+  status: stockCountStatusSchema.optional(),
+  warehouseId: z.string().uuid().optional(),
+});
+export type StockCountQueryDto = z.infer<typeof stockCountQuerySchema>;
 
 export const stockCountSchema = z.object({
   id: z.string().uuid(),

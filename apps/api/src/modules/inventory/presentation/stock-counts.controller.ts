@@ -2,7 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Use
 import {
   createStockCountSchema,
   loadStockCountSchema,
-  stockCountKindSchema,
+  stockCountQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type StockCountQueryDto,
   stockCountSchema,
   stockCountWithLinesSchema,
   updateStockCountSchema,
@@ -25,6 +28,8 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { INVENTORY_PERMISSIONS as P } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { StockCountsService } from '../application/services/stock-counts.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { AuditAction, AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
@@ -55,9 +60,28 @@ export class StockCountsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(P.countsManage, P.countsPost)
-  async list(@CurrentTenantSchema() schema: string, @Query('kind') kind?: string): Promise<StockCountDto[]> {
-    const parsedKind = kind ? stockCountKindSchema.parse(kind) : undefined;
-    const counts = await this.service.list(this.connections.getClient(schema), parsedKind);
+  /**
+   * With `limit`: one page of the filtered list (gap #59) — one kind, status tabs with counts, warehouse, date, branch
+   * (the warehouse's; the user's branches in SQL), search by number / warehouse / notes. Without: the plain list.
+   */
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(stockCountQuerySchema)) query: StockCountQueryDto,
+  ): Promise<StockCountDto[] | DocumentPageDto<StockCountDto>> {
+    const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(
+        db,
+        documentFiltersOf(query),
+        { kind: query.kind, warehouseId: query.warehouseId },
+        await listScopeOf(db, user),
+        paging,
+      );
+      return toDocumentPageDto(page, page.rows.map(countToDto), paging);
+    }
+    const counts = await this.service.list(db, query.kind);
     return counts.map(countToDto);
   }
 

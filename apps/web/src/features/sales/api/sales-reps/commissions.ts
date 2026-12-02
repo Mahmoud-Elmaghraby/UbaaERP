@@ -4,8 +4,6 @@ import type {
   CommissionDocumentDto,
   CommissionPlanDto,
   CommissionSheetDto,
-  CommissionSheetQueryDto,
-  CommissionSheetSummaryDto,
   CopyRepTargetsDto,
   CreateCommissionSheetDto,
   PayCommissionsDto,
@@ -65,15 +63,6 @@ export function useSaveRepTargets() {
 export function useCopyRepTargets() {
   const invalidate = useInvalidate();
   return useMutation({ mutationFn: (input: CopyRepTargetsDto) => apiPost<RepTargetsDto>('/commission-targets/copy', input), onSuccess: invalidate });
-}
-
-export function useCommissionSheets(query: CommissionSheetQueryDto) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
-  return useQuery({
-    queryKey: [...KEY, 'sheets', query],
-    queryFn: () => apiGet<CommissionSheetSummaryDto[]>(`/commission-sheets?${params.toString()}`),
-  });
 }
 
 export function useCommissionSheet(id: string | undefined) {

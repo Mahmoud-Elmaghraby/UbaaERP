@@ -7,8 +7,12 @@ import { STOCK_LEVEL_REPOSITORY, type StockLevelRepository } from '../ports/stoc
 import {
   STOCK_MOVEMENT_REPOSITORY,
   type StockMovementListFilter,
+  type StockMovementListRow,
+  type StockMovementPageFilter,
   type StockMovementRepository,
 } from '../ports/stock-movement.repository';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import {
   WAREHOUSE_LOCATION_REPOSITORY,
   type WarehouseLocationRepository,
@@ -121,6 +125,17 @@ export class StockMovementsService {
     filter?: StockMovementListFilter,
   ): Promise<StockMovement[]> {
     return this.movements.list(db, filter);
+  }
+
+  /** One page of the movements ledger (gap #59): type tabs, filters, the user's branches in SQL. */
+  page(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: StockMovementPageFilter,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockMovementListRow>> {
+    return this.movements.listPage(db, filters, filter, scope, paging);
   }
 
   listStockLevels(

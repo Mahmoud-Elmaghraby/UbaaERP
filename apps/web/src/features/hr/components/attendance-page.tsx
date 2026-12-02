@@ -33,11 +33,17 @@ import { RefreshCw, Upload } from 'lucide-react';
 
 import { ApiError } from '../../../lib/api-client';
 import { HR } from '../../../lib/permissions';
-import { useAttendance, useAttendanceSummary, useDepartments, useRebuildAttendance, useResetAttendanceDay, useUpdateAttendanceDay } from '../api/queries';
+import { useAttendanceSummary, useDepartments, useRebuildAttendance, useResetAttendanceDay, useUpdateAttendanceDay } from '../api/queries';
 import { clockInput, currentMonth, formatClock, formatDuration, parseClock } from '../lib/minutes';
+import { useDocumentPage } from '../../../components/list/server-document-list';
+import { serverPaging, useServerListParams } from '../../../components/list/server-list';
+import { StatusTabs } from '../../../components/list/status-tabs';
 
 const ALL = '__all__';
 const STATUSES: AttendanceStatusDto[] = ['present', 'absent', 'weekend', 'holiday', 'leave'];
+type DayTab = 'all' | AttendanceStatusDto;
+const DAY_TABS: readonly DayTab[] = ['all', ...STATUSES];
+const NO_FILTER_KEYS: readonly string[] = [];
 const STATUS_VARIANT: Record<AttendanceStatusDto, 'success' | 'danger' | 'neutral' | 'info' | 'warning'> = {
   present: 'success',
   absent: 'danger',
@@ -50,19 +56,35 @@ function minutesCell(value: number) {
   return value ? <span className="tabular-nums">{formatDuration(value)}</span> : <span className="text-muted-foreground">—</span>;
 }
 
-/** الحضور والانصراف — the daily sheet and the per-employee summary for a period. */
+/**
+ * الحضور والانصراف — the daily sheet and the per-employee summary for a period. The daily sheet is server-paged
+ * (gap #59): status tabs with counts, department, exceptions only, search by employee; page / size / search in the URL.
+ */
 export function AttendancePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [range, setRange] = useState(currentMonth);
   const [departmentId, setDepartmentId] = useState('');
   const [exceptionsOnly, setExceptionsOnly] = useState(false);
+  const [dayTab, setDayTab] = useState<DayTab>('all');
   const [tab, setTab] = useState('days');
   const [editing, setEditing] = useState<AttendanceDayDto | null>(null);
   const canManage = useHasPermission(HR.attendanceManage);
   const { data: departments } = useDepartments();
   const query = { from: range.from, to: range.to, departmentId: departmentId || undefined };
-  const { data: days, isLoading } = useAttendance({ ...query, exceptionsOnly: exceptionsOnly ? 'true' : undefined });
+  const list = useServerListParams(NO_FILTER_KEYS);
+  const dayQuery = {
+    ...query,
+    status: dayTab === 'all' ? undefined : dayTab,
+    exceptionsOnly: exceptionsOnly ? 'true' : undefined,
+    q: list.committedSearch || undefined,
+  };
+  const { data: days, isLoading } = useDocumentPage<AttendanceDayDto>(['hr', 'attendance', 'days'], '/hr/attendance', dayQuery, {
+    limit: list.pageSize,
+    offset: list.offset,
+  });
+  /** A filter change goes back to the first page. */
+  const firstPage = () => list.update({ page: null });
   const { data: summary, isLoading: summaryLoading } = useAttendanceSummary(query, tab === 'summary');
   const rebuild = useRebuildAttendance();
 
@@ -152,13 +174,37 @@ export function AttendancePage() {
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="att-from">{t('hr.attendance.from')}</Label>
-          <Input id="att-from" type="date" className="w-44" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+          <Input
+            id="att-from"
+            type="date"
+            className="w-44"
+            value={range.from}
+            onChange={(e) => {
+              setRange({ ...range, from: e.target.value });
+              firstPage();
+            }}
+          />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="att-to">{t('hr.attendance.to')}</Label>
-          <Input id="att-to" type="date" className="w-44" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+          <Input
+            id="att-to"
+            type="date"
+            className="w-44"
+            value={range.to}
+            onChange={(e) => {
+              setRange({ ...range, to: e.target.value });
+              firstPage();
+            }}
+          />
         </div>
-        <Select value={departmentId || ALL} onValueChange={(v) => setDepartmentId(v === ALL ? '' : v)}>
+        <Select
+          value={departmentId || ALL}
+          onValueChange={(v) => {
+            setDepartmentId(v === ALL ? '' : v);
+            firstPage();
+          }}
+        >
           <SelectTrigger className="w-56">
             <SelectValue />
           </SelectTrigger>
@@ -179,16 +225,35 @@ export function AttendancePage() {
         </TabsList>
         <TabsContent value="days" className="mt-4 grid gap-3">
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={exceptionsOnly} onCheckedChange={(v) => setExceptionsOnly(v === true)} />
+            <Checkbox
+              checked={exceptionsOnly}
+              onCheckedChange={(v) => {
+                setExceptionsOnly(v === true);
+                firstPage();
+              }}
+            />
             {t('hr.attendance.exceptionsOnly')}
           </label>
           <DataTable
             columns={dayColumns}
-            data={days ?? []}
+            data={days?.items ?? []}
             isLoading={isLoading}
+            server={serverPaging(list, days?.total ?? 0)}
             searchable
-            searchPlaceholder={t('hr.employees.search')}
+            searchPlaceholder={t('hr.attendance.search')}
             onRowClick={canManage ? (d) => setEditing(d) : undefined}
+            toolbar={
+              <StatusTabs
+                tabs={DAY_TABS}
+                value={dayTab}
+                onChange={(tab) => {
+                  setDayTab(tab);
+                  firstPage();
+                }}
+                label={(tab) => (tab === 'all' ? t('common.all') : t(`hr.attendance.statuses.${tab}`))}
+                counts={days?.statusCounts as Partial<Record<DayTab, number>> | undefined}
+              />
+            }
           />
         </TabsContent>
         <TabsContent value="summary" className="mt-4">

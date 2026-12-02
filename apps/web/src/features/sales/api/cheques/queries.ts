@@ -33,16 +33,6 @@ export function useReceivedCheques(filters: { status?: ReceivedChequeStatus; cus
   });
 }
 
-/** أوراق الدفع — our own cheques given to suppliers (?status=). */
-export function useIssuedCheques(filters: { status?: IssuedChequeStatus } = {}, enabled = true) {
-  return useQuery({
-    queryKey: [...ISSUED_KEY, filters],
-    queryFn: () =>
-      apiGet<IssuedChequeDto[]>(`/supplier-payments/cheques${filters.status ? `?status=${filters.status}` : ''}`),
-    enabled,
-  });
-}
-
 /** The cheques page cards, per currency (gap #59): in hand / outstanding, due this week, overdue — computed on the server. */
 export function useChequeSummary(side: 'received' | 'issued', enabled = true) {
   return useQuery({

@@ -1,32 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { FleetPaymentMethodDto, VehicleDocumentDto, VehicleDocumentKindDto } from '@erp-platform/contracts';
 import {
   Button,
   Can,
   Card,
   CardContent,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   Input,
-  Label,
   PageHeader,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Textarea,
   toast,
 } from '@erp-platform/ui';
@@ -34,15 +27,16 @@ import {
 import { FLEET } from '../../../lib/permissions';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { AttachmentsPanel } from '../../attachments/components/attachments-panel';
-import { decimalToMinorUnits } from '../../../lib/money';
+import { decimalToMinorUnits, minorUnitsToDecimalString } from '../../../lib/money';
 import { Amount } from '../../../components/amount';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { useBaseCurrency } from '../../settings/queries';
 import {
   useDeleteVehicleDocument,
   useFleetOptions,
   useRenewVehicleDocument,
   useSaveVehicleDocument,
-  useVehicleDocuments,
   useVehicles,
   useVoidDocumentPayment,
 } from '../api/queries';
@@ -55,118 +49,198 @@ const KINDS: VehicleDocumentKindDto[] = ['traffic_licence', 'insurance', 'inspec
 
 type DialogMode = { mode: 'new'; vehicleId?: string } | { mode: 'edit'; doc: VehicleDocumentDto } | { mode: 'renew'; doc: VehicleDocumentDto };
 
-/** Renewals of one vehicle, or of the whole fleet (drivers' licences included) when no vehicle is given. */
+type DocTab = 'current' | 'due_soon' | 'expired' | 'valid' | 'renewed' | 'all';
+const DOC_TABS: readonly DocTab[] = ['current', 'due_soon', 'expired', 'valid', 'renewed', 'all'];
+const DOC_FILTER_KEYS = ['vehicle', 'kind'] as const;
+const docTabQuery = (tab: DocTab) => (tab === 'all' ? {} : tab === 'current' ? { current: true } : { status: tab });
+
+/**
+ * Renewals of one vehicle, or of the whole fleet (drivers' licences included) when no vehicle is given —
+ * server-paged (gap #59), soonest expiry first: tabs current / due soon / expired / valid / renewed (history) / all
+ * with counts, vehicle (fleet-wide) and kind filters, expiry date, search by number / plate / holder / issuer.
+ */
 export function VehicleDocumentsSection({ vehicleId }: { vehicleId?: string }) {
   const { t } = useTranslation();
-  const [includeRenewed, setIncludeRenewed] = useState(false);
-  const { data: docs = [] } = useVehicleDocuments({ vehicleId, includeRenewed });
+  const fleetWide = !vehicleId;
+  const baseQuery = useMemo(() => (vehicleId ? { vehicleId } : undefined), [vehicleId]);
+  const { data: vehicles = [] } = useVehicles({ includeRetired: true });
+  const vehicleOptions = useMemo(() => vehicles.map((v) => ({ id: v.id, name: `${v.plateNumber} · ${v.code}` })), [vehicles]);
+  const kindOptions = useMemo(() => KINDS.map((k) => ({ id: k, name: t(`fleet.documents.kinds.${k}`) })), [t]);
   const remove = useDeleteVehicleDocument();
   const [dialog, setDialog] = useState<DialogMode | null>(null);
   const [voidingPayment, setVoidingPayment] = useState<VehicleDocumentDto | null>(null);
   const voidPayment = useVoidDocumentPayment();
 
-  async function handleDelete(doc: VehicleDocumentDto) {
-    if (!(await confirmDialog(t('fleet.documents.deleteConfirm'), { tone: 'danger' }))) return;
-    try {
-      await remove.mutateAsync(doc.id);
-    } catch (err) {
-      fleetError(err, t('common.error'));
+  const removeDocument = remove.mutateAsync;
+  const columns = useMemo<ColumnDef<VehicleDocumentDto>[]>(() => {
+    async function handleDelete(doc: VehicleDocumentDto) {
+      if (!(await confirmDialog(t('fleet.documents.deleteConfirm'), { tone: 'danger' }))) return;
+      try {
+        await removeDocument(doc.id);
+      } catch (err) {
+        fleetError(err, t('common.error'));
+      }
     }
-  }
+    return [
+      {
+        id: 'kind',
+        header: t('fleet.documents.kind'),
+        cell: ({ row }) => (row.original.kind === 'other' ? row.original.title : t(`fleet.documents.kinds.${row.original.kind}`)),
+      },
+      ...(fleetWide
+        ? [
+            {
+              id: 'holder',
+              header: t('fleet.documents.holder'),
+              cell: ({ row }) => {
+                const doc = row.original;
+                return (
+                  <>
+                    {doc.vehicleId ? (
+                      <Link className="text-primary hover:underline" to={`/fleet/vehicles/${doc.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+                        {doc.vehiclePlate}
+                      </Link>
+                    ) : null}
+                    {doc.holderName ? <span>{doc.vehicleId ? ' — ' : ''}{doc.holderName}</span> : null}
+                  </>
+                );
+              },
+            } satisfies ColumnDef<VehicleDocumentDto>,
+          ]
+        : []),
+      { id: 'number', header: t('fleet.documents.number'), cell: ({ row }) => row.original.documentNumber ?? '—' },
+      { id: 'issuer', header: t('fleet.documents.issuer'), cell: ({ row }) => row.original.issuer ?? '—' },
+      { id: 'expiry', header: t('fleet.documents.expiry'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.expiryDate}</span> },
+      {
+        id: 'status',
+        header: t('fleet.documents.statusLabel'),
+        cell: ({ row }) => <DocumentStatusBadge status={row.original.status} daysLeft={row.original.daysLeft} />,
+      },
+      {
+        id: 'cost',
+        header: t('fleet.payment.cost'),
+        cell: ({ row }) => {
+          const doc = row.original;
+          return (
+            <>
+              {doc.cost ? (
+                <span className={doc.paymentVoidedAt ? 'line-through' : ''}>
+                  <Amount value={doc.cost.amountMinorUnits} currency={doc.cost.currency} />
+                </span>
+              ) : (
+                '—'
+              )}
+              {doc.paymentMethod !== 'none' ? (
+                <div className="text-xs text-muted-foreground">
+                  {doc.paymentVoidedAt ? t('fleet.payment.voided') : doc.paymentMethod === 'treasury' ? doc.treasuryName : doc.supplierName}
+                </div>
+              ) : null}
+            </>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => {
+          const doc = row.original;
+          return doc.status !== 'renewed' ? (
+            <div className="whitespace-nowrap text-end">
+              <Can permission={FLEET.manage}>
+                <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: 'renew', doc })}>
+                  {t('fleet.documents.renew')}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: 'edit', doc })}>
+                  {t('common.edit')}
+                </Button>
+                {doc.paymentMethod !== 'none' && !doc.paymentVoidedAt ? (
+                  <Button variant="ghost" size="sm" onClick={() => setVoidingPayment(doc)}>
+                    {t('fleet.payment.void')}
+                  </Button>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={() => void handleDelete(doc)}>
+                    {t('common.delete')}
+                  </Button>
+                )}
+              </Can>
+            </div>
+          ) : null;
+        },
+      },
+    ];
+  }, [t, fleetWide, removeDocument]);
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label className="flex items-center gap-2 text-sm font-normal">
-          <Checkbox checked={includeRenewed} onCheckedChange={(c) => setIncludeRenewed(c === true)} />
-          {t('fleet.documents.includeRenewed')}
-        </Label>
-        <Can permission={FLEET.manage}>
+      <Can permission={FLEET.manage}>
+        <div>
           <Button size="sm" onClick={() => setDialog({ mode: 'new', vehicleId })}>
             <Plus />
             {t('fleet.documents.new')}
           </Button>
-        </Can>
-      </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('fleet.documents.kind')}</TableHead>
-            {!vehicleId ? <TableHead>{t('fleet.documents.holder')}</TableHead> : null}
-            <TableHead>{t('fleet.documents.number')}</TableHead>
-            <TableHead>{t('fleet.documents.issuer')}</TableHead>
-            <TableHead>{t('fleet.documents.expiry')}</TableHead>
-            <TableHead>{t('fleet.documents.statusLabel')}</TableHead>
-            <TableHead>{t('fleet.payment.cost')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {docs.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
-                {t('fleet.documents.empty')}
-              </TableCell>
-            </TableRow>
-          ) : null}
-          {docs.map((doc) => (
-            <TableRow key={doc.id} className={doc.status === 'renewed' ? 'text-muted-foreground' : ''}>
-              <TableCell>{doc.kind === 'other' ? doc.title : t(`fleet.documents.kinds.${doc.kind}`)}</TableCell>
-              {!vehicleId ? (
-                <TableCell>
-                  {doc.vehicleId ? (
-                    <Link className="text-primary hover:underline" to={`/fleet/vehicles/${doc.vehicleId}`}>
-                      {doc.vehiclePlate}
-                    </Link>
-                  ) : null}
-                  {doc.holderName ? <span>{doc.vehicleId ? ' — ' : ''}{doc.holderName}</span> : null}
-                </TableCell>
-              ) : null}
-              <TableCell>{doc.documentNumber ?? '—'}</TableCell>
-              <TableCell>{doc.issuer ?? '—'}</TableCell>
-              <TableCell className="whitespace-nowrap">{doc.expiryDate}</TableCell>
-              <TableCell>
-                <DocumentStatusBadge status={doc.status} daysLeft={doc.daysLeft} />
-              </TableCell>
-              <TableCell>
-                {doc.cost ? (
-                  <span className={doc.paymentVoidedAt ? 'line-through' : ''}>
-                    <Amount value={doc.cost.amountMinorUnits} currency={doc.cost.currency} />
-                  </span>
-                ) : (
-                  '—'
-                )}
-                {doc.paymentMethod !== 'none' ? (
-                  <div className="text-xs text-muted-foreground">
-                    {doc.paymentVoidedAt ? t('fleet.payment.voided') : doc.paymentMethod === 'treasury' ? doc.treasuryName : doc.supplierName}
-                  </div>
-                ) : null}
-              </TableCell>
-              <TableCell className="whitespace-nowrap text-end">
-                {doc.status !== 'renewed' ? (
-                  <Can permission={FLEET.manage}>
-                    <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: 'renew', doc })}>
-                      {t('fleet.documents.renew')}
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDialog({ mode: 'edit', doc })}>
-                      {t('common.edit')}
-                    </Button>
-                    {doc.paymentMethod !== 'none' && !doc.paymentVoidedAt ? (
-                      <Button variant="ghost" size="sm" onClick={() => setVoidingPayment(doc)}>
-                        {t('fleet.payment.void')}
-                      </Button>
-                    ) : (
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(doc)}>
-                        {t('common.delete')}
-                      </Button>
-                    )}
-                  </Can>
-                ) : null}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+        </div>
+      </Can>
+      <ServerDocumentList<VehicleDocumentDto, DocTab>
+        embedded
+        title={t('fleet.documents.title')}
+        path="/vehicle-documents"
+        queryKey={['fleet', 'documents']}
+        tabs={DOC_TABS}
+        tabLabel={(tab) => t(`fleet.documents.tabs.${tab}`)}
+        tabQuery={docTabQuery}
+        baseQuery={baseQuery}
+        extraFilterKeys={DOC_FILTER_KEYS}
+        extraQuery={(params) => ({
+          // Not on a vehicle's own tab: a vehicleId key here would override baseQuery's.
+          ...(fleetWide ? { vehicleId: params.get('vehicle') ?? undefined } : {}),
+          kind: params.get('kind') ?? undefined,
+        })}
+        toolbarExtra={({ params, update }) => (
+          <>
+            {fleetWide ? (
+              <SelectFilter
+                value={params.get('vehicle')}
+                onChange={(vehicle) => update({ vehicle })}
+                options={vehicleOptions}
+                allLabel={t('fleet.allVehicles')}
+                label={t('fleet.vehicle')}
+                className="w-52"
+              />
+            ) : null}
+            <SelectFilter
+              value={params.get('kind')}
+              onChange={(kind) => update({ kind })}
+              options={kindOptions}
+              allLabel={t('fleet.documents.allKinds')}
+              label={t('fleet.documents.kind')}
+            />
+          </>
+        )}
+        branches={false}
+        columns={columns}
+        searchPlaceholder={t('fleet.documents.search')}
+        exportSpec={{
+          fileName: 'vehicle-documents',
+          header: [
+            t('fleet.documents.kind'),
+            t('fleet.documents.holder'),
+            t('fleet.documents.number'),
+            t('fleet.documents.issuer'),
+            t('fleet.documents.expiry'),
+            t('fleet.documents.statusLabel'),
+            t('fleet.payment.cost'),
+          ],
+          row: (doc) => [
+            doc.kind === 'other' ? (doc.title ?? '') : t(`fleet.documents.kinds.${doc.kind}`),
+            [doc.vehiclePlate, doc.holderName].filter(Boolean).join(' — '),
+            doc.documentNumber ?? '',
+            doc.issuer ?? '',
+            doc.expiryDate,
+            t(`fleet.documents.status.${doc.status}`),
+            doc.cost && !doc.paymentVoidedAt ? Number(minorUnitsToDecimalString(doc.cost.amountMinorUnits)) : null,
+          ],
+        }}
+      />
       <DocumentDialog value={dialog} onClose={() => setDialog(null)} />
       <VoidCostDialog
         open={voidingPayment !== null}

@@ -12,6 +12,21 @@ import type {
   CreateLandedCostAllocationInput,
 } from '../../application/ports/landed-cost.repository';
 import type { LandedCost, LandedCostAllocation, LandedCostAllocationMethod } from '../../domain/landed-cost.entity';
+import { pageDocuments, type DocumentListSpec, type DocumentPage, type DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/**
+ * The landed costs list as a paged list (gap #59). A landed cost has no status or branch: the tabs count per
+ * allocation method; search by notes or reference; totals of the cost per currency.
+ */
+const LANDED_COST_LIST: DocumentListSpec = {
+  from: 'landed_costs d',
+  dateExpr: 'd.created_at::date',
+  branchColumn: null,
+  statusExpr: 'd.allocation_method',
+  searchColumns: ['d.notes', 'd.reference_type', 'd.reference_id'],
+  money: { amount: 'd.total_cost_amount', currency: 'd.total_cost_currency' },
+};
 
 function headerToDomain(row: Selectable<LandedCostsTable>, allocations: LandedCostAllocation[]): LandedCost {
   return {
@@ -48,6 +63,20 @@ function allocationToDomain(row: Selectable<LandedCostAllocationsTable>): Landed
 export class KyselyLandedCostRepository implements LandedCostRepository {
   async list(db: Kysely<TenantDatabase>): Promise<LandedCost[]> {
     const headers = await db.selectFrom('landed_costs').selectAll().orderBy('created_at', 'desc').execute();
+    return this.withAllocations(db, headers);
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<LandedCost>> {
+    const result = await pageDocuments<Selectable<LandedCostsTable>>(db, LANDED_COST_LIST, filters, scope, page);
+    return { ...result, rows: await this.withAllocations(db, result.rows) };
+  }
+
+  private async withAllocations(db: Kysely<TenantDatabase>, headers: Selectable<LandedCostsTable>[]): Promise<LandedCost[]> {
     if (headers.length === 0) return [];
 
     const allocationRows = await db

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateRentContractDto,
   GenerateRentChargesResultDto,
@@ -20,6 +20,8 @@ import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../shared/time/local-date';
 import { lockRowsForUpdate } from '../../../shared/persistence/row-locks';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { FleetMoneyService, voidDateFor, type FleetActor } from './fleet-money.service';
 import { amountOn, dueRentMonths, isPausedOn, nextRentDue, type RentEventKind, type RentScheduleEvent, type RentScheduleInput } from '../domain/rent-schedule';
@@ -53,7 +55,34 @@ export class VehicleRentService {
     if (query.vehicleId) q = q.where('c.vehicle_id', '=', query.vehicleId);
     if (query.supplierId) q = q.where('c.supplier_id', '=', query.supplierId);
     if (query.status) q = q.where('c.status', '=', query.status);
-    const rows = await q.orderBy('c.start_date', 'desc').limit(1000).execute();
+    const rows = await q.orderBy('c.start_date', 'desc').orderBy('c.created_at', 'desc').execute();
+    return this.contractDtos(db, rows);
+  }
+
+  /**
+   * One page of the rent contracts (gap #59), latest start first: tab = active / paused / ended, vehicle, lessor,
+   * start date, branch (the user's branches in SQL), search.
+   */
+  async pageContracts(
+    db: Kysely<TenantDatabase>,
+    query: RentContractQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<RentContractDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    const result = await pageDocuments<ContractRow>(
+      db,
+      CONTRACT_LIST,
+      { status: query.status, partyId: query.supplierId, fromDate: query.fromDate, toDate: query.toDate, branchId: query.branchId, q: query.q, narrow },
+      scope,
+      paging,
+    );
+    return { ...result, rows: await this.contractDtos(db, result.rows) };
+  }
+
+  private async contractDtos(db: Kysely<TenantDatabase>, rows: ContractRow[]): Promise<RentContractDto[]> {
+    if (rows.length === 0) return [];
     const events = await this.eventsOf(db, rows.map((r) => r.id));
     const today = localIsoDate();
     return rows.map((row) => toContractDto(row, events.get(row.id) ?? [], today));
@@ -206,8 +235,40 @@ export class VehicleRentService {
     if (query.status) q = q.where('r.status', '=', query.status);
     if (query.from) q = q.where('r.due_date', '>=', query.from);
     if (query.to) q = q.where('r.due_date', '<=', query.to);
-    const rows = await q.orderBy('r.due_date', 'desc').orderBy('r.number', 'desc').limit(1000).execute();
+    const rows = await q.orderBy('r.due_date', 'desc').orderBy('r.number', 'desc').execute();
     return rows.map(toChargeDto);
+  }
+
+  /**
+   * One page of the rent months (gap #59), latest due first: tab = draft / posted / voided / skipped, vehicle,
+   * contract, lessor, due date, branch (the user's branches in SQL), search; totals of the rent (voided and skipped
+   * months count 0).
+   */
+  async pageCharges(
+    db: Kysely<TenantDatabase>,
+    query: RentChargeQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<RentChargeDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    if (query.contractId) narrow.push(sql<boolean>`d.contract_id = ${query.contractId}::uuid`);
+    const result = await pageDocuments<ChargeRow>(
+      db,
+      CHARGE_LIST,
+      {
+        status: query.status,
+        partyId: query.supplierId,
+        fromDate: query.fromDate ?? query.from,
+        toDate: query.toDate ?? query.to,
+        branchId: query.branchId,
+        q: query.q,
+        narrow,
+      },
+      scope,
+      paging,
+    );
+    return { ...result, rows: result.rows.map(toChargeDto) };
   }
 
   async getCharge(db: Kysely<TenantDatabase>, id: string): Promise<RentChargeDto> {
@@ -481,6 +542,33 @@ function nextDay(date: string): string {
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
+
+/** The rent contracts in SQL (gap #59); `d` = vehicle_rent_contracts, with contractQuery()'s joins and columns. */
+const CONTRACT_LIST: DocumentListSpec = {
+  from:
+    'vehicle_rent_contracts d JOIN vehicles v ON v.id = d.vehicle_id JOIN suppliers s ON s.id = d.supplier_id ' +
+    'LEFT JOIN treasury_categories tc ON tc.id = d.category_id',
+  extraColumns: 'v.plate_number, s.name AS supplier_name, tc.name AS category_name',
+  dateExpr: 'd.start_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 'v.plate_number', 'v.code', 's.name', 'd.lessor_reference'],
+  orderBy: 'd.start_date DESC, d.created_at DESC, d.id DESC',
+};
+
+/** The rent months in SQL (gap #59); `d` = vehicle_rent_charges, with chargeQuery()'s joins and columns. */
+const CHARGE_LIST: DocumentListSpec = {
+  from:
+    'vehicle_rent_charges d JOIN vehicle_rent_contracts c ON c.id = d.contract_id JOIN vehicles v ON v.id = d.vehicle_id ' +
+    'JOIN suppliers s ON s.id = d.supplier_id',
+  extraColumns: 'c.number AS contract_number, v.plate_number, s.name AS supplier_name',
+  dateExpr: 'd.due_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 'c.number', 'v.plate_number', 'v.code', 's.name', 'd.notes'],
+  orderBy: 'd.due_date DESC, d.number DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status IN ('draft', 'posted') THEN d.amount_minor ELSE 0 END", currency: 'd.currency' },
+};
 
 function contractQuery(db: Kysely<TenantDatabase>) {
   return db

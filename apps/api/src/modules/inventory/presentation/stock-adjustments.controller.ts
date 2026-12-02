@@ -16,7 +16,10 @@ import {
   createStockAdjustmentSchema,
   stockAdjustmentReasonSchema,
   stockAdjustmentSchema,
-  stockAdjustmentStatusSchema,
+  stockAdjustmentQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type StockAdjustmentQueryDto,
   stockAdjustmentWithLinesSchema,
   updateStockAdjustmentReasonSchema,
   updateStockAdjustmentSchema,
@@ -38,6 +41,8 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { INVENTORY_PERMISSIONS as P, canViewCosts } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { StockAdjustmentsService } from '../application/services/stock-adjustments.service';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import type { CreateStockAdjustmentInput, StockAdjustmentWithLines } from '../domain/stock-adjustment.entity';
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
@@ -122,15 +127,22 @@ export class StockAdjustmentsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(P.movementsManage, P.stockView)
+  /**
+   * With `limit`: one page of the filtered list (gap #59) — status tabs with counts, warehouse, date, branch (the
+   * warehouse's; the user's branches in SQL), search by number / warehouse / reason / notes. Without: the plain list.
+   */
   async list(
     @CurrentTenantSchema() schema: string,
-    @Query('status') status?: string,
-    @Query('warehouseId') warehouseId?: string,
-  ): Promise<StockAdjustmentDto[]> {
-    const rows = await this.service.list(this.connections.getClient(schema), {
-      status: stockAdjustmentStatusSchema.safeParse(status).data,
-      warehouseId,
-    });
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(stockAdjustmentQuerySchema)) query: StockAdjustmentQueryDto,
+  ): Promise<StockAdjustmentDto[] | DocumentPageDto<StockAdjustmentDto>> {
+    const db = this.connections.getClient(schema);
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, documentFiltersOf(query), { warehouseId: query.warehouseId }, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows.map((row) => stockAdjustmentSchema.parse(row)), paging);
+    }
+    const rows = await this.service.list(db, { status: query.status, warehouseId: query.warehouseId });
     return rows.map((row) => stockAdjustmentSchema.parse(row));
   }
 

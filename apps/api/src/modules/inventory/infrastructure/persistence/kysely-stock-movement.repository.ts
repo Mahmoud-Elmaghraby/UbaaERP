@@ -5,10 +5,36 @@ import type { StockMovementsTable, TenantDatabase } from '../../../../database/t
 import type {
   StockMovementListFilter,
   CreateStockMovementRow,
+  StockMovementListRow,
+  StockMovementPageFilter,
   StockMovementRepository,
 } from '../../application/ports/stock-movement.repository';
 import type { StockMovement, StockMovementType } from '../../domain/stock-movement.entity';
 import { localIsoDate } from '../../../../shared/time/local-date';
+import {
+  pageDocuments,
+  type DocumentListSpec,
+  type DocumentPage,
+  type DocumentPageFilters,
+} from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
+
+/**
+ * The movements ledger as a paged list (gap #59): the branch is the warehouse's; the tabs count per movement type;
+ * the search looks in the item's name / code / SKU / barcode and the movement's notes. Newest business date first,
+ * ties in the order they were recorded (the movement_date, created_at index).
+ */
+const MOVEMENT_LIST: DocumentListSpec = {
+  from:
+    'stock_movements d JOIN warehouses w ON w.id = d.warehouse_id ' +
+    'JOIN product_variants pv ON pv.id = d.product_variant_id JOIN products p ON p.id = pv.product_id',
+  extraColumns: 'p.name AS product_name, pv.sku AS variant_sku',
+  dateExpr: 'd.movement_date',
+  branchColumn: 'w.branch_id',
+  statusExpr: 'd.movement_type',
+  searchColumns: ['p.name', 'p.code', 'pv.sku', 'pv.barcode', 'd.notes'],
+  orderBy: 'd.movement_date DESC, d.created_at DESC, d.id DESC',
+};
 
 function toDomain(row: Selectable<StockMovementsTable>): StockMovement {
   return {
@@ -60,9 +86,33 @@ export class KyselyStockMovementRepository implements StockMovementRepository {
     if (filter?.movementTypes?.length) query = query.where('movement_type', 'in', filter.movementTypes);
     if (filter?.fromDate) query = query.where('movement_date', '>=', filter.fromDate);
     if (filter?.toDate) query = query.where('movement_date', '<=', filter.toDate);
-    if (filter?.limit) query = query.limit(filter.limit);
     const rows = await query.execute();
     return rows.map(toDomain);
+  }
+
+  async listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: StockMovementPageFilter,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockMovementListRow>> {
+    const narrow = [...(filters.narrow ?? [])];
+    if (filter.productVariantId) narrow.push(sql<boolean>`d.product_variant_id = ${filter.productVariantId}::uuid`);
+    if (filter.warehouseId) narrow.push(sql<boolean>`d.warehouse_id = ${filter.warehouseId}::uuid`);
+    if (filter.locationId) narrow.push(sql<boolean>`d.location_id = ${filter.locationId}::uuid`);
+    if (filter.movementTypes?.length) narrow.push(sql<boolean>`d.movement_type = ANY(${filter.movementTypes}::text[])`);
+    const result = await pageDocuments<Selectable<StockMovementsTable> & { product_name: string; variant_sku: string }>(
+      db,
+      MOVEMENT_LIST,
+      { ...filters, narrow },
+      scope,
+      page,
+    );
+    return {
+      ...result,
+      rows: result.rows.map((row) => ({ ...toDomain(row), productName: row.product_name, sku: row.variant_sku })),
+    };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<StockMovement | null> {

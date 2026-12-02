@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CarryOverLeaveDto,
   CreateLeaveRequestDto,
@@ -17,6 +17,8 @@ import type {
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../database/tenant/transaction.util';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { BusinessRuleError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../../../shared/errors/domain-errors';
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
@@ -108,8 +110,31 @@ export class LeavesService {
     if (query.employeeId) q = q.where('r.employee_id', '=', query.employeeId);
     if (query.from) q = q.where('r.end_date', '>=', query.from);
     if (query.to) q = q.where('r.start_date', '<=', query.to);
-    const rows = await q.orderBy('r.start_date', 'desc').orderBy('r.number', 'desc').limit(5000).execute();
+    // No cap (gap #59): the screen pages the list (pageRequests()); this plain list is for scripts / tests.
+    const rows = await q.orderBy('r.start_date', 'desc').orderBy('r.number', 'desc').execute();
     return rows.map(toRequestDto);
+  }
+
+  /**
+   * One page of the leave requests (gap #59): status tab with counts, employee, department, the period (requests
+   * overlapping it), search by number / employee / leave type. HR lists aren't branch-limited and there is no
+   * employee self-service yet, so every row the HR user may read is listed.
+   */
+  async pageRequests(
+    db: Kysely<TenantDatabase>,
+    query: LeaveRequestQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<LeaveRequestDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.employeeId) narrow.push(sql<boolean>`d.employee_id = ${query.employeeId}::uuid`);
+    if (query.departmentId) narrow.push(sql<boolean>`e.department_id = ${query.departmentId}::uuid`);
+    const from = query.fromDate ?? query.from;
+    const to = query.toDate ?? query.to;
+    if (from) narrow.push(sql<boolean>`d.end_date >= ${from}::date`);
+    if (to) narrow.push(sql<boolean>`d.start_date <= ${to}::date`);
+    const result = await pageDocuments<Parameters<typeof toRequestDto>[0]>(db, LEAVE_REQUEST_LIST, { status: query.status, q: query.q, narrow }, scope, paging);
+    return { ...result, rows: result.rows.map(toRequestDto) };
   }
 
   async getRequest(db: Kysely<TenantDatabase>, id: string): Promise<LeaveRequestDto> {
@@ -471,6 +496,17 @@ function toTypeDto(r: TypeRow, names: Map<string, string>): LeaveTypeDto {
     isActive: r.is_active,
   };
 }
+
+/** The leave requests list in SQL (gap #59), the same columns as requestsQuery(). */
+const LEAVE_REQUEST_LIST: DocumentListSpec = {
+  from: `hr_leave_requests d JOIN employees e ON e.id = d.employee_id JOIN hr_leave_types t ON t.id = d.leave_type_id
+    LEFT JOIN employees m ON m.id = e.manager_id LEFT JOIN users u ON u.id = d.decided_by`,
+  extraColumns: 'e.code AS employee_code, e.full_name AS employee_name, m.full_name AS manager_name, t.name AS type_name, u.full_name AS decided_by_name',
+  dateExpr: 'd.start_date',
+  branchColumn: null,
+  searchColumns: ['d.number', 'e.full_name', 'e.code', 't.name'],
+  orderBy: 'd.start_date DESC, d.number DESC, d.id DESC',
+};
 
 function toRequestDto(r: {
   id: string;

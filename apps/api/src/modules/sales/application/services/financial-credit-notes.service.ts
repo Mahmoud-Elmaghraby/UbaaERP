@@ -140,7 +140,9 @@ export class FinancialCreditNotesService {
         ]),
       );
     }
-    const rows = await query.orderBy('n.created_at', 'desc').limit(5000).execute();
+    // No cap (gap #59): the screens page the merged credit-note list (SalesRegisterService.creditNotePage); this
+    // plain list is for one customer / invoice.
+    const rows = await query.orderBy('n.created_at', 'desc').execute();
     const allocated = await this.allocatedByNote(db, rows.map((r) => r.id));
     return rows.map((row) => toDomain(row, row.customer_name, allocated.get(row.id) ?? 0n));
   }

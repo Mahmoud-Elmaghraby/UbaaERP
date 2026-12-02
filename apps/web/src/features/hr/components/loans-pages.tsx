@@ -30,6 +30,8 @@ import { ApiError } from '../../../lib/api-client';
 import { HR } from '../../../lib/permissions';
 import { decimalToMinorUnits, formatAmount, formatMoney, minorUnitsToDecimalString } from '../../../lib/money';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { HR_FILTER_KEYS, HrListFilters, hrFilterQuery } from './hr-list-filters';
 import { TreasurySelect } from '../../../components/document/treasury-select';
 import { VoidPaymentDialog } from '../../../components/document/void-payment-dialog';
 import { formatDate } from '../../../lib/format-date';
@@ -42,12 +44,10 @@ import {
   useEmployees,
   useLoan,
   useLoanAction,
-  useLoans,
   usePayAdjustments,
   type LoanAction,
 } from '../api/queries';
 
-const ALL = '__all__';
 const NONE = '__none__';
 const STATUS_VARIANT: Record<LoanStatusDto, 'warning' | 'info' | 'success' | 'neutral' | 'danger'> = {
   pending: 'warning',
@@ -83,11 +83,17 @@ function today(): string {
 
 // ── loans ─────────────────────────────────────────────────────────────────
 
-/** السلف — request, approve, pay out of a treasury, take cash back, postpone a month. */
+type LoanTab = 'all' | 'open' | LoanStatusDto;
+const LOAN_TABS: readonly LoanTab[] = ['open', 'all', 'pending', 'approved', 'active', 'closed', 'rejected', 'cancelled', 'voided'];
+const loanTabQuery = (tab: LoanTab) => (tab === 'all' ? {} : tab === 'open' ? { open: 'true' } : { status: tab });
+
+/**
+ * السلف — request, approve, pay out of a treasury, take cash back, postpone a month. Server-paged (gap #59): status
+ * tabs with counts (open first), department / employee filters, date (paid out, else requested), search by number /
+ * employee, the amount lent and what is still owed for the whole result, Excel export.
+ */
 export function LoansPage() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<LoanStatusDto | 'open' | ''>('open');
-  const { data, isLoading } = useLoans(status === 'open' ? { open: 'true' } : { status: status || undefined });
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -97,7 +103,6 @@ export function LoansPage() {
       {
         id: 'employee',
         header: t('hr.attendance.employee'),
-        accessorFn: (r) => `${r.employeeName} ${r.employeeCode}`,
         cell: ({ row }) => <span className="font-medium">{row.original.employeeName}</span>,
       },
       { id: 'amount', header: t('hr.loans.amount'), cell: ({ row }) => <span className="tabular-nums">{formatAmount(row.original.amountMinorUnits)}</span> },
@@ -116,38 +121,61 @@ export function LoansPage() {
     [t],
   );
 
+  const newButton = (
+    <Can permission={HR.loansManage}>
+      <Button onClick={() => setCreating(true)}>
+        <Plus className="me-1 h-4 w-4" />
+        {t('hr.loans.add')}
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-5">
-      <PageHeader
+    <>
+      <ServerDocumentList<LoanSummaryDto, LoanTab>
         title={t('hr.loans.title')}
         description={t('hr.loans.subtitle')}
-        actions={
-          <Can permission={HR.loansManage}>
-            <Button onClick={() => setCreating(true)}>
-              <Plus className="me-1 h-4 w-4" />
-              {t('hr.loans.add')}
-            </Button>
-          </Can>
-        }
+        newButton={newButton}
+        path="/hr/loans"
+        queryKey={['hr', 'loans']}
+        tabs={LOAN_TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('common.all') : tab === 'open' ? t('hr.loans.openOnly') : t(`hr.loans.statuses.${tab}`))}
+        tabQuery={loanTabQuery}
+        extraFilterKeys={HR_FILTER_KEYS}
+        extraQuery={hrFilterQuery}
+        toolbarExtra={(ctx) => <HrListFilters {...ctx} />}
+        branches={false}
+        columns={columns}
+        searchPlaceholder={t('hr.loans.search')}
+        onRowClick={(l) => setOpenId(l.id)}
+        totals={{ count: (count) => t('hr.loans.count', { count }), outstanding: t('hr.loans.remaining') }}
+        exportSpec={{
+          fileName: 'loans',
+          header: [
+            t('hr.loans.number'),
+            t('hr.employees.code'),
+            t('hr.attendance.employee'),
+            t('hr.loans.amount'),
+            t('hr.loans.installmentCount'),
+            t('hr.loans.firstMonth'),
+            t('hr.loans.remaining'),
+            t('common.status'),
+          ],
+          row: (l) => [
+            l.number,
+            l.employeeCode,
+            l.employeeName,
+            Number(minorUnitsToDecimalString(l.amountMinorUnits)),
+            l.installmentCount,
+            l.firstMonth,
+            Number(minorUnitsToDecimalString(l.remainingMinorUnits)),
+            t(`hr.loans.statuses.${l.status}`),
+          ],
+        }}
       />
-      <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? '' : (v as LoanStatusDto | 'open'))}>
-        <SelectTrigger className="w-48">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="open">{t('hr.loans.openOnly')}</SelectItem>
-          <SelectItem value={ALL}>{t('hr.employees.allStatuses')}</SelectItem>
-          {(['pending', 'approved', 'active', 'closed', 'rejected', 'cancelled'] as const).map((s) => (
-            <SelectItem key={s} value={s}>
-              {t(`hr.loans.statuses.${s}`)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <DataTable columns={columns} data={data ?? []} isLoading={isLoading} searchable searchPlaceholder={t('hr.employees.search')} onRowClick={(l) => setOpenId(l.id)} />
       <NewLoanDialog open={creating} onClose={() => setCreating(false)} />
       <LoanDialog id={openId} onClose={() => setOpenId(null)} />
-    </div>
+    </>
   );
 }
 

@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import type { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type { LandedCost, LandedCostAllocation, LandedCostAllocationMethod } from '../../domain/landed-cost.entity';
 
 export interface CreateLandedCostHeaderInput {
@@ -25,6 +27,13 @@ export interface CreateLandedCostAllocationInput {
 
 export interface LandedCostRepository {
   list(db: Kysely<TenantDatabase>): Promise<LandedCost[]>;
+  /** One page with its allocations, newest first (gap #59): allocation-method tabs, cost totals of the whole result. */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<LandedCost>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<LandedCost | null>;
   /** Creates the header row only — allocations are added one at a time via createAllocation(), in the same transaction. */
   createHeader(db: Kysely<TenantDatabase>, input: CreateLandedCostHeaderInput): Promise<LandedCost>;

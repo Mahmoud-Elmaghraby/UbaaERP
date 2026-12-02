@@ -5,9 +5,7 @@ import type {
   CreateStockTransferDto,
   InTransitValueDto,
   ReceiveStockTransferDto,
-  StockAdjustmentDto,
   StockAdjustmentReasonDto,
-  StockAdjustmentStatusDto,
   StockAdjustmentWithLinesDto,
   StockTransferWithLinesDto,
   UpdateStockAdjustmentDto,
@@ -103,12 +101,8 @@ export function useDeleteStockTransfer() {
 
 // ---- adjustments ------------------------------------------------------------
 
-export function useStockAdjustments(status?: StockAdjustmentStatusDto) {
-  return useQuery({
-    queryKey: [...ADJUSTMENTS, 'list', status ?? 'all'],
-    queryFn: () => apiGet<StockAdjustmentDto[]>(`/stock-adjustments${status ? `?status=${status}` : ''}`),
-  });
-}
+/** The adjustments list is server-paged (gap #59) under this key; the adjustment mutations invalidate it. */
+export const STOCK_ADJUSTMENTS_KEY = ADJUSTMENTS;
 
 export function useStockAdjustment(id: string | undefined) {
   return useQuery({

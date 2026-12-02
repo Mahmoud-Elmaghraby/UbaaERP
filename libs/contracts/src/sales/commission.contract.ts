@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Reps' commissions (migration 0157, owner's decisions 2026-11-29): plans (fixed % or tiers on the
@@ -178,9 +179,14 @@ export const adjustCommissionLineSchema = z
   });
 export type AdjustCommissionLineDto = z.infer<typeof adjustCommissionLineSchema>;
 
-export const commissionSheetQuerySchema = z.object({
+/**
+ * The sheets list: a year and / or a status; with `limit` / `offset` a server page (gap #59) — status tab, month
+ * range (fromDate / toDate on the sheet's month), a rep (sheets with a line for him), search by number / month.
+ */
+export const commissionSheetQuerySchema = documentPageQuerySchema.extend({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   status: commissionSheetStatusSchema.optional(),
+  salesRepId: z.string().uuid().optional(),
 });
 export type CommissionSheetQueryDto = z.infer<typeof commissionSheetQuerySchema>;
 

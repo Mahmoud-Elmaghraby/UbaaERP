@@ -29,6 +29,8 @@ import { Plus } from 'lucide-react';
 import { ApiError } from '../../../lib/api-client';
 import { HR } from '../../../lib/permissions';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { HR_FILTER_KEYS, HrListFilters, hrFilterQuery } from './hr-list-filters';
 import {
   useCarryOverLeave,
   useCreateLeaveRequest,
@@ -37,7 +39,6 @@ import {
   useEmployees,
   useLeaveBalances,
   useLeavePreview,
-  useLeaveRequests,
   useLeaveTypes,
   useSaveLeaveBalance,
   useSaveLeaveType,
@@ -63,11 +64,16 @@ function daysText(n: number) {
 
 // ── requests ──────────────────────────────────────────────────────────────
 
-/** طلبات الإجازة — record, approve, reject, cancel. */
+type RequestTab = 'all' | LeaveRequestStatusDto;
+const REQUEST_TABS: readonly RequestTab[] = ['pending', 'approved', 'rejected', 'cancelled', 'all'];
+const requestTabQuery = (tab: RequestTab) => (tab === 'all' ? {} : { status: tab });
+
+/**
+ * طلبات الإجازة — record, approve, reject, cancel. Server-paged (gap #59): status tabs with counts (pending first),
+ * department / employee filters, the period (requests overlapping it), search by number / employee / leave type.
+ */
 export function LeaveRequestsPage() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<LeaveRequestStatusDto | ''>('pending');
-  const { data, isLoading } = useLeaveRequests({ status: status || undefined });
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<LeaveRequestDto | null>(null);
 
@@ -77,7 +83,6 @@ export function LeaveRequestsPage() {
       {
         id: 'employee',
         header: t('hr.attendance.employee'),
-        accessorFn: (r) => `${r.employeeName} ${r.employeeCode}`,
         cell: ({ row }) => <span className="font-medium">{row.original.employeeName}</span>,
       },
       { accessorKey: 'leaveTypeName', header: t('hr.leaves.type') },
@@ -92,7 +97,7 @@ export function LeaveRequestsPage() {
         ),
       },
       { id: 'days', header: t('hr.leaves.days'), cell: ({ row }) => <span className="tabular-nums">{daysText(row.original.days)}</span> },
-      { id: 'manager', header: t('hr.employees.manager'), accessorFn: (r) => r.managerName ?? '—' },
+      { id: 'manager', header: t('hr.employees.manager'), cell: ({ row }) => row.original.managerName ?? '—' },
       {
         id: 'status',
         header: t('common.status'),
@@ -102,37 +107,63 @@ export function LeaveRequestsPage() {
     [t],
   );
 
+  const newButton = (
+    <Can permission={HR.leavesManage}>
+      <Button onClick={() => setCreating(true)}>
+        <Plus className="me-1 h-4 w-4" />
+        {t('hr.leaves.add')}
+      </Button>
+    </Can>
+  );
+
   return (
-    <div className="grid gap-5">
-      <PageHeader
+    <>
+      <ServerDocumentList<LeaveRequestDto, RequestTab>
         title={t('hr.leaves.title')}
         description={t('hr.leaves.subtitle')}
-        actions={
-          <Can permission={HR.leavesManage}>
-            <Button onClick={() => setCreating(true)}>
-              <Plus className="me-1 h-4 w-4" />
-              {t('hr.leaves.add')}
-            </Button>
-          </Can>
-        }
+        newButton={newButton}
+        path="/hr/leave-requests"
+        queryKey={['hr', 'leave-requests']}
+        tabs={REQUEST_TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`hr.leaves.statuses.${tab}`))}
+        tabQuery={requestTabQuery}
+        extraFilterKeys={HR_FILTER_KEYS}
+        extraQuery={hrFilterQuery}
+        toolbarExtra={(ctx) => <HrListFilters {...ctx} />}
+        branches={false}
+        columns={columns}
+        searchPlaceholder={t('hr.leaves.search')}
+        onRowClick={(r) => setOpen(r)}
+        totals={{ count: (count) => t('hr.leaves.count', { count }) }}
+        exportSpec={{
+          fileName: 'leave-requests',
+          header: [
+            t('hr.leaves.number'),
+            t('hr.employees.code'),
+            t('hr.attendance.employee'),
+            t('hr.leaves.type'),
+            t('hr.attendance.from'),
+            t('hr.attendance.to'),
+            t('hr.leaves.days'),
+            t('hr.employees.manager'),
+            t('common.status'),
+          ],
+          row: (r) => [
+            r.number,
+            r.employeeCode,
+            r.employeeName,
+            r.leaveTypeName,
+            r.startDate,
+            r.endDate,
+            r.days,
+            r.managerName ?? '',
+            t(`hr.leaves.statuses.${r.status}`),
+          ],
+        }}
       />
-      <Select value={status || ALL} onValueChange={(v) => setStatus(v === ALL ? '' : (v as LeaveRequestStatusDto))}>
-        <SelectTrigger className="w-48">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>{t('hr.employees.allStatuses')}</SelectItem>
-          {(['pending', 'approved', 'rejected', 'cancelled'] as const).map((s) => (
-            <SelectItem key={s} value={s}>
-              {t(`hr.leaves.statuses.${s}`)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <DataTable columns={columns} data={data ?? []} isLoading={isLoading} searchable searchPlaceholder={t('hr.employees.search')} onRowClick={(r) => setOpen(r)} />
       <NewRequestDialog open={creating} onClose={() => setCreating(false)} />
       <RequestDialog request={open} onClose={() => setOpen(null)} />
-    </div>
+    </>
   );
 }
 

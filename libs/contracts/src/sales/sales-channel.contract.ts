@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 export const salesChannelKindSchema = z.enum(['marketplace', 'direct']);
 export type SalesChannelKindDto = z.infer<typeof salesChannelKindSchema>;
@@ -113,6 +114,15 @@ export type ChannelSettlementDto = z.infer<typeof channelSettlementSchema>;
 
 export const channelSettlementSummarySchema = channelSettlementSchema.omit({ lines: true, salesReturns: true, partialRefundInvoiceIds: true });
 export type ChannelSettlementSummaryDto = z.infer<typeof channelSettlementSummarySchema>;
+
+/**
+ * The settlements list (gap #59): one channel, or with `limit` / `offset` a server page — status tab, channel,
+ * statement date, branch, search (number / statement reference / channel).
+ */
+export const channelSettlementQuerySchema = documentPageQuerySchema.extend({
+  channelId: z.string().uuid().optional(),
+});
+export type ChannelSettlementQueryDto = z.infer<typeof channelSettlementQuerySchema>;
 
 /** Orders of a channel that were invoiced but not (fully) paid by the platform yet. */
 export const channelUnpaidOrderSchema = z.object({

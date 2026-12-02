@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageQuerySchema } from '../common/paging.contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Minutes after midnight, 0–1439. */
@@ -72,7 +73,8 @@ export const attendanceDaySchema = z.object({
 });
 export type AttendanceDayDto = z.infer<typeof attendanceDaySchema>;
 
-export const attendanceQuerySchema = z.object({
+/** The attendance days of a period; with `limit` / `offset` a server page (gap #59), `q` = employee name / code. */
+export const attendanceQuerySchema = pageQuerySchema.extend({
   from: isoDate,
   to: isoDate,
   employeeId: z.string().uuid().optional(),

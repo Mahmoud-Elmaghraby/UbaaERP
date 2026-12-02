@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from './money.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 export const landedCostAllocationMethodSchema = z.enum(['by_quantity', 'by_value']);
 export type LandedCostAllocationMethodDto = z.infer<typeof landedCostAllocationMethodSchema>;
@@ -31,6 +32,15 @@ export const landedCostSchema = z.object({
   allocations: z.array(landedCostAllocationSchema),
 });
 export type LandedCostDto = z.infer<typeof landedCostSchema>;
+
+/**
+ * The landed costs list (gap #59): with `limit`/`offset` one page. A landed cost has no status: the tabs are the
+ * allocation method (`status` = by_value / by_quantity); date, search (notes / reference), totals of the cost.
+ */
+export const landedCostQuerySchema = documentPageQuerySchema.extend({
+  status: landedCostAllocationMethodSchema.optional(),
+});
+export type LandedCostQueryDto = z.infer<typeof landedCostQuerySchema>;
 
 export const applyLandedCostSchema = z.object({
   totalCost: moneySchema,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type {
   CreateVehicleServicePlanDto,
   CreateVehicleServiceRecordDto,
@@ -19,6 +19,8 @@ import { BusinessRuleError, isPostgresUniqueViolation } from '../../../shared/er
 import { duplicateEntity, entityNotFound } from '../../../shared/errors/entity-errors';
 import { assertDocumentDate, toIsoDay } from '../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../shared/time/local-date';
+import { pageDocuments, type DocumentListSpec, type DocumentPage } from '../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../shared/list-scope/list-scope';
 import { NumberingSequencesService } from '../../settings/application/services/numbering-sequences.service';
 import { FleetAlertsService } from './fleet-alerts.service';
 import { FleetMoneyService, voidDateFor, type FleetActor } from './fleet-money.service';
@@ -180,8 +182,38 @@ export class VehicleMaintenanceService {
     if (query.from) q = q.where('s.service_date', '>=', query.from);
     if (query.to) q = q.where('s.service_date', '<=', query.to);
     if (!query.includeVoided) q = q.where('s.status', '=', 'done');
-    const rows = await q.orderBy('s.service_date', 'desc').orderBy('s.created_at', 'desc').limit(1000).execute();
+    const rows = await q.orderBy('s.service_date', 'desc').orderBy('s.created_at', 'desc').execute();
     return this.withItems(db, rows);
+  }
+
+  /**
+   * One page of the maintenance log (gap #59): tab = done / voided, vehicle, supplier, service date, branch (the
+   * user's branches in SQL), search; totals of the records' cost (a voided record counts 0).
+   */
+  async pageRecords(
+    db: Kysely<TenantDatabase>,
+    query: VehicleServiceRecordQueryDto,
+    scope: ListScope,
+    paging: { limit: number; offset: number },
+  ): Promise<DocumentPage<VehicleServiceRecordDto>> {
+    const narrow: RawBuilder<boolean>[] = [];
+    if (query.vehicleId) narrow.push(sql<boolean>`d.vehicle_id = ${query.vehicleId}::uuid`);
+    const result = await pageDocuments<RecordRow>(
+      db,
+      RECORD_LIST,
+      {
+        status: query.status,
+        partyId: query.supplierId,
+        fromDate: query.fromDate ?? query.from,
+        toDate: query.toDate ?? query.to,
+        branchId: query.branchId,
+        q: query.q,
+        narrow,
+      },
+      scope,
+      paging,
+    );
+    return { ...result, rows: await this.withItems(db, result.rows) };
   }
 
   async getRecord(db: Kysely<TenantDatabase>, id: string): Promise<VehicleServiceRecordDto> {
@@ -377,6 +409,20 @@ function recordQuery(db: Kysely<TenantDatabase>) {
     .selectAll('s')
     .select(['v.plate_number', 'sp.name as supplier_name', 't.name as treasury_name']);
 }
+
+/** The maintenance log in SQL (gap #59); `d` = vehicle_services, with recordQuery()'s joins and columns. */
+const RECORD_LIST: DocumentListSpec = {
+  from:
+    'vehicle_services d JOIN vehicles v ON v.id = d.vehicle_id LEFT JOIN suppliers sp ON sp.id = d.supplier_id ' +
+    'LEFT JOIN treasuries t ON t.id = d.treasury_id',
+  extraColumns: 'v.plate_number, sp.name AS supplier_name, t.name AS treasury_name',
+  dateExpr: 'd.service_date',
+  branchColumn: 'd.branch_id',
+  partyColumn: 'd.supplier_id',
+  searchColumns: ['d.number', 'v.plate_number', 'v.code', 'd.vendor_name', 'sp.name', 'd.notes'],
+  orderBy: 'd.service_date DESC, d.created_at DESC, d.id DESC',
+  money: { amount: "CASE WHEN d.status = 'done' THEN d.total_minor ELSE 0 END", currency: 'd.currency' },
+};
 
 type RecordRow = {
   id: string;

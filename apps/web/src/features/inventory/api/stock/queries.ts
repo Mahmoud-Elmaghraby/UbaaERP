@@ -20,8 +20,8 @@ export interface StockLevelFilters {
   belowReorderPoint?: boolean;
 }
 
-// `filters` is typed as `object` (not `Record<string, ...>`) on purpose: StockLevelFilters/
-// StockMovementFilters are plain interfaces without an index signature, and TS will not let an
+// `filters` is typed as `object` (not `Record<string, ...>`) on purpose: StockLevelFilters is a
+// plain interface without an index signature, and TS will not let an
 // interface be passed where a Record<string, V> is expected even though every property matches —
 // it demands an explicit index signature. `object` has no such requirement and Object.entries()
 // still resolves correctly against it (via its `entries(o: {}): [string, any][]` overload).
@@ -50,25 +50,8 @@ export function useSetReorderPoint() {
   });
 }
 
-export interface StockMovementFilters {
-  warehouseId?: string;
-  locationId?: string;
-  productVariantId?: string;
-  /** YYYY-MM-DD, inclusive. */
-  from?: string;
-  /** YYYY-MM-DD, inclusive (whole day). */
-  to?: string;
-  /** Comma-separated movement types. */
-  types?: string;
-  limit?: number;
-}
-
-export function useStockMovements(filters: StockMovementFilters = {}) {
-  return useQuery({
-    queryKey: ['stock-movements', filters],
-    queryFn: () => apiGet<StockMovementDto[]>(`/stock/movements${buildStockQuery(filters)}`),
-  });
-}
+/** The movements ledger is server-paged (gap #59) under this key; recording a movement invalidates it. */
+export const STOCK_MOVEMENTS_KEY = ['stock-movements'] as const;
 
 export function useRecordStockMovement() {
   const queryClient = useQueryClient();
@@ -77,7 +60,7 @@ export function useRecordStockMovement() {
       apiPost<StockMovementDto>('/stock/movements', input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stock-levels'] });
-      queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
+      queryClient.invalidateQueries({ queryKey: STOCK_MOVEMENTS_KEY });
       queryClient.invalidateQueries({ queryKey: ['stock-lots'] });
     },
   });

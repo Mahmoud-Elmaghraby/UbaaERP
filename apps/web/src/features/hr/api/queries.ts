@@ -18,8 +18,6 @@ import type {
   CreatePayAdjustmentsDto,
   DisburseLoanDto,
   LoanDto,
-  LoanQueryDto,
-  LoanSummaryDto,
   PayAdjustmentDto,
   PayAdjustmentQueryDto,
   RepayLoanDto,
@@ -29,7 +27,6 @@ import type {
   LeaveBalanceQueryDto,
   LeavePreviewDto,
   LeaveRequestDto,
-  LeaveRequestQueryDto,
   LeaveTypeDto,
   SaveLeaveBalanceDto,
   SaveLeaveTypeDto,
@@ -248,10 +245,6 @@ export function useDeleteHoliday() {
   return useMutation({ mutationFn: (id: string) => apiDelete<void>(`/hr/holidays/${id}`), onSuccess: invalidate });
 }
 
-export function useAttendance(query: AttendanceQueryDto) {
-  return useQuery({ queryKey: ['hr', 'attendance', 'days', query], queryFn: () => apiGet<AttendanceDayDto[]>(`/hr/attendance?${toParams(query)}`) });
-}
-
 export function useAttendanceSummary(query: AttendanceQueryDto, enabled = true) {
   return useQuery({
     queryKey: ['hr', 'attendance', 'summary', query],
@@ -303,10 +296,6 @@ export function useDeleteLeaveType() {
   return useMutation({ mutationFn: (id: string) => apiDelete<void>(`/hr/leave-types/${id}`), onSuccess: invalidate });
 }
 
-export function useLeaveRequests(query: LeaveRequestQueryDto) {
-  return useQuery({ queryKey: ['hr', 'leave-requests', query], queryFn: () => apiGet<LeaveRequestDto[]>(`/hr/leave-requests?${toParams(query)}`) });
-}
-
 /** Live "how many days / what's left" while the request form is filled in. */
 export function useLeavePreview(input: CreateLeaveRequestDto | null) {
   return useQuery({
@@ -346,10 +335,6 @@ export function useCarryOverLeave() {
 }
 
 // ── loans (hr.loans.*) and bonuses / penalties ────────────────────────────
-
-export function useLoans(query: LoanQueryDto) {
-  return useQuery({ queryKey: ['hr', 'loans', query], queryFn: () => apiGet<LoanSummaryDto[]>(`/hr/loans?${toParams(query)}`) });
-}
 
 export function useLoan(id: string | null) {
   return useQuery({ queryKey: ['hr', 'loans', 'detail', id], queryFn: () => apiGet<LoanDto>(`/hr/loans/${id}`), enabled: Boolean(id) });

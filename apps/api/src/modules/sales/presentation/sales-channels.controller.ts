@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
+  channelSettlementQuerySchema,
   saveChannelSettlementSchema,
   saveSalesChannelSchema,
   type ChannelSettlementDto,
@@ -8,7 +9,12 @@ import {
   type SalesChannelDto,
   type SaveChannelSettlementDto,
   type SaveSalesChannelDto,
+  type ChannelSettlementQueryDto,
+  type DocumentPageDto,
+  LIST_PAGE_DEFAULT_SIZE,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -70,8 +76,19 @@ export class SalesChannelsController {
 
   @Get('channel-settlements')
   @RequirePermissions(S.view)
-  listSettlements(@CurrentTenantSchema() schema: string, @Query('channelId') channelId?: string): Promise<ChannelSettlementSummaryDto[]> {
-    return this.settlements.list(this.connections.getClient(schema), channelId);
+  async listSettlements(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(channelSettlementQuerySchema)) query: ChannelSettlementQueryDto,
+  ): Promise<ChannelSettlementSummaryDto[] | DocumentPageDto<ChannelSettlementSummaryDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59), the user's branches in SQL. Without: the plain list (one channel / scripts).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.settlements.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.settlements.list(db, query.channelId);
   }
 
   @Get('channel-settlements/:id')

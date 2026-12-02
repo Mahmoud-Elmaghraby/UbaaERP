@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
 import { fleetPaymentMethodSchema } from './fleet-cost.contract';
+import { documentPageQuerySchema } from '../common/paging.contract';
 
 /**
  * Light fleet, part 1 (migration 0160 — owner's design 2026-11-30): the vehicle file, its drivers, renewals
@@ -241,11 +242,18 @@ export type UpdateVehicleDocumentDto = z.infer<typeof updateVehicleDocumentSchem
 export const renewVehicleDocumentSchema = z.object({ ...documentFields, ...documentPaymentFields });
 export type RenewVehicleDocumentDto = z.infer<typeof renewVehicleDocumentSchema>;
 
-export const vehicleDocumentQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page (gap #59), soonest expiry first — tab (`status` valid / due_soon / expired /
+ * renewed, or `current` = every row not renewed), vehicle, kind, expiry date (`fromDate` / `toDate`), search by
+ * number / plate / holder / issuer. Without: the plain list.
+ */
+export const vehicleDocumentQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   kind: vehicleDocumentKindSchema.optional(),
   /** Default: current rows only (not renewed). */
   includeRenewed: z.coerce.boolean().optional(),
+  /** Paged: only the current rows (the «سارية» tab). */
+  current: z.coerce.boolean().optional(),
 });
 export type VehicleDocumentQueryDto = z.infer<typeof vehicleDocumentQuerySchema>;
 
@@ -270,6 +278,13 @@ export const createVehicleOdometerReadingSchema = z.object({
   notes: optionalText(500),
 });
 export type CreateVehicleOdometerReadingDto = z.infer<typeof createVehicleOdometerReadingSchema>;
+
+/**
+ * A vehicle's odometer log. With `limit` / `offset`: one page (gap #59), newest first — tab (`status` = the source:
+ * manual / service / fuel / trip), reading date (`fromDate` / `toDate`), search in the notes. Without: every reading.
+ */
+export const vehicleOdometerQuerySchema = documentPageQuerySchema;
+export type VehicleOdometerQueryDto = z.infer<typeof vehicleOdometerQuerySchema>;
 
 // ── maintenance types and plans ──────────────────────────────────────────────
 
@@ -403,7 +418,12 @@ export const voidVehicleServiceRecordSchema = z.object({
 });
 export type VoidVehicleServiceRecordDto = z.infer<typeof voidVehicleServiceRecordSchema>;
 
-export const vehicleServiceRecordQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page (gap #59) — tab (`status` done / voided), vehicle, supplier, service date
+ * (`fromDate` / `toDate`), branch, search by number / plate / vendor; totals of the records' cost (voided count 0).
+ * Without: the plain list.
+ */
+export const vehicleServiceRecordQuerySchema = documentPageQuerySchema.extend({
   vehicleId: z.string().uuid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),

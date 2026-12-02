@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { LandedCostAllocationMethodDto } from '@erp-platform/contracts';
+import type { LandedCostAllocationMethodDto, StockMovementDto } from '@erp-platform/contracts';
 import {
   Button,
   Checkbox,
@@ -22,7 +22,8 @@ import {
 
 import { ProductVariantPicker } from '../../../../components/product/product-variant-picker';
 import { useWarehouseLocations, useWarehouses } from '../../api/warehouses/queries';
-import { useStockMovements } from '../../api/stock/queries';
+import { STOCK_MOVEMENTS_KEY } from '../../api/stock/queries';
+import { useDocumentPage } from '../../../../components/list/server-document-list';
 import { useApplyLandedCost } from '../../api/landed-costs/queries';
 import { useTenantSettings } from '../../../settings/queries';
 import { ApiError } from '../../../../lib/api-client';
@@ -63,15 +64,16 @@ export function ApplyLandedCostForm({ onDone }: { onDone: (landedCostId: string)
   const { data: warehouses } = useWarehouses();
   const { data: locations } = useWarehouseLocations(filterWarehouseId);
 
-  const { data: movements } = useStockMovements({
-    productVariantId: filterVariantId,
-    warehouseId: filterWarehouseId,
-    locationId: filterLocationId,
-    limit: 100,
-  });
+  // The newest 100 receipts ('in') of the filtered ledger page (gap #59).
+  const { data: movementPage } = useDocumentPage<StockMovementDto>(
+    STOCK_MOVEMENTS_KEY,
+    '/stock/movements',
+    { productVariantId: filterVariantId, warehouseId: filterWarehouseId, locationId: filterLocationId, status: 'in' },
+    { limit: 100, offset: 0 },
+  );
   const eligibleMovements = useMemo(
-    () => (movements ?? []).filter((m) => m.movementType === 'in' && m.unitCost !== null),
-    [movements],
+    () => (movementPage?.items ?? []).filter((m) => m.movementType === 'in' && m.unitCost !== null),
+    [movementPage],
   );
 
   const allSelected = eligibleMovements.length > 0 && eligibleMovements.every((m) => selectedIds.has(m.id));

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import type { VehicleDto } from '@erp-platform/contracts';
+import type { ColumnDef } from '@tanstack/react-table';
+import type { VehicleDto, VehicleOdometerReadingDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
@@ -36,13 +37,13 @@ import {
 import { FLEET } from '../../../lib/permissions';
 import { confirmDialog } from '../../../components/feedback/confirm-dialog';
 import { AttachmentsPanel } from '../../attachments/components/attachments-panel';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
 import {
   useAddOdometerReading,
   useAssignDriver,
   useDeleteOdometerReading,
   useFleetAlerts,
   useFleetOptions,
-  useOdometerLog,
   useVehicle,
   useVehicleDrivers,
 } from '../api/queries';
@@ -61,6 +62,8 @@ export function VehiclePage() {
   const { data: vehicle } = useVehicle(id);
   const { data: alerts = [] } = useFleetAlerts(id);
   const [editing, setEditing] = useState(false);
+  // The tabs' server-paged lists all read the same URL params (status, q, page, dates): a new tab starts unfiltered.
+  const [, setListParams] = useSearchParams();
 
   if (!vehicle) return null;
   return (
@@ -81,7 +84,7 @@ export function VehiclePage() {
           </Can>
         }
       />
-      <Tabs defaultValue="file">
+      <Tabs defaultValue="file" onValueChange={() => setListParams({}, { replace: true })}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="file">{t('fleet.tabs.file')}</TabsTrigger>
           <TabsTrigger value="drivers">{t('fleet.tabs.drivers')}</TabsTrigger>
@@ -320,9 +323,15 @@ function AssignDriverDialog({ vehicle, open, onClose }: { vehicle: VehicleDto; o
   );
 }
 
+type OdometerTab = 'all' | VehicleOdometerReadingDto['source'];
+const ODOMETER_TABS: readonly OdometerTab[] = ['all', 'manual', 'service', 'fuel', 'trip'];
+
+/**
+ * A vehicle's odometer log, server-paged (gap #59 — every fill-up and trip adds a reading): tabs by source with
+ * counts, reading date, search in the notes; hand-entered readings can be deleted.
+ */
 function OdometerSection({ vehicleId }: { vehicleId: string }) {
   const { t } = useTranslation();
-  const { data: log = [] } = useOdometerLog(vehicleId);
   const add = useAddOdometerReading(vehicleId);
   const remove = useDeleteOdometerReading(vehicleId);
   const canRecord = useHasPermission(FLEET.servicesManage);
@@ -339,14 +348,44 @@ function OdometerSection({ vehicleId }: { vehicleId: string }) {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!(await confirmDialog(t('fleet.odometer.deleteConfirm'), { tone: 'danger' }))) return;
-    try {
-      await remove.mutateAsync(id);
-    } catch (err) {
-      fleetError(err, t('common.error'));
+  const removeReading = remove.mutateAsync;
+  const columns = useMemo<ColumnDef<VehicleOdometerReadingDto>[]>(() => {
+    async function handleDelete(id: string) {
+      if (!(await confirmDialog(t('fleet.odometer.deleteConfirm'), { tone: 'danger' }))) return;
+      try {
+        await removeReading(id);
+      } catch (err) {
+        fleetError(err, t('common.error'));
+      }
     }
-  }
+    return [
+      { id: 'date', header: t('fleet.odometer.date'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.readingDate}</span> },
+      { id: 'reading', header: t('fleet.odometer.reading'), cell: ({ row }) => <span className="tabular-nums">{formatKm(row.original.reading)}</span> },
+      {
+        id: 'source',
+        header: t('fleet.odometer.source'),
+        cell: ({ row }) => (
+          <>
+            {t(`fleet.odometer.sources.${row.original.source}`)}
+            {row.original.notes ? <span className="text-muted-foreground"> — {row.original.notes}</span> : null}
+          </>
+        ),
+      },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => (
+          <div className="text-end">
+            {canRecord && row.original.source === 'manual' ? (
+              <Button variant="ghost" size="icon" onClick={() => void handleDelete(row.original.id)} aria-label={t('common.delete')}>
+                <Trash2 />
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
+    ];
+  }, [t, canRecord, removeReading]);
 
   return (
     <div className="grid gap-3">
@@ -363,35 +402,22 @@ function OdometerSection({ vehicleId }: { vehicleId: string }) {
           </Button>
         </div>
       ) : null}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('fleet.odometer.date')}</TableHead>
-            <TableHead>{t('fleet.odometer.reading')}</TableHead>
-            <TableHead>{t('fleet.odometer.source')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {log.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell>{r.readingDate}</TableCell>
-              <TableCell className="tabular-nums">{formatKm(r.reading)}</TableCell>
-              <TableCell>
-                {t(`fleet.odometer.sources.${r.source}`)}
-                {r.notes ? <span className="text-muted-foreground"> — {r.notes}</span> : null}
-              </TableCell>
-              <TableCell className="text-end">
-                {canRecord && r.source === 'manual' ? (
-                  <Button variant="ghost" size="icon" onClick={() => handleDelete(r.id)} aria-label={t('common.delete')}>
-                    <Trash2 />
-                  </Button>
-                ) : null}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <ServerDocumentList<VehicleOdometerReadingDto, OdometerTab>
+        embedded
+        title={t('fleet.tabs.odometer')}
+        path={`/vehicles/${vehicleId}/odometer`}
+        queryKey={['fleet', 'odometer', vehicleId]}
+        tabs={ODOMETER_TABS}
+        tabLabel={(tab) => (tab === 'all' ? t('fleet.fuel.tabs.all') : t(`fleet.odometer.sources.${tab}`))}
+        branches={false}
+        columns={columns}
+        searchPlaceholder={t('fleet.odometer.search')}
+        exportSpec={{
+          fileName: 'odometer-log',
+          header: [t('fleet.odometer.date'), t('fleet.odometer.reading'), t('fleet.odometer.source'), t('fleet.fields.notes')],
+          row: (r) => [r.readingDate, r.reading, t(`fleet.odometer.sources.${r.source}`), r.notes ?? ''],
+        }}
+      />
     </div>
   );
 }

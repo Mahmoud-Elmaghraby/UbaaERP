@@ -23,7 +23,11 @@ import {
   type VehicleCostReportDto,
   type VehicleCostReportQueryDto,
   type VoidFleetCostDto,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
 } from '@erp-platform/contracts';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -58,8 +62,19 @@ export class VehicleRentContractsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  list(@CurrentTenantSchema() schema: string, @Query(new ZodValidationPipe(rentContractQuerySchema)) query: RentContractQueryDto): Promise<RentContractDto[]> {
-    return this.service.listContracts(this.connections.getClient(schema), query);
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(rentContractQuerySchema)) query: RentContractQueryDto,
+  ): Promise<RentContractDto[] | DocumentPageDto<RentContractDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59), the user's branches in SQL. Without: the plain list (a vehicle's contracts).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.pageContracts(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.listContracts(db, query);
   }
 
   /** Makes the months due up to today for every contract now (the schedule does it hourly too). */
@@ -122,8 +137,19 @@ export class VehicleRentChargesController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  list(@CurrentTenantSchema() schema: string, @Query(new ZodValidationPipe(rentChargeQuerySchema)) query: RentChargeQueryDto): Promise<RentChargeDto[]> {
-    return this.service.listCharges(this.connections.getClient(schema), query);
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(rentChargeQuerySchema)) query: RentChargeQueryDto,
+  ): Promise<RentChargeDto[] | DocumentPageDto<RentChargeDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59), the user's branches in SQL. Without: the plain list.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.pageCharges(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.listCharges(db, query);
   }
 
   @Post('post')

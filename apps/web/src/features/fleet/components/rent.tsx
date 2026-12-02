@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { RentChargeDto, RentContractChangeDto, RentContractDto, VehicleCostKindDto, VehicleDto } from '@erp-platform/contracts';
 import {
   Badge,
@@ -35,20 +36,22 @@ import {
 
 import { FLEET } from '../../../lib/permissions';
 import { decimalToMinorUnits, minorUnitsToDecimalString } from '../../../lib/money';
-import { Amount } from '../../../components/amount';
+import { Amount, AMOUNT_CELL } from '../../../components/amount';
+import { ServerDocumentList } from '../../../components/list/server-document-list';
+import { SelectFilter } from '../../../components/list/select-filter';
 import { SupplierPicker } from '../../purchases/lib/supplier-picker';
 import { useBaseCurrency } from '../../settings/queries';
 import {
   useChangeRentContract,
   useGenerateRent,
   usePostRentCharges,
-  useRentCharges,
   useRentContract,
   useRentContracts,
   useSaveRentContract,
   useSkipRentCharge,
   useUpdateRentCharge,
   useVehicleCostReport,
+  useVehicles,
   useVoidRentCharge,
 } from '../api/queries';
 import { fleetError, formatKm, todayIso } from './fleet-common';
@@ -273,7 +276,7 @@ function ContractCard({ id }: { id: string }) {
           <Info label={t('fleet.rent.reference')} value={contract.lessorReference ?? '—'} />
           <Info label={t('fleet.rent.category')} value={contract.categoryName ?? t('fleet.rent.categoryDefault')} />
         </dl>
-        <ChargesTable charges={contract.charges ?? []} showVehicle={false} />
+        <ChargesTable charges={contract.charges ?? []} />
         {contract.events && contract.events.length > 0 ? (
           <div>
             <p className="mb-1 text-sm font-medium">{t('fleet.rent.history')}</p>
@@ -369,24 +372,24 @@ function ChangeDialog({ contract, kind, onClose }: { contract: RentContractDto; 
 
 // ── months ──────────────────────────────────────────────────────────────────
 
-function ChargesTable({ charges, showVehicle, selectable }: { charges: RentChargeDto[]; showVehicle: boolean; selectable?: boolean }) {
+/** A month's actions (edit / skip / post a draft, void a posted one) and their dialogs, for both month lists. */
+function useChargeActions() {
   const { t } = useTranslation();
   const post = usePostRentCharges();
   const skip = useSkipRentCharge();
+  const voidCharge = useVoidRentCharge();
   const [editing, setEditing] = useState<RentChargeDto | null>(null);
   const [voiding, setVoiding] = useState<RentChargeDto | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const voidCharge = useVoidRentCharge();
-  const drafts = charges.filter((c) => c.status === 'draft');
 
-  async function postIds(ids: string[]) {
-    if (ids.length === 0) return;
+  async function postIds(ids: string[]): Promise<boolean> {
+    if (ids.length === 0) return false;
     try {
       await post.mutateAsync(ids);
-      setSelected([]);
       toast.success(t('fleet.rent.postedToast', { count: ids.length }));
+      return true;
     } catch (err) {
       fleetError(err, t('common.error'));
+      return false;
     }
   }
 
@@ -398,97 +401,33 @@ function ChargesTable({ charges, showVehicle, selectable }: { charges: RentCharg
     }
   }
 
-  if (charges.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t('fleet.rent.noMonths')}</p>;
-  return (
-    <div className="grid gap-2">
-      {selectable && drafts.length > 0 ? (
-        <Can permission={FLEET.servicesManage}>
-          <div className="flex justify-end">
-            <Button size="sm" onClick={() => postIds(selected)} disabled={selected.length === 0 || post.isPending}>
-              {t('fleet.rent.postSelected', { count: selected.length })}
+  const actions = (c: RentChargeDto) => (
+    <Can permission={FLEET.servicesManage}>
+      <div className="flex justify-end gap-1">
+        {c.status === 'draft' ? (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>
+              {t('common.edit')}
             </Button>
-          </div>
-        </Can>
-      ) : null}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {selectable ? (
-              <TableHead className="w-8">
-                <Checkbox
-                  checked={drafts.length > 0 && selected.length === drafts.length}
-                  onCheckedChange={(c) => setSelected(c === true ? drafts.map((d) => d.id) : [])}
-                />
-              </TableHead>
-            ) : null}
-            <TableHead>{t('fleet.rent.month')}</TableHead>
-            <TableHead>{t('fleet.bills.number')}</TableHead>
-            {showVehicle ? <TableHead>{t('fleet.vehicle')}</TableHead> : null}
-            {showVehicle ? <TableHead>{t('fleet.rent.lessor')}</TableHead> : null}
-            <TableHead>{t('fleet.rent.amount')}</TableHead>
-            <TableHead>{t('fleet.rent.state')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {charges.map((c) => (
-            <TableRow key={c.id} className={c.status === 'voided' || c.status === 'skipped' ? 'text-muted-foreground' : ''}>
-              {selectable ? (
-                <TableCell>
-                  {c.status === 'draft' ? (
-                    <Checkbox
-                      checked={selected.includes(c.id)}
-                      onCheckedChange={(v) => setSelected(v === true ? [...selected, c.id] : selected.filter((x) => x !== c.id))}
-                    />
-                  ) : null}
-                </TableCell>
-              ) : null}
-              <TableCell className="whitespace-nowrap">{c.dueDate}</TableCell>
-              <TableCell className="font-mono text-xs">{c.number}</TableCell>
-              {showVehicle ? (
-                <TableCell>
-                  <Link className="text-primary hover:underline" to={`/fleet/vehicles/${c.vehicleId}`}>
-                    {c.vehiclePlate}
-                  </Link>
-                </TableCell>
-              ) : null}
-              {showVehicle ? <TableCell>{c.supplierName}</TableCell> : null}
-              <TableCell className={c.status === 'voided' ? 'line-through' : ''}>
-                <Amount value={c.amount.amountMinorUnits} currency={c.amount.currency} />
-                {c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}
-              </TableCell>
-              <TableCell>
-                <ChargeStatusBadge status={c.status} />
-                {c.voidReason ? <span className="block text-xs text-muted-foreground">{c.voidReason}</span> : null}
-              </TableCell>
-              <TableCell>
-                <Can permission={FLEET.servicesManage}>
-                  <div className="flex justify-end gap-1">
-                    {c.status === 'draft' ? (
-                      <>
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>
-                          {t('common.edit')}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => skipOne(c.id)} disabled={skip.isPending}>
-                          {t('fleet.rent.skip')}
-                        </Button>
-                        <Button size="sm" onClick={() => postIds([c.id])} disabled={post.isPending}>
-                          {t('fleet.rent.post')}
-                        </Button>
-                      </>
-                    ) : null}
-                    {c.status === 'posted' ? (
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setVoiding(c)}>
-                        {t('fleet.services.void')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </Can>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+            <Button size="sm" variant="ghost" onClick={() => void skipOne(c.id)} disabled={skip.isPending}>
+              {t('fleet.rent.skip')}
+            </Button>
+            <Button size="sm" onClick={() => void postIds([c.id])} disabled={post.isPending}>
+              {t('fleet.rent.post')}
+            </Button>
+          </>
+        ) : null}
+        {c.status === 'posted' ? (
+          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setVoiding(c)}>
+            {t('fleet.services.void')}
+          </Button>
+        ) : null}
+      </div>
+    </Can>
+  );
+
+  const dialogs = (
+    <>
       <EditChargeDialog charge={editing} onClose={() => setEditing(null)} />
       <VoidCostDialog
         open={voiding !== null}
@@ -499,6 +438,49 @@ function ChargesTable({ charges, showVehicle, selectable }: { charges: RentCharg
         }}
         onClose={() => setVoiding(null)}
       />
+    </>
+  );
+
+  return { postIds, posting: post.isPending, actions, dialogs };
+}
+
+/** A contract's months (its detail card). */
+function ChargesTable({ charges }: { charges: RentChargeDto[] }) {
+  const { t } = useTranslation();
+  const { actions, dialogs } = useChargeActions();
+
+  if (charges.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t('fleet.rent.noMonths')}</p>;
+  return (
+    <div className="grid gap-2">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('fleet.rent.month')}</TableHead>
+            <TableHead>{t('fleet.bills.number')}</TableHead>
+            <TableHead>{t('fleet.rent.amount')}</TableHead>
+            <TableHead>{t('fleet.rent.state')}</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {charges.map((c) => (
+            <TableRow key={c.id} className={c.status === 'voided' || c.status === 'skipped' ? 'text-muted-foreground' : ''}>
+              <TableCell className="whitespace-nowrap">{c.dueDate}</TableCell>
+              <TableCell className="font-mono text-xs">{c.number}</TableCell>
+              <TableCell className={c.status === 'voided' ? 'line-through' : ''}>
+                <Amount value={c.amount.amountMinorUnits} currency={c.amount.currency} />
+                {c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}
+              </TableCell>
+              <TableCell>
+                <ChargeStatusBadge status={c.status} />
+                {c.voidReason ? <span className="block text-xs text-muted-foreground">{c.voidReason}</span> : null}
+              </TableCell>
+              <TableCell>{actions(c)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {dialogs}
     </div>
   );
 }
@@ -553,11 +535,218 @@ function EditChargeDialog({ charge, onClose }: { charge: RentChargeDto | null; o
 
 // ── /fleet/rent ─────────────────────────────────────────────────────────────
 
-/** /fleet/rent — months waiting for review (bulk post) and every rent contract. */
+type ChargeTab = 'draft' | 'posted' | 'voided' | 'skipped' | 'all';
+const CHARGE_TABS: readonly ChargeTab[] = ['draft', 'posted', 'voided', 'skipped', 'all'];
+const chargeTabQuery = (tab: ChargeTab) => (tab === 'all' ? {} : { status: tab });
+type ContractTab = 'all' | 'active' | 'paused' | 'ended';
+const CONTRACT_TABS: readonly ContractTab[] = ['all', 'active', 'paused', 'ended'];
+const VEHICLE_FILTER_KEYS = ['vehicle'] as const;
+const vehicleQuery = (params: URLSearchParams) => ({ vehicleId: params.get('vehicle') ?? undefined });
+
+function useVehicleFilter() {
+  const { t } = useTranslation();
+  const { data: vehicles = [] } = useVehicles({ includeRetired: true });
+  const options = useMemo(() => vehicles.filter((v) => v.ownership === 'rented').map((v) => ({ id: v.id, name: `${v.plateNumber} · ${v.code}` })), [vehicles]);
+  return ({ params, update }: { params: URLSearchParams; update: (changes: Record<string, string | null>) => void }) => (
+    <SelectFilter
+      value={params.get('vehicle')}
+      onChange={(vehicle) => update({ vehicle })}
+      options={options}
+      allLabel={t('fleet.allVehicles')}
+      label={t('fleet.vehicle')}
+      className="w-52"
+    />
+  );
+}
+
+/**
+ * Every rent month, server-paged (gap #59), latest due first: opens on the drafts waiting for review (tick and post
+ * them together), tabs posted / voided / skipped / all with counts, vehicle, lessor, due date and branch filters,
+ * search, totals of the rent (voided and skipped months count 0), Excel export.
+ */
+function RentChargesList() {
+  const { t } = useTranslation();
+  const { postIds, posting, actions, dialogs } = useChargeActions();
+  const [selected, setSelected] = useState<string[]>([]);
+  const vehicleFilter = useVehicleFilter();
+
+  const columns = useMemo<ColumnDef<RentChargeDto>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => {
+          const drafts = table
+            .getRowModel()
+            .rows.map((r) => r.original)
+            .filter((c) => c.status === 'draft');
+          if (drafts.length === 0) return null;
+          const all = drafts.every((d) => selected.includes(d.id));
+          return (
+            <Checkbox
+              aria-label={t('fleet.rent.selectAll')}
+              checked={all}
+              onCheckedChange={(c) =>
+                setSelected(c === true ? [...new Set([...selected, ...drafts.map((d) => d.id)])] : selected.filter((id) => !drafts.some((d) => d.id === id)))
+              }
+            />
+          );
+        },
+        cell: ({ row }) =>
+          row.original.status === 'draft' ? (
+            <Checkbox
+              checked={selected.includes(row.original.id)}
+              onCheckedChange={(v) => setSelected(v === true ? [...selected, row.original.id] : selected.filter((x) => x !== row.original.id))}
+            />
+          ) : null,
+      },
+      { id: 'month', header: t('fleet.rent.month'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.dueDate}</span> },
+      { id: 'number', header: t('fleet.bills.number'), cell: ({ row }) => <span className="font-mono text-xs">{row.original.number}</span> },
+      {
+        id: 'vehicle',
+        header: t('fleet.vehicle'),
+        cell: ({ row }) => (
+          <Link className="text-primary hover:underline" to={`/fleet/vehicles/${row.original.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+            {row.original.vehiclePlate}
+          </Link>
+        ),
+      },
+      { id: 'lessor', header: t('fleet.rent.lessor'), cell: ({ row }) => row.original.supplierName },
+      {
+        id: 'amount',
+        header: () => <div className={AMOUNT_CELL}>{t('fleet.rent.amount')}</div>,
+        cell: ({ row }) => (
+          <div className={`${AMOUNT_CELL} ${row.original.status === 'voided' || row.original.status === 'skipped' ? 'text-muted-foreground line-through' : ''}`}>
+            <Amount value={row.original.amount.amountMinorUnits} currency={row.original.amount.currency} />
+            {row.original.notes ? <span className="block text-xs text-muted-foreground">{row.original.notes}</span> : null}
+          </div>
+        ),
+      },
+      {
+        id: 'state',
+        header: t('fleet.rent.state'),
+        cell: ({ row }) => (
+          <>
+            <ChargeStatusBadge status={row.original.status} />
+            {row.original.voidReason ? <span className="block text-xs text-muted-foreground">{row.original.voidReason}</span> : null}
+          </>
+        ),
+      },
+      { id: 'actions', header: '', cell: ({ row }) => actions(row.original) },
+    ],
+    [t, selected, actions],
+  );
+
+  return (
+    <div className="grid gap-3">
+      {selected.length > 0 ? (
+        <Can permission={FLEET.servicesManage}>
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => void postIds(selected).then((ok) => ok && setSelected([]))} disabled={posting}>
+              {t('fleet.rent.postSelected', { count: selected.length })}
+            </Button>
+          </div>
+        </Can>
+      ) : null}
+      <ServerDocumentList<RentChargeDto, ChargeTab>
+        embedded
+        title={t('fleet.rent.review')}
+        path="/vehicle-rent-charges"
+        queryKey={['fleet', 'rent-charges']}
+        tabs={CHARGE_TABS}
+        tabLabel={(tab) => t(`fleet.rent.chargeTabs.${tab}`)}
+        tabQuery={chargeTabQuery}
+        partyKey="supplierId"
+        extraFilterKeys={VEHICLE_FILTER_KEYS}
+        extraQuery={vehicleQuery}
+        toolbarExtra={vehicleFilter}
+        branchColumn={false}
+        columns={columns}
+        searchPlaceholder={t('fleet.rent.searchMonths')}
+        totals={{ count: (count) => t('fleet.rent.monthsCount', { count }) }}
+        exportSpec={{
+          fileName: 'vehicle-rent-months',
+          header: [t('fleet.rent.month'), t('fleet.bills.number'), t('fleet.vehicle'), t('fleet.rent.lessor'), t('fleet.rent.amount'), t('fleet.rent.state')],
+          row: (c) => [c.dueDate, c.number, c.vehiclePlate, c.supplierName, Number(minorUnitsToDecimalString(c.amount.amountMinorUnits)), t(`fleet.rent.chargeStatus.${c.status}`)],
+        }}
+      />
+      {dialogs}
+    </div>
+  );
+}
+
+/** Every rent contract, server-paged (gap #59): tabs running / paused / ended, vehicle, lessor, start date, search. */
+function RentContractsList() {
+  const { t } = useTranslation();
+  const vehicleFilter = useVehicleFilter();
+  const columns = useMemo<ColumnDef<RentContractDto>[]>(
+    () => [
+      { id: 'number', header: t('fleet.bills.number'), cell: ({ row }) => <span className="font-mono text-xs">{row.original.number}</span> },
+      {
+        id: 'vehicle',
+        header: t('fleet.vehicle'),
+        cell: ({ row }) => (
+          <Link className="text-primary hover:underline" to={`/fleet/vehicles/${row.original.vehicleId}`} onClick={(e) => e.stopPropagation()}>
+            {row.original.vehiclePlate}
+          </Link>
+        ),
+      },
+      { id: 'lessor', header: t('fleet.rent.lessor'), cell: ({ row }) => row.original.supplierName },
+      { id: 'start', header: t('fleet.rent.startDate'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.startDate}</span> },
+      {
+        id: 'amount',
+        header: () => <div className={AMOUNT_CELL}>{t('fleet.rent.monthlyAmount')}</div>,
+        cell: ({ row }) => (
+          <div className={AMOUNT_CELL}>
+            <Amount value={row.original.monthlyAmount.amountMinorUnits} currency={row.original.monthlyAmount.currency} />
+          </div>
+        ),
+      },
+      { id: 'next', header: t('fleet.rent.nextDue'), cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.nextDueDate ?? '—'}</span> },
+      { id: 'state', header: t('fleet.rent.state'), cell: ({ row }) => <ContractStatusBadge status={row.original.status} /> },
+    ],
+    [t],
+  );
+
+  return (
+    <ServerDocumentList<RentContractDto, ContractTab>
+      embedded
+      title={t('fleet.rent.contracts')}
+      path="/vehicle-rent-contracts"
+      queryKey={['fleet', 'rent-contracts']}
+      tabs={CONTRACT_TABS}
+      tabLabel={(tab) => (tab === 'all' ? t('fleet.rent.chargeTabs.all') : t(`fleet.rent.status.${tab}`))}
+      partyKey="supplierId"
+      extraFilterKeys={VEHICLE_FILTER_KEYS}
+      extraQuery={vehicleQuery}
+      toolbarExtra={vehicleFilter}
+      branchColumn={false}
+      columns={columns}
+      searchPlaceholder={t('fleet.rent.searchContracts')}
+      exportSpec={{
+        fileName: 'vehicle-rent-contracts',
+        header: [t('fleet.bills.number'), t('fleet.vehicle'), t('fleet.rent.lessor'), t('fleet.rent.startDate'), t('fleet.rent.monthlyAmount'), t('fleet.rent.nextDue'), t('fleet.rent.state')],
+        row: (c) => [
+          c.number,
+          c.vehiclePlate,
+          c.supplierName,
+          c.startDate,
+          Number(minorUnitsToDecimalString(c.monthlyAmount.amountMinorUnits)),
+          c.nextDueDate ?? '',
+          t(`fleet.rent.status.${c.status}`),
+        ],
+      }}
+    />
+  );
+}
+
+/**
+ * /fleet/rent — the rent months (opening on the drafts waiting for review) and every rent contract. Which list is
+ * open lives in the URL (`?view=contracts`); switching clears the other list's filters.
+ */
 export function RentPage() {
   const { t } = useTranslation();
-  const { data: drafts = [] } = useRentCharges({ status: 'draft' });
-  const { data: contracts = [] } = useRentContracts();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'contracts' ? 'contracts' : 'months';
   const generate = useGenerateRent();
 
   async function runNow() {
@@ -583,64 +772,22 @@ export function RentPage() {
           </Can>
         }
       />
-      <Tabs defaultValue="review">
+      <Tabs value={view} onValueChange={(v) => setParams(v === 'contracts' ? { view: 'contracts' } : {}, { replace: true })}>
         <TabsList>
-          <TabsTrigger value="review">
-            {t('fleet.rent.review')} {drafts.length > 0 ? `(${drafts.length})` : ''}
-          </TabsTrigger>
+          <TabsTrigger value="months">{t('fleet.rent.months')}</TabsTrigger>
           <TabsTrigger value="contracts">{t('fleet.rent.contracts')}</TabsTrigger>
         </TabsList>
-        <TabsContent value="review">
+        <TabsContent value="months">
           <Card>
             <CardContent className="p-4">
-              <ChargesTable charges={drafts} showVehicle selectable />
+              <RentChargesList />
             </CardContent>
           </Card>
         </TabsContent>
         <TabsContent value="contracts">
           <Card>
             <CardContent className="p-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('fleet.bills.number')}</TableHead>
-                    <TableHead>{t('fleet.vehicle')}</TableHead>
-                    <TableHead>{t('fleet.rent.lessor')}</TableHead>
-                    <TableHead>{t('fleet.rent.startDate')}</TableHead>
-                    <TableHead>{t('fleet.rent.monthlyAmount')}</TableHead>
-                    <TableHead>{t('fleet.rent.nextDue')}</TableHead>
-                    <TableHead>{t('fleet.rent.state')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {contracts.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
-                        {t('fleet.rent.noContracts')}
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
-                  {contracts.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="font-mono text-xs">{c.number}</TableCell>
-                      <TableCell>
-                        <Link className="text-primary hover:underline" to={`/fleet/vehicles/${c.vehicleId}`}>
-                          {c.vehiclePlate}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{c.supplierName}</TableCell>
-                      <TableCell className="whitespace-nowrap">{c.startDate}</TableCell>
-                      <TableCell>
-                        <Amount value={c.monthlyAmount.amountMinorUnits} currency={c.monthlyAmount.currency} />
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">{c.nextDueDate ?? '—'}</TableCell>
-                      <TableCell>
-                        <ContractStatusBadge status={c.status} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <RentContractsList />
             </CardContent>
           </Card>
         </TabsContent>

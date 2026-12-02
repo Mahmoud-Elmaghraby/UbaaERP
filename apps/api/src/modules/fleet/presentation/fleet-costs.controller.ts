@@ -138,8 +138,19 @@ export class FleetStationBillsController {
   @Get()
   @RequirePermissions()
   @RequireAnyPermission(...ANY_FLEET_PERMISSION)
-  list(@CurrentTenantSchema() schema: string, @Query(new ZodValidationPipe(fleetStationBillQuerySchema)) query: FleetStationBillQueryDto): Promise<FleetStationBillDto[]> {
-    return this.service.list(this.connections.getClient(schema), query);
+  async list(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(fleetStationBillQuerySchema)) query: FleetStationBillQueryDto,
+  ): Promise<FleetStationBillDto[] | DocumentPageDto<FleetStationBillDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59), the user's branches in SQL. Without: the plain list.
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.service.list(db, query);
   }
 
   @Get(':id')

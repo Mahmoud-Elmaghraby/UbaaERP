@@ -94,6 +94,7 @@ function makeMockStockLevelRepository(): jest.Mocked<StockLevelRepository> {
 function makeMockMovementRepository(): jest.Mocked<StockMovementRepository> {
   return {
     list: jest.fn(),
+    listPage: jest.fn(),
     findById: jest.fn(),
     create: jest.fn(),
     linkRelatedMovement: jest.fn(),

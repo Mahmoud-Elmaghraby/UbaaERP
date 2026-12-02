@@ -196,7 +196,12 @@ export const createFleetStationBillSchema = z
   .refine((v) => v.periodTo >= v.periodFrom, { message: 'the period ends before it starts', path: ['periodTo'] });
 export type CreateFleetStationBillDto = z.infer<typeof createFleetStationBillSchema>;
 
-export const fleetStationBillQuerySchema = z.object({
+/**
+ * With `limit` / `offset`: one page (gap #59) — tab (`status` posted / voided), station (`supplierId`), bill date
+ * (`fromDate` / `toDate`), branch, search by number / station / the station's invoice number; totals of the posted
+ * bills. Without: the plain list (posted only unless `includeVoided`).
+ */
+export const fleetStationBillQuerySchema = documentPageQuerySchema.extend({
   supplierId: z.string().uuid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),

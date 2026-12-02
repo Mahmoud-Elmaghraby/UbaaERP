@@ -23,6 +23,8 @@ export interface AuditLogRepository {
     limit: number,
     offset: number,
   ): Promise<AuditLog[]>;
+  /** How many entries match the filters (the audit log page's total). */
+  count(db: Kysely<TenantDatabase>, filters: AuditLogFilters): Promise<number>;
 }
 
 export const AUDIT_LOG_REPOSITORY = Symbol('AUDIT_LOG_REPOSITORY');

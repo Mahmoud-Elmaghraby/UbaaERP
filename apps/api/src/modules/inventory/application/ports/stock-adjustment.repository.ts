@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import type { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
+import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
+import type { ListScope } from '../../../../shared/list-scope/list-scope';
 import type {
   AdjustmentDirection,
   StockAdjustment,
@@ -39,6 +41,14 @@ export interface StockAdjustmentRepository {
     db: Kysely<TenantDatabase>,
     filter: { status?: StockAdjustmentStatus; warehouseId?: string },
   ): Promise<StockAdjustment[]>;
+  /** One page, newest first (gap #59): status tabs, the warehouse's branch limited to the user's in SQL. */
+  listPage(
+    db: Kysely<TenantDatabase>,
+    filters: DocumentPageFilters,
+    filter: { warehouseId?: string },
+    scope: ListScope,
+    page: { limit: number; offset: number },
+  ): Promise<DocumentPage<StockAdjustment>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<StockAdjustment | null>;
   lockForUpdate(db: Kysely<TenantDatabase>, id: string): Promise<void>;
   create(

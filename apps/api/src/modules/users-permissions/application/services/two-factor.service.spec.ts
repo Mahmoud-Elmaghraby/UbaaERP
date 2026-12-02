@@ -54,7 +54,7 @@ describe('TwoFactorService', () => {
       countActiveWithRole: jest.fn().mockResolvedValue(1),
     };
     backupCodes = { replaceAll: jest.fn(), consume: jest.fn(), deleteAllForUser: jest.fn() };
-    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn() };
+    auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
     secrets = { encrypt: jest.fn(), decrypt: jest.fn() } as unknown as jest.Mocked<SecretsEncryptionService>;
     totp = { generateSecret: jest.fn(), buildOtpauthUri: jest.fn(), verifyCode: jest.fn() } as unknown as jest.Mocked<TotpService>;
 

@@ -173,7 +173,8 @@ export class SupplierPaymentsController {
       .where('p.cheque_status', 'is not', null)
       .where('p.status', '!=', 'voided');
     if (status) query = query.where('p.cheque_status', '=', status);
-    const rows = await query.orderBy('p.cheque_due_date').limit(2000).execute();
+    // No cap (gap #59): the cheques page asks for pages; this plain list is for scripts / tests.
+    const rows = await query.orderBy('p.cheque_due_date').execute();
     return rows.map((r) => ({
       id: r.id,
       paymentNumber: r.payment_number,

@@ -67,7 +67,8 @@ export class CustomerRefundsService {
     let query = this.baseQuery(db);
     if (filters.customerId) query = query.where('r.customer_id', '=', filters.customerId);
     if (filters.posSessionId) query = query.where('r.pos_session_id', '=', filters.posSessionId);
-    const rows = await query.orderBy('r.created_at', 'desc').limit(1000).execute();
+    // No cap (gap #59): the screens ask for one customer's / one POS session's refunds.
+    const rows = await query.orderBy('r.created_at', 'desc').execute();
     return rows.map(toDto);
   }
 

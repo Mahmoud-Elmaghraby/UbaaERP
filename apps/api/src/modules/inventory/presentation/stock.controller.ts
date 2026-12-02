@@ -6,6 +6,10 @@ import {
   recordStockMovementSchema,
   stockLotSchema,
   expiringLotSchema,
+  stockMovementQuerySchema,
+  LIST_PAGE_DEFAULT_SIZE,
+  type DocumentPageDto,
+  type StockMovementQueryDto,
   type ExpiringLotDto,
   type StockLevelDto,
   type SetReorderPointDto,
@@ -25,6 +29,10 @@ const MOVEMENT_TYPES: StockMovementType[] = [
   'adjustment_decrease',
 ];
 import type { StockLotWithLevels } from '../domain/stock-lot.entity';
+import type { Kysely } from 'kysely';
+import type { TenantDatabase } from '../../../database/tenant/kysely-client';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -187,33 +195,51 @@ export class StockController {
     return stockLevelToDto(level);
   }
 
+  /**
+   * The movements ledger. With `limit`/`offset`: one page (gap #59) — movement-type tabs with counts, warehouse /
+   * location / item / date / branch filters, search by item or notes, the user's branches in SQL (the warehouse's
+   * branch). Without: the plain list, every matching movement (`from`/`to`/`types`) — callers always narrow it.
+   * Either way costs are hidden without inventory.costs.view and each row's source document is resolved.
+   */
   @Get('movements')
   async listMovements(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
-    @Query('warehouseId') warehouseId?: string,
-    @Query('locationId') locationId?: string,
-    @Query('productVariantId') productVariantId?: string,
-    @Query('limit') limit?: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-    @Query('types') types?: string,
-  ): Promise<StockMovementDto[]> {
+    @Query(new ZodValidationPipe(stockMovementQuerySchema)) query: StockMovementQueryDto,
+  ): Promise<StockMovementDto[] | DocumentPageDto<StockMovementDto>> {
     const db = this.connections.getClient(schema);
-    const day = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined);
-    const parsedLimit = Number(limit);
+    const movementTypes = query.types
+      ? (query.types.split(',').filter((type) => MOVEMENT_TYPES.includes(type as StockMovementType)) as StockMovementType[])
+      : undefined;
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.service.page(
+        db,
+        { ...documentFiltersOf(query), fromDate: query.fromDate ?? query.from, toDate: query.toDate ?? query.to },
+        { warehouseId: query.warehouseId, locationId: query.locationId, productVariantId: query.productVariantId, movementTypes },
+        await listScopeOf(db, user),
+        paging,
+      );
+      const items = await this.movementDtos(db, user, page.rows);
+      return toDocumentPageDto(
+        page,
+        items.map((item, i) => ({ ...item, productName: page.rows[i]!.productName, sku: page.rows[i]!.sku })),
+        paging,
+      );
+    }
     const movements = await this.service.list(db, {
-      warehouseId,
-      locationId,
-      productVariantId,
-      fromDate: day(from),
-      toDate: day(to),
-      movementTypes: types
-        ? (types.split(',').filter((type) => MOVEMENT_TYPES.includes(type as StockMovementType)) as StockMovementType[])
-        : undefined,
-      // Bounded: one screen never pulls the whole history.
-      limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 5000) : 200,
+      warehouseId: query.warehouseId,
+      locationId: query.locationId,
+      productVariantId: query.productVariantId,
+      fromDate: query.fromDate ?? query.from,
+      toDate: query.toDate ?? query.to,
+      movementTypes,
     });
+    return this.movementDtos(db, user, movements);
+  }
+
+  /** DTOs with costs hidden without inventory.costs.view and each movement's document number / party resolved. */
+  private async movementDtos(db: Kysely<TenantDatabase>, user: JwtAccessPayload, movements: StockMovement[]): Promise<StockMovementDto[]> {
     const showCost = canViewCosts(user.permissions);
     const references = await resolveDocumentReferences(db, movements);
     return movements.map((movement) => {

@@ -22,6 +22,8 @@ import {
   type SaveCommissionPlanDto,
   type SaveRepTargetsDto,
   type VoidCommissionDto,
+  type DocumentPageDto,
+  LIST_PAGE_DEFAULT_SIZE,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
@@ -37,6 +39,8 @@ import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
 import { AuditChanges, AuditEntity, NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 import { CheckDocumentDates } from '../../../shared/app-settings/document-date';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { listScopeOf } from '../../../shared/list-scope/list-scope';
+import { requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import { CommissionPlansService } from '../application/services/commission-plans.service';
 import { CommissionSheetsService } from '../application/services/commission-sheets.service';
 
@@ -117,11 +121,19 @@ export class CommissionsController {
 
   @Get('commission-sheets')
   @RequireAnyPermission(...VIEW)
-  listSheets(
+  async listSheets(
     @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
     @Query(new ZodValidationPipe(commissionSheetQuerySchema)) query: CommissionSheetQueryDto,
-  ): Promise<CommissionSheetSummaryDto[]> {
-    return this.sheets.list(this.connections.getClient(schema), query);
+  ): Promise<CommissionSheetSummaryDto[] | DocumentPageDto<CommissionSheetSummaryDto>> {
+    const db = this.connections.getClient(schema);
+    // With `limit`: one page (gap #59). Without: the plain list (a year / status; scripts and tests).
+    const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
+    if (paging) {
+      const page = await this.sheets.page(db, query, await listScopeOf(db, user), paging);
+      return toDocumentPageDto(page, page.rows, paging);
+    }
+    return this.sheets.list(db, query);
   }
 
   @Get('commission-sheets/:id')

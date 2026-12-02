@@ -77,17 +77,24 @@ export class KyselyAuditLogRepository implements AuditLogRepository {
     limit: number,
     offset: number,
   ): Promise<AuditLog[]> {
-    let query = db.selectFrom('audit_logs').selectAll();
-
-    if (filters.userId) query = query.where('user_id', '=', filters.userId);
-    if (filters.entityType) query = query.where('entity_type', '=', filters.entityType);
-    if (filters.entityTypes?.length) query = query.where('entity_type', 'in', filters.entityTypes);
-    if (filters.entityId) query = query.where('entity_id', '=', filters.entityId);
-    if (filters.action) query = query.where('action', '=', filters.action);
-    if (filters.from) query = query.where('created_at', '>=', filters.from);
-    if (filters.to) query = query.where('created_at', '<=', filters.to);
-
-    const rows = await query.orderBy('created_at', 'desc').limit(limit).offset(offset).execute();
+    const rows = await filtered(db, filters).selectAll().orderBy('created_at', 'desc').limit(limit).offset(offset).execute();
     return rows.map(toDomain);
   }
+
+  async count(db: Kysely<TenantDatabase>, filters: AuditLogFilters): Promise<number> {
+    const row = await filtered(db, filters).select((eb) => eb.fn.countAll<string>().as('n')).executeTakeFirst();
+    return Number(row?.n ?? 0);
+  }
+}
+
+function filtered(db: Kysely<TenantDatabase>, filters: AuditLogFilters) {
+  let query = db.selectFrom('audit_logs');
+  if (filters.userId) query = query.where('user_id', '=', filters.userId);
+  if (filters.entityType) query = query.where('entity_type', '=', filters.entityType);
+  if (filters.entityTypes?.length) query = query.where('entity_type', 'in', filters.entityTypes);
+  if (filters.entityId) query = query.where('entity_id', '=', filters.entityId);
+  if (filters.action) query = query.where('action', '=', filters.action);
+  if (filters.from) query = query.where('created_at', '>=', filters.from);
+  if (filters.to) query = query.where('created_at', '<=', filters.to);
+  return query;
 }
