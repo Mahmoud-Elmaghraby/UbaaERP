@@ -28,6 +28,9 @@ export const fleetSettingsSchema = z.object({
   maintenanceCategoryName: z.string().nullable(),
   licenceCategoryId: z.string().uuid().nullable(),
   licenceCategoryName: z.string().nullable(),
+  /** Migration 0162: the item a rented vehicle's monthly rent uses. */
+  rentCategoryId: z.string().uuid().nullable(),
+  rentCategoryName: z.string().nullable(),
 });
 export type FleetSettingsDto = z.infer<typeof fleetSettingsSchema>;
 
@@ -36,6 +39,7 @@ export const updateFleetSettingsSchema = z
     fuelCategoryId: z.string().uuid(),
     maintenanceCategoryId: z.string().uuid(),
     licenceCategoryId: z.string().uuid(),
+    rentCategoryId: z.string().uuid(),
   })
   .partial();
 export type UpdateFleetSettingsDto = z.infer<typeof updateFleetSettingsSchema>;

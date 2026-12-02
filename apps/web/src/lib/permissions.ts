@@ -84,6 +84,9 @@ export const FLEET = {
   servicesManage: 'fleet.services.manage',
   /** Migration 0161: a driver records fuel for the vehicle he drives, from his own custody. */
   fuelRecord: 'fleet.fuel.record',
+  /** Migration 0163: plan / edit / cancel any trip; a driver takes out and brings back only his own trips. */
+  tripsManage: 'fleet.trips.manage',
+  tripsDrive: 'fleet.trips.drive',
 } as const;
 export const ANY_FLEET_PERMISSION: string[] = Object.values(FLEET);
 

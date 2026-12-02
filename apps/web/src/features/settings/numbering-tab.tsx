@@ -66,7 +66,7 @@ const NUMBERING_GROUPS: { group: string; types: string[] }[] = [
   },
   { group: 'inventory', types: ['stock_opening', 'stock_transfer', 'stock_adjustment', 'stock_count'] },
   { group: 'treasury', types: ['treasury_expense', 'treasury_income', 'treasury_transfer'] },
-  { group: 'fleet', types: ['vehicle', 'vehicle_service'] },
+  { group: 'fleet', types: ['vehicle', 'vehicle_service', 'vehicle_fuel_log', 'fleet_station_bill', 'fleet_rent_contract', 'fleet_rent_charge', 'vehicle_trip'] },
   { group: 'hr', types: ['employee', 'leave_request', 'employee_loan', 'loan_repayment', 'payroll_run', 'payroll_payment'] },
   { group: 'accounting', types: ['journal_entry'] },
 ];

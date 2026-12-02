@@ -23,7 +23,7 @@ export interface FleetActor {
   userId: string | null;
 }
 
-export type FleetCostKind = 'fuel' | 'maintenance' | 'licence';
+export type FleetCostKind = 'fuel' | 'maintenance' | 'licence' | 'rent';
 
 export interface FleetCategory {
   id: string;
@@ -39,7 +39,12 @@ export interface PayingTreasury {
   employee_id: string | null;
 }
 
-const SETTING_COLUMN = { fuel: 'fuel_category_id', maintenance: 'maintenance_category_id', licence: 'licence_category_id' } as const;
+const SETTING_COLUMN = {
+  fuel: 'fuel_category_id',
+  maintenance: 'maintenance_category_id',
+  licence: 'licence_category_id',
+  rent: 'rent_category_id',
+} as const;
 
 /**
  * The money rules every fleet cost shares (migration 0161): the expense item of each kind of cost (fleet
@@ -64,6 +69,7 @@ export class FleetMoneyService {
       .leftJoin('treasury_categories as f', 'f.id', 's.fuel_category_id')
       .leftJoin('treasury_categories as m', 'm.id', 's.maintenance_category_id')
       .leftJoin('treasury_categories as l', 'l.id', 's.licence_category_id')
+      .leftJoin('treasury_categories as r', 'r.id', 's.rent_category_id')
       .select([
         's.fuel_category_id',
         'f.name as fuel_name',
@@ -71,6 +77,8 @@ export class FleetMoneyService {
         'm.name as maintenance_name',
         's.licence_category_id',
         'l.name as licence_name',
+        's.rent_category_id',
+        'r.name as rent_name',
       ])
       .where('s.id', '=', 1)
       .executeTakeFirst();
@@ -81,11 +89,13 @@ export class FleetMoneyService {
       maintenanceCategoryName: row?.maintenance_name ?? null,
       licenceCategoryId: row?.licence_category_id ?? null,
       licenceCategoryName: row?.licence_name ?? null,
+      rentCategoryId: row?.rent_category_id ?? null,
+      rentCategoryName: row?.rent_name ?? null,
     };
   }
 
   async updateSettings(db: Kysely<TenantDatabase>, input: UpdateFleetSettingsDto): Promise<FleetSettingsDto> {
-    const ids = [input.fuelCategoryId, input.maintenanceCategoryId, input.licenceCategoryId].filter((id): id is string => !!id);
+    const ids = [input.fuelCategoryId, input.maintenanceCategoryId, input.licenceCategoryId, input.rentCategoryId].filter((id): id is string => !!id);
     for (const id of ids) await this.expenseCategory(db, id);
     await db
       .insertInto('fleet_settings')
@@ -94,12 +104,14 @@ export class FleetMoneyService {
         fuel_category_id: input.fuelCategoryId ?? null,
         maintenance_category_id: input.maintenanceCategoryId ?? null,
         licence_category_id: input.licenceCategoryId ?? null,
+        rent_category_id: input.rentCategoryId ?? null,
       })
       .onConflict((oc) =>
         oc.column('id').doUpdateSet({
           ...(input.fuelCategoryId !== undefined ? { fuel_category_id: input.fuelCategoryId } : {}),
           ...(input.maintenanceCategoryId !== undefined ? { maintenance_category_id: input.maintenanceCategoryId } : {}),
           ...(input.licenceCategoryId !== undefined ? { licence_category_id: input.licenceCategoryId } : {}),
+          ...(input.rentCategoryId !== undefined ? { rent_category_id: input.rentCategoryId } : {}),
           updated_at: new Date(),
         }),
       )

@@ -60,6 +60,11 @@ const DOCUMENTS: Record<string, DocTable> = {
   // Migration 0161: a fill-up belongs to its vehicle's branch; a station's bill to the branch it was booked on.
   'vehicle-fuel-logs': { table: 'vehicle_fuel_logs', scope: 'branch' },
   'fleet-station-bills': { table: 'fleet_station_bills', scope: 'branch' },
+  // Migration 0162: a rent contract and its months belong to the vehicle's branch.
+  'vehicle-rent-contracts': { table: 'vehicle_rent_contracts', scope: 'branch' },
+  'vehicle-rent-charges': { table: 'vehicle_rent_charges', scope: 'branch' },
+  // Migration 0163: a trip belongs to its vehicle's branch.
+  'vehicle-trips': { table: 'vehicle_trips', scope: 'branch' },
 };
 
 const PRINT_TYPES: Record<string, string> = {
@@ -77,6 +82,7 @@ const PRINT_TYPES: Record<string, string> = {
   supplier_payment: 'supplier-payments',
   treasury_voucher: 'treasury-vouchers',
   journal_entry: 'journal-entries',
+  vehicle_trip: 'vehicle-trips',
 };
 
 /** Whole-company balance reports a branch-limited user can't open. */

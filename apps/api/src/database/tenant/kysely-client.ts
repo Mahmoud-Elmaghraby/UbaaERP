@@ -2202,6 +2202,8 @@ export interface FleetSettingsTable {
   fuel_category_id: string | null;
   maintenance_category_id: string | null;
   licence_category_id: string | null;
+  /** Migration 0162: the item a rented vehicle's monthly rent uses (default «إيجارات»). */
+  rent_category_id: Generated<string | null>;
   updated_at: Generated<Date>;
 }
 
@@ -2233,6 +2235,105 @@ export interface VehicleFuelLogsTable {
   void_reason: string | null;
   voided_by: string | null;
   voided_at: Date | null;
+}
+
+/** Migration 0162 — a rented vehicle's rent contract (VR-). status 'active' | 'paused' | 'ended'. */
+export interface VehicleRentContractsTable {
+  id: string;
+  number: string;
+  vehicle_id: string;
+  supplier_id: string;
+  branch_id: string;
+  currency: string;
+  start_date: string;
+  end_date: string | null;
+  monthly_amount_minor: string;
+  auto_post: Generated<boolean>;
+  status: Generated<string>;
+  return_date: string | null;
+  lessor_reference: string | null;
+  category_id: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0162 — a rent contract's history. */
+export interface VehicleRentContractEventsTable {
+  id: string;
+  contract_id: string;
+  kind: string;
+  effective_date: string;
+  amount_minor: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+/** Migration 0162 — one month's rent (RT-). status 'draft' | 'posted' | 'voided' | 'skipped'. */
+export interface VehicleRentChargesTable {
+  id: string;
+  number: string;
+  contract_id: string;
+  vehicle_id: string;
+  branch_id: string;
+  supplier_id: string;
+  due_date: string;
+  amount_minor: string;
+  currency: string;
+  category_id: string | null;
+  status: Generated<string>;
+  notes: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  posted_by: string | null;
+  posted_at: Date | null;
+  void_date: string | null;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: Date | null;
+}
+
+/** Migration 0163 — a vehicle trip (TR-). status 'planned' | 'out' | 'returned' | 'cancelled'. */
+export interface VehicleTripsTable {
+  id: string;
+  number: string;
+  vehicle_id: string;
+  branch_id: string;
+  trip_date: string;
+  driver_employee_id: string | null;
+  driver_name: string;
+  helper_employee_id: string | null;
+  helper_name: string | null;
+  sales_rep_id: string | null;
+  route: string | null;
+  purpose: string | null;
+  status: Generated<string>;
+  out_at: Date | null;
+  odometer_out: string | null;
+  in_at: Date | null;
+  odometer_in: string | null;
+  cancel_reason: string | null;
+  notes: string | null;
+  created_by: string | null;
+  out_by: string | null;
+  in_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/** Migration 0163 — a delivery note on a trip. result 'pending' | 'delivered' | 'returned'. */
+export interface VehicleTripDeliveriesTable {
+  id: string;
+  trip_id: string;
+  delivery_id: string;
+  sequence: number;
+  result: Generated<string>;
+  result_note: string | null;
+  marked_at: Date | null;
+  marked_by: string | null;
+  created_at: Generated<Date>;
 }
 
 /** Migration 0161 — a station's bill (SB-) grouping its on-account fill-ups. */
@@ -2355,6 +2456,11 @@ export interface TenantDatabase {
   fleet_settings: FleetSettingsTable;
   vehicle_fuel_logs: VehicleFuelLogsTable;
   fleet_station_bills: FleetStationBillsTable;
+  vehicle_rent_contracts: VehicleRentContractsTable;
+  vehicle_rent_contract_events: VehicleRentContractEventsTable;
+  vehicle_rent_charges: VehicleRentChargesTable;
+  vehicle_trips: VehicleTripsTable;
+  vehicle_trip_deliveries: VehicleTripDeliveriesTable;
   hr_loan_installments: HrLoanInstallmentsTable;
   hr_loan_repayments: HrLoanRepaymentsTable;
   hr_loan_settlements: HrLoanSettlementsTable;

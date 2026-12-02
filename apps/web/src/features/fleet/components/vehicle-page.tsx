@@ -46,6 +46,8 @@ import {
   useVehicle,
   useVehicleDrivers,
 } from '../api/queries';
+import { VehicleRentSection } from './rent';
+import { VehicleTripsSection } from './trips';
 import { AlertsTable, NONE, VehicleStatusBadge, fleetError, formatKm, todayIso } from './fleet-common';
 import { Field, VehicleFormDialog } from './vehicle-form-dialog';
 import { VehicleDocumentsSection } from './vehicle-documents';
@@ -86,6 +88,8 @@ export function VehiclePage() {
           <TabsTrigger value="documents">{t('fleet.tabs.documents')}</TabsTrigger>
           <TabsTrigger value="maintenance">{t('fleet.tabs.maintenance')}</TabsTrigger>
           <TabsTrigger value="fuel">{t('fleet.tabs.fuel')}</TabsTrigger>
+          {vehicle.ownership === 'rented' ? <TabsTrigger value="rent">{t('fleet.tabs.rent')}</TabsTrigger> : null}
+          <TabsTrigger value="trips">{t('fleet.tabs.trips')}</TabsTrigger>
           <TabsTrigger value="odometer">{t('fleet.tabs.odometer')}</TabsTrigger>
           <TabsTrigger value="attachments">{t('fleet.tabs.attachments')}</TabsTrigger>
         </TabsList>
@@ -132,6 +136,12 @@ export function VehiclePage() {
               <FuelLogsSection vehicleId={vehicle.id} />
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="rent">
+          <VehicleRentSection vehicle={vehicle} />
+        </TabsContent>
+        <TabsContent value="trips">
+          <VehicleTripsSection vehicle={vehicle} />
         </TabsContent>
         <TabsContent value="odometer">
           <Card>

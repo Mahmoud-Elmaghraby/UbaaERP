@@ -68,6 +68,7 @@ const SOURCE_ROUTES: Record<string, (id: string) => string> = {
   fleet_station_bill: () => '/fleet/station-bills',
   fleet_service: () => '/fleet/maintenance',
   fleet_document: () => '/fleet/documents',
+  fleet_rent_charge: () => '/fleet/rent',
 };
 
 /** /accounting/journal-entries/:id — one entry: header, lines with totals, and what can be done with it. */

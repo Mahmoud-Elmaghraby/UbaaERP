@@ -515,10 +515,15 @@ function FleetSettingsDialog({ open, onClose }: { open: boolean; onClose: () => 
   const { data: settings } = useFleetSettings();
   const { data: categories = [] } = useTreasuryCategories('expense');
   const save = useSaveFleetSettings();
-  const [form, setForm] = useState({ fuel: '', maintenance: '', licence: '' });
+  const [form, setForm] = useState({ fuel: '', maintenance: '', licence: '', rent: '' });
   useEffect(() => {
     if (open && settings) {
-      setForm({ fuel: settings.fuelCategoryId ?? '', maintenance: settings.maintenanceCategoryId ?? '', licence: settings.licenceCategoryId ?? '' });
+      setForm({
+        fuel: settings.fuelCategoryId ?? '',
+        maintenance: settings.maintenanceCategoryId ?? '',
+        licence: settings.licenceCategoryId ?? '',
+        rent: settings.rentCategoryId ?? '',
+      });
     }
   }, [open, settings]);
   const active = categories.filter((c) => c.isActive);
@@ -529,6 +534,7 @@ function FleetSettingsDialog({ open, onClose }: { open: boolean; onClose: () => 
         ...(form.fuel ? { fuelCategoryId: form.fuel } : {}),
         ...(form.maintenance ? { maintenanceCategoryId: form.maintenance } : {}),
         ...(form.licence ? { licenceCategoryId: form.licence } : {}),
+        ...(form.rent ? { rentCategoryId: form.rent } : {}),
       });
       toast.success(t('fleet.form.saved'));
       onClose();
@@ -564,6 +570,7 @@ function FleetSettingsDialog({ open, onClose }: { open: boolean; onClose: () => 
         {picker('fuel', t('fleet.costs.fuelCategory'))}
         {picker('maintenance', t('fleet.costs.maintenanceCategory'))}
         {picker('licence', t('fleet.costs.licenceCategory'))}
+        {picker('rent', t('fleet.costs.rentCategory'))}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel')}

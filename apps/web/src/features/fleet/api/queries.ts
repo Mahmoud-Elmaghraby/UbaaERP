@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  CreateRentContractDto,
+  GenerateRentChargesResultDto,
+  RentChargeDto,
+  RentContractChangeDto,
+  RentContractDto,
+  UpdateRentChargeDto,
+  UpdateRentContractDto,
+  VehicleCostReportDto,
   AssignVehicleDriverDto,
   CreateFleetStationBillDto,
   CreateVehicleFuelLogDto,
@@ -30,6 +38,12 @@ import type {
   VehicleServicePlanDto,
   VehicleServiceRecordDto,
   VehicleServiceTypeDto,
+  CreateVehicleTripDto,
+  MarkTripDeliveryDto,
+  TripDeliveryCandidateDto,
+  TripOutDto,
+  TripReturnDto,
+  VehicleTripDto,
 } from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../../lib/api-client';
@@ -215,4 +229,104 @@ export function useSaveFleetSettings() {
 
 export function useVoidDocumentPayment() {
   return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<VehicleDocumentDto>(`/vehicle-documents/${id}/void-payment`, input));
+}
+
+// ── rent (migration 0162) ──
+
+export function useRentContracts(params: { vehicleId?: string; supplierId?: string; status?: string } = {}) {
+  return useQuery({ queryKey: ['fleet', 'rent-contracts', params], queryFn: () => apiGet<RentContractDto[]>(`/vehicle-rent-contracts${query(params)}`) });
+}
+
+export function useRentContract(id: string | null | undefined) {
+  return useQuery({ queryKey: ['fleet', 'rent-contract', id], queryFn: () => apiGet<RentContractDto>(`/vehicle-rent-contracts/${id}`), enabled: Boolean(id) });
+}
+
+export function useSaveRentContract() {
+  return useFleetMutation(({ id, input }: { id?: string; input: CreateRentContractDto | UpdateRentContractDto }) =>
+    id ? apiPatch<RentContractDto>(`/vehicle-rent-contracts/${id}`, input) : apiPost<RentContractDto>('/vehicle-rent-contracts', input),
+  );
+}
+
+export function useChangeRentContract() {
+  return useFleetMutation(({ id, input }: { id: string; input: RentContractChangeDto }) => apiPost<RentContractDto>(`/vehicle-rent-contracts/${id}/changes`, input));
+}
+
+export function useGenerateRent() {
+  return useFleetMutation(() => apiPost<GenerateRentChargesResultDto>('/vehicle-rent-contracts/generate', {}));
+}
+
+export function useRentCharges(params: { vehicleId?: string; contractId?: string; status?: string; from?: string; to?: string } = {}) {
+  return useQuery({ queryKey: ['fleet', 'rent-charges', params], queryFn: () => apiGet<RentChargeDto[]>(`/vehicle-rent-charges${query(params)}`) });
+}
+
+export function useUpdateRentCharge() {
+  return useFleetMutation(({ id, input }: { id: string; input: UpdateRentChargeDto }) => apiPatch<RentChargeDto>(`/vehicle-rent-charges/${id}`, input));
+}
+
+export function usePostRentCharges() {
+  return useFleetMutation((ids: string[]) => apiPost<RentChargeDto[]>('/vehicle-rent-charges/post', { ids }));
+}
+
+export function useSkipRentCharge() {
+  return useFleetMutation(({ id, notes }: { id: string; notes?: string | null }) => apiPost<RentChargeDto>(`/vehicle-rent-charges/${id}/skip`, { notes: notes ?? null }));
+}
+
+export function useVoidRentCharge() {
+  return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<RentChargeDto>(`/vehicle-rent-charges/${id}/void`, input));
+}
+
+export function useVehicleCostReport(params: { from: string; to: string; vehicleId?: string; branchId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['fleet', 'cost-report', params],
+    queryFn: () => apiGet<VehicleCostReportDto>(`/fleet-cost-report${query(params)}`),
+    enabled: enabled && Boolean(params.from && params.to),
+  });
+}
+
+// ── trips (migration 0163) ──
+
+export function useTrips(params: { vehicleId?: string; status?: string; from?: string; to?: string } = {}) {
+  return useQuery({ queryKey: ['fleet', 'trips', params], queryFn: () => apiGet<VehicleTripDto[]>(`/vehicle-trips${query(params)}`) });
+}
+
+export function useTrip(id: string | null | undefined) {
+  return useQuery({ queryKey: ['fleet', 'trip', id], queryFn: () => apiGet<VehicleTripDto>(`/vehicle-trips/${id}`), enabled: Boolean(id) });
+}
+
+export function useTripDeliveryCandidates(vehicleId: string, search: string) {
+  return useQuery({
+    queryKey: ['fleet', 'trip-candidates', vehicleId, search],
+    queryFn: () => apiGet<TripDeliveryCandidateDto[]>(`/vehicle-trips/delivery-candidates${query({ vehicleId, search })}`),
+    enabled: Boolean(vehicleId),
+  });
+}
+
+export function useCreateTrip() {
+  return useFleetMutation((input: CreateVehicleTripDto) => apiPost<VehicleTripDto>('/vehicle-trips', input));
+}
+
+export function useTakeTripOut() {
+  return useFleetMutation(({ id, input }: { id: string; input: TripOutDto }) => apiPost<VehicleTripDto>(`/vehicle-trips/${id}/out`, input));
+}
+
+export function useReturnTrip() {
+  return useFleetMutation(({ id, input }: { id: string; input: TripReturnDto }) => apiPost<VehicleTripDto>(`/vehicle-trips/${id}/return`, input));
+}
+
+export function useCancelTrip() {
+  return useFleetMutation(({ id, reason }: { id: string; reason: string }) => apiPost<VehicleTripDto>(`/vehicle-trips/${id}/cancel`, { reason }));
+}
+
+export function useAddTripDeliveries() {
+  return useFleetMutation(({ id, deliveryIds }: { id: string; deliveryIds: string[] }) => apiPost<VehicleTripDto>(`/vehicle-trips/${id}/deliveries`, { deliveryIds }));
+}
+
+export function useRemoveTripDelivery() {
+  return useFleetMutation(({ id, deliveryId }: { id: string; deliveryId: string }) => apiDelete<VehicleTripDto>(`/vehicle-trips/${id}/deliveries/${deliveryId}`));
+}
+
+export function useMarkTripDelivery() {
+  return useFleetMutation(({ id, deliveryId, input }: { id: string; deliveryId: string; input: MarkTripDeliveryDto }) =>
+    apiPost<VehicleTripDto>(`/vehicle-trips/${id}/deliveries/${deliveryId}/mark`, input),
+  );
 }

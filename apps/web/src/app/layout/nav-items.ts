@@ -180,6 +180,10 @@ export const NAV_GROUPS: NavGroup[] = [
           // Migration 0161: the money side.
           { to: '/fleet/fuel', labelKey: 'fleet.fuel.title' },
           { to: '/fleet/station-bills', labelKey: 'fleet.bills.title', permission: [FLEET.view, FLEET.manage, FLEET.servicesManage] },
+          // Migration 0162: rented vehicles' rent, cost per vehicle.
+          { to: '/fleet/rent', labelKey: 'fleet.rent.title', permission: [FLEET.view, FLEET.manage, FLEET.servicesManage] },
+          { to: '/fleet/costs', labelKey: 'fleet.costReport.title', permission: [FLEET.view, FLEET.manage, FLEET.servicesManage] },
+          { to: '/fleet/trips', labelKey: 'fleet.trips.title' },
           { to: '/fleet/service-types', labelKey: 'fleet.serviceTypes.title', section: 'settings', permission: FLEET.manage },
         ],
       },

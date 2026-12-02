@@ -10,12 +10,13 @@
  * 'fleet.cost.voided' → Accounting mirrors that entry on the void date (the payables line keeps its supplier,
  *   so the supplier's statement is reversed too).
  *
- * A fill-up on account posts nothing by itself: its station's bill does.
+ * A fill-up on account posts nothing by itself: its station's bill does. A rented vehicle's month (migration 0162,
+ * 'rent_charge') posts Dr the rent item on the vehicle's cost centre / Cr payables naming the lessor.
  */
 export const FLEET_COST_POSTED = 'fleet.cost.posted';
 export const FLEET_COST_VOIDED = 'fleet.cost.voided';
 
-export type FleetCostDocument = 'fuel_log' | 'station_bill' | 'service' | 'document';
+export type FleetCostDocument = 'fuel_log' | 'station_bill' | 'service' | 'document' | 'rent_charge';
 
 /** sourceReferenceType of each document's entry (the mirror is '<type>:void'). */
 export const FLEET_COST_SOURCE_TYPES: Record<FleetCostDocument, string> = {
@@ -23,6 +24,7 @@ export const FLEET_COST_SOURCE_TYPES: Record<FleetCostDocument, string> = {
   station_bill: 'fleet_station_bill',
   service: 'fleet_service',
   document: 'fleet_document',
+  rent_charge: 'fleet_rent_charge',
 };
 
 /** Outbox entityType of each document. */
@@ -31,6 +33,7 @@ export const FLEET_COST_ENTITY_TYPES: Record<FleetCostDocument, string> = {
   station_bill: 'fleet_station_bill',
   service: 'vehicle_service',
   document: 'vehicle_document',
+  rent_charge: 'vehicle_rent_charge',
 };
 
 export type FleetCostCredit = { kind: 'treasury'; treasuryId: string } | { kind: 'supplier'; supplierId: string };

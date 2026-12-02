@@ -38,6 +38,11 @@ export const DEFAULT_DOCUMENT_NUMBERING: Record<string, { prefix: string; paddin
   /** Migration 0161: fill-ups and stations' bills. */
   vehicle_fuel_log: { prefix: 'FL-', paddingLength: 5 },
   fleet_station_bill: { prefix: 'SB-', paddingLength: 5 },
+  /** Migration 0162: rented vehicles' contracts and their monthly charges. */
+  fleet_rent_contract: { prefix: 'VR-', paddingLength: 5 },
+  fleet_rent_charge: { prefix: 'RT-', paddingLength: 5 },
+  /** Migration 0163: vehicle trips. */
+  vehicle_trip: { prefix: 'TR-', paddingLength: 5 },
   customer_refund: { prefix: 'RFD-', paddingLength: 5 },
   financial_credit_note: { prefix: 'FCN-', paddingLength: 5 },
   // Purchases

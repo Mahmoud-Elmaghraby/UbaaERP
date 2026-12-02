@@ -1,0 +1,203 @@
+import { z } from 'zod';
+import { moneySchema } from '../inventory/money.contract';
+
+/**
+ * Light fleet, part 3a (migration 0162 — owner's design 2026-11-30): a rented vehicle's rent contract (VR-), the
+ * monthly rent charges it makes (RT-, a draft for review unless the contract auto-posts), and the cost per vehicle
+ * report (the ledger by each vehicle's cost centre, per km).
+ */
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected an ISO date (YYYY-MM-DD)');
+const positiveMinor = z.string().regex(/^[1-9]\d*$/, 'must be a positive integer string (minor units)');
+const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
+
+export const rentContractStatusSchema = z.enum(['active', 'paused', 'ended']);
+export type RentContractStatusDto = z.infer<typeof rentContractStatusSchema>;
+
+export const rentContractEventKindSchema = z.enum(['created', 'amount_changed', 'paused', 'resumed', 'ended', 'auto_post_on', 'auto_post_off']);
+export type RentContractEventKindDto = z.infer<typeof rentContractEventKindSchema>;
+
+export const rentChargeStatusSchema = z.enum(['draft', 'posted', 'voided', 'skipped']);
+export type RentChargeStatusDto = z.infer<typeof rentChargeStatusSchema>;
+
+// ── contract (VR-) ──────────────────────────────────────────────────────────
+
+export const rentContractEventSchema = z.object({
+  id: z.string().uuid(),
+  kind: rentContractEventKindSchema,
+  effectiveDate: isoDate,
+  amountMinorUnits: z.string().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.coerce.date(),
+});
+export type RentContractEventDto = z.infer<typeof rentContractEventSchema>;
+
+export const rentChargeSchema = z.object({
+  id: z.string().uuid(),
+  number: z.string(),
+  contractId: z.string().uuid(),
+  contractNumber: z.string(),
+  vehicleId: z.string().uuid(),
+  vehiclePlate: z.string(),
+  branchId: z.string().uuid(),
+  supplierId: z.string().uuid(),
+  supplierName: z.string(),
+  dueDate: isoDate,
+  amount: moneySchema,
+  status: rentChargeStatusSchema,
+  notes: z.string().nullable(),
+  postedAt: z.coerce.date().nullable(),
+  voidDate: isoDate.nullable(),
+  voidReason: z.string().nullable(),
+});
+export type RentChargeDto = z.infer<typeof rentChargeSchema>;
+
+export const rentContractSchema = z.object({
+  id: z.string().uuid(),
+  number: z.string(),
+  vehicleId: z.string().uuid(),
+  vehiclePlate: z.string(),
+  supplierId: z.string().uuid(),
+  supplierName: z.string(),
+  branchId: z.string().uuid(),
+  startDate: isoDate,
+  endDate: isoDate.nullable(),
+  monthlyAmount: moneySchema,
+  autoPost: z.boolean(),
+  status: rentContractStatusSchema,
+  returnDate: isoDate.nullable(),
+  lessorReference: z.string().nullable(),
+  categoryId: z.string().uuid().nullable(),
+  categoryName: z.string().nullable(),
+  notes: z.string().nullable(),
+  /** The next month's due date while the contract is running (null when paused / ended / past its end). */
+  nextDueDate: isoDate.nullable(),
+  createdAt: z.coerce.date(),
+  /** Only on a single contract. */
+  events: z.array(rentContractEventSchema).optional(),
+  charges: z.array(rentChargeSchema).optional(),
+});
+export type RentContractDto = z.infer<typeof rentContractSchema>;
+
+export const createRentContractSchema = z.object({
+  vehicleId: z.string().uuid(),
+  supplierId: z.string().uuid(),
+  startDate: isoDate,
+  endDate: isoDate.nullable().optional(),
+  monthlyAmountMinorUnits: positiveMinor,
+  autoPost: z.boolean().optional(),
+  lessorReference: optionalText(120),
+  categoryId: z.string().uuid().nullable().optional(),
+  notes: optionalText(1000),
+});
+export type CreateRentContractDto = z.infer<typeof createRentContractSchema>;
+
+/** What may change without touching the schedule. */
+export const updateRentContractSchema = z
+  .object({
+    endDate: isoDate.nullable(),
+    lessorReference: optionalText(120),
+    notes: optionalText(1000),
+  })
+  .partial();
+export type UpdateRentContractDto = z.infer<typeof updateRentContractSchema>;
+
+/**
+ * A change from a given date: a new amount (from the month due on / after the date), a pause, a resume, the vehicle's
+ * return (ends the contract) or switching auto-post. Months already posted on / after the date must be voided first.
+ */
+export const rentContractChangeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('amount_changed'), effectiveDate: isoDate, amountMinorUnits: positiveMinor, notes: optionalText(500) }),
+  z.object({ kind: z.literal('paused'), effectiveDate: isoDate, notes: optionalText(500) }),
+  z.object({ kind: z.literal('resumed'), effectiveDate: isoDate, notes: optionalText(500) }),
+  z.object({ kind: z.literal('ended'), effectiveDate: isoDate, notes: optionalText(500) }),
+  z.object({ kind: z.literal('auto_post'), autoPost: z.boolean(), notes: optionalText(500) }),
+]);
+export type RentContractChangeDto = z.infer<typeof rentContractChangeSchema>;
+
+export const rentContractQuerySchema = z.object({
+  vehicleId: z.string().uuid().optional(),
+  supplierId: z.string().uuid().optional(),
+  status: rentContractStatusSchema.optional(),
+});
+export type RentContractQueryDto = z.infer<typeof rentContractQuerySchema>;
+
+// ── charges (RT-) ───────────────────────────────────────────────────────────
+
+export const rentChargeQuerySchema = z.object({
+  vehicleId: z.string().uuid().optional(),
+  contractId: z.string().uuid().optional(),
+  status: rentChargeStatusSchema.optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+});
+export type RentChargeQueryDto = z.infer<typeof rentChargeQuerySchema>;
+
+/** A draft month before posting: the amount (e.g. a part month) and a note. */
+export const updateRentChargeSchema = z
+  .object({
+    amountMinorUnits: positiveMinor,
+    notes: optionalText(500),
+  })
+  .partial();
+export type UpdateRentChargeDto = z.infer<typeof updateRentChargeSchema>;
+
+export const postRentChargesSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(200),
+});
+export type PostRentChargesDto = z.infer<typeof postRentChargesSchema>;
+
+export const generateRentChargesResultSchema = z.object({
+  made: z.number().int(),
+  posted: z.number().int(),
+});
+export type GenerateRentChargesResultDto = z.infer<typeof generateRentChargesResultSchema>;
+
+// ── cost per vehicle ────────────────────────────────────────────────────────
+
+export const vehicleCostKindSchema = z.enum(['fuel', 'maintenance', 'licence', 'rent', 'depreciation', 'other']);
+export type VehicleCostKindDto = z.infer<typeof vehicleCostKindSchema>;
+
+export const vehicleCostReportQuerySchema = z.object({
+  from: isoDate,
+  to: isoDate,
+  vehicleId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
+});
+export type VehicleCostReportQueryDto = z.infer<typeof vehicleCostReportQuerySchema>;
+
+export const vehicleCostRowSchema = z.object({
+  vehicleId: z.string().uuid(),
+  vehicleCode: z.string(),
+  vehiclePlate: z.string(),
+  ownership: z.enum(['owned', 'rented']),
+  branchId: z.string().uuid(),
+  /** Minor units per kind, from posted ledger lines on the vehicle's cost centre (expense accounts, net of reversals). */
+  costs: z.record(vehicleCostKindSchema, z.string()),
+  totalMinorUnits: z.string(),
+  /** Km driven in the period from the odometer log (null with fewer than two readings). */
+  km: z.number().nullable(),
+  costPerKmMinorUnits: z.string().nullable(),
+  liters: z.number(),
+  litersPer100Km: z.number().nullable(),
+  /** Each account behind the figures, for the drill-down. */
+  accounts: z.array(
+    z.object({
+      accountId: z.string().uuid(),
+      accountCode: z.string(),
+      accountName: z.string(),
+      kind: vehicleCostKindSchema,
+      amountMinorUnits: z.string(),
+    }),
+  ),
+});
+export type VehicleCostRowDto = z.infer<typeof vehicleCostRowSchema>;
+
+export const vehicleCostReportSchema = z.object({
+  from: isoDate,
+  to: isoDate,
+  currency: z.string(),
+  rows: z.array(vehicleCostRowSchema),
+  totals: z.record(vehicleCostKindSchema, z.string()),
+  totalMinorUnits: z.string(),
+});
+export type VehicleCostReportDto = z.infer<typeof vehicleCostReportSchema>;

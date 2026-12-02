@@ -25,6 +25,15 @@ const FuelPage = lazy(() =>
 const StationBillsPage = lazy(() =>
   import("./components").then((m) => ({ default: m.StationBillsPage })),
 );
+const RentPage = lazy(() =>
+  import("./components").then((m) => ({ default: m.RentPage })),
+);
+const VehicleCostsPage = lazy(() =>
+  import("./components").then((m) => ({ default: m.VehicleCostsPage })),
+);
+const TripsPage = lazy(() =>
+  import("./components").then((m) => ({ default: m.TripsPage })),
+);
 
 /** Light fleet (migrations 0160 / 0161): vehicles, renewals, maintenance, alerts, fuel, stations' bills. */
 export const fleetRoutes: RouteObject[] = [
@@ -40,6 +49,11 @@ export const fleetRoutes: RouteObject[] = [
       { path: "service-types", element: <ServiceTypesPage /> },
       { path: "fuel", element: <FuelPage /> },
       { path: "station-bills", element: <StationBillsPage /> },
+      // Migration 0162: rent of rented vehicles, cost per vehicle.
+      { path: "rent", element: <RentPage /> },
+      { path: "costs", element: <VehicleCostsPage /> },
+      // Migration 0163: trips.
+      { path: "trips", element: <TripsPage /> },
     ],
   },
 ];
