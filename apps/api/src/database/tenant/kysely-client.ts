@@ -147,7 +147,7 @@ export interface UsersTable {
   // design totp_secret_encrypted/totp_enabled together encode.
   totp_secret_encrypted: string | null;
   totp_enabled: boolean;
-  /** Migration 0113 — a supervisor's POS approval PIN (bcrypt). */
+  /** Migration 0113 — a supervisor's POS approval PIN (scrypt; older ones bcrypt — shared/auth/password-hash.ts). */
   pos_pin_hash: Generated<string | null>;
   /** Migration 0155 (gap #101): the user's own default treasury. */
   default_treasury_id: Generated<string | null>;

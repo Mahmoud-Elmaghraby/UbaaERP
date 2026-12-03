@@ -10,8 +10,8 @@ import type { AccountActionToken } from '../../domain/account-action-token.entit
 import { AuthenticationError, NotFoundError } from '../errors';
 import { AccountAccessService } from './account-access.service';
 
-jest.mock('bcryptjs', () => ({ hash: jest.fn(async (plain: string) => `hashed:${plain}`) }));
-import * as bcrypt from 'bcryptjs';
+jest.mock('../../../../shared/auth/password-hash', () => ({ hashSecret: jest.fn(async (plain: string) => `hashed:${plain}`) }));
+import { hashSecret } from '../../../../shared/auth/password-hash';
 
 const FAKE_DB = {} as Kysely<TenantDatabase>;
 
@@ -156,7 +156,7 @@ describe('AccountAccessService', () => {
 
       await service.consumeToken(FAKE_DB, 'some-token', 'NewPassword123');
 
-      expect(bcrypt.hash).toHaveBeenCalledWith('NewPassword123', 12);
+      expect(hashSecret).toHaveBeenCalledWith('NewPassword123');
       expect(users.updatePasswordHash).toHaveBeenCalledWith(FAKE_DB, 'user-9', 'hashed:NewPassword123');
       expect(tokens.markUsed).toHaveBeenCalledWith(FAKE_DB, 'token-9');
       expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith(FAKE_DB, 'user-9');

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
+import { verifySecret } from '../../../../shared/auth/password-hash';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
@@ -19,7 +19,7 @@ function hashBackupCode(code: string): string {
   // a fast SHA-256 lookup hash is appropriate here, the same reasoning
   // already used for refresh_tokens/account_action_tokens (unlike
   // passwords, there is no low-entropy-guessing risk a slow hash like
-  // bcrypt would mitigate).
+  // scrypt would mitigate).
   return createHash('sha256').update(code).digest('hex');
 }
 
@@ -156,7 +156,7 @@ export class TwoFactorService {
     const authRecord = await this.users.findByEmailForAuth(db, user.email);
     if (!authRecord) throw entityNotFound('USER', userId);
 
-    const matches = await bcrypt.compare(currentPassword, authRecord.passwordHash);
+    const { matches } = await verifySecret(currentPassword, authRecord.passwordHash);
     if (!matches) {
       throw new ConflictError('Current password is incorrect.', {
         code: 'USER.CURRENT_PASSWORD_INCORRECT',
@@ -181,7 +181,7 @@ export class TwoFactorService {
    * backup code ("I lost my phone"). Returns false rather than throwing
    * on any failure; AuthService decides what that means for the login
    * attempt and audits it accordingly, the same separation already used
-   * for AuthService.login()'s own bcrypt.compare() check.
+   * for AuthService.login()'s own password check.
    */
   async verifyLoginCode(db: Kysely<TenantDatabase>, userId: string, code: string): Promise<boolean> {
     const state = await this.users.getTotpState(db, userId);

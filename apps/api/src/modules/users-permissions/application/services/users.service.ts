@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
@@ -11,8 +10,8 @@ import { ConflictError, isPostgresUniqueViolation } from '../errors';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
 import { BusinessRuleError } from '../../../../shared/errors/domain-errors';
 import { OWNER_ROLE_ID } from '../../../../database/tenant/well-known-ids';
+import { hashSecret, verifySecret } from '../../../../shared/auth/password-hash';
 
-const BCRYPT_ROUNDS = 12;
 const MIN_PASSWORD_LENGTH = 8;
 
 @Injectable()
@@ -88,7 +87,7 @@ export class UsersService {
     }
 
     const email = input.email.trim().toLowerCase();
-    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const passwordHash = await hashSecret(input.password);
 
     try {
       const user = await this.repository.create(db, {
@@ -230,7 +229,7 @@ export class UsersService {
     if (!user) throw entityNotFound('USER', targetUserId);
     await this.assertMayManage(db, user, actingUserId);
 
-    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    const passwordHash = await hashSecret(newPassword);
     await this.repository.updatePasswordHash(db, targetUserId, passwordHash);
     await this.refreshTokens.revokeAllForUser(db, targetUserId);
     await this.auditLogs.record(db, {
@@ -274,14 +273,14 @@ export class UsersService {
     const authRecord = await this.repository.findByEmailForAuth(db, user.email);
     if (!authRecord) throw entityNotFound('USER', userId);
 
-    const matches = await bcrypt.compare(currentPassword, authRecord.passwordHash);
+    const { matches } = await verifySecret(currentPassword, authRecord.passwordHash);
     if (!matches) {
       throw new ConflictError('Current password is incorrect.', {
         code: 'USER.CURRENT_PASSWORD_INCORRECT',
       });
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    const passwordHash = await hashSecret(newPassword);
     await this.repository.updatePasswordHash(db, userId, passwordHash);
     await this.auditLogs.record(db, {
       userId,

@@ -8,8 +8,8 @@ import type { TotpService } from './totp.service';
 import { AuthenticationError, ConflictError, NotFoundError } from '../errors';
 import { TwoFactorService } from './two-factor.service';
 
-jest.mock('bcryptjs', () => ({ compare: jest.fn() }));
-import * as bcrypt from 'bcryptjs';
+jest.mock('../../../../shared/auth/password-hash', () => ({ verifySecret: jest.fn(), hashSecret: jest.fn(async (plain: string) => `rehashed:${plain}`) }));
+import { verifySecret } from '../../../../shared/auth/password-hash';
 
 const FAKE_DB = {} as Kysely<TenantDatabase>;
 
@@ -161,7 +161,7 @@ describe('TwoFactorService', () => {
     it('rejects an incorrect password without touching TOTP state', async () => {
       users.findById.mockResolvedValue(makeAuthUser());
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: false, needsRehash: false });
 
       await expect(service.disable(FAKE_DB, 'user-1', 'wrong')).rejects.toThrow(ConflictError);
       expect(users.disableTotp).not.toHaveBeenCalled();
@@ -171,7 +171,7 @@ describe('TwoFactorService', () => {
     it('disables TOTP, deletes backup codes, and audits on a correct password', async () => {
       users.findById.mockResolvedValue(makeAuthUser());
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
 
       await service.disable(FAKE_DB, 'user-1', 'correct');
 

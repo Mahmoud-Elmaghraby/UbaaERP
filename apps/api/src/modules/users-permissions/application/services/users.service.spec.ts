@@ -10,11 +10,11 @@ import { ConflictError, NotFoundError } from '../errors';
 import { UsersService } from './users.service';
 import { OWNER_ROLE_ID } from '../../../../database/tenant/well-known-ids';
 
-jest.mock('bcryptjs', () => ({
-  hash: jest.fn(async (plain: string) => `hashed:${plain}`),
-  compare: jest.fn(async (plain: string, hash: string) => hash === `hashed:${plain}`),
+jest.mock('../../../../shared/auth/password-hash', () => ({
+  hashSecret: jest.fn(async (plain: string) => `hashed:${plain}`),
+  verifySecret: jest.fn(async (plain: string, hash: string) => ({ matches: hash === `hashed:${plain}`, needsRehash: false })),
 }));
-import * as bcrypt from 'bcryptjs';
+import { hashSecret } from '../../../../shared/auth/password-hash';
 
 const FAKE_DB = {} as Kysely<TenantDatabase>;
 
@@ -251,7 +251,7 @@ describe('UsersService', () => {
 
       await service.changeOwnPassword(FAKE_DB, 'user-1', 'realpassword', 'newlongpassword');
 
-      expect(bcrypt.hash).toHaveBeenCalledWith('newlongpassword', 12);
+      expect(hashSecret).toHaveBeenCalledWith('newlongpassword');
       expect(repository.updatePasswordHash).toHaveBeenCalledWith(FAKE_DB, 'user-1', 'hashed:newlongpassword');
       expect(auditLogs.record).toHaveBeenCalledWith(
         FAKE_DB,
@@ -337,7 +337,7 @@ describe('UsersService', () => {
   describe('setPassword()', () => {
     it('hashes the new password, signs the user out everywhere and audits it', async () => {
       repository.findById.mockImplementation((_db, id) => Promise.resolve(makeUser({ id })));
-      (bcrypt.hash as jest.Mock).mockResolvedValue('new-hash');
+      (hashSecret as jest.Mock).mockResolvedValue('new-hash');
       await service.setPassword(FAKE_DB, 'user-2', 'NewPassw0rd', 'actor-1');
       expect(repository.updatePasswordHash).toHaveBeenCalledWith(FAKE_DB, 'user-2', 'new-hash');
       expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith(FAKE_DB, 'user-2');

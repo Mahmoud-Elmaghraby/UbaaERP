@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcryptjs';
+import { hashSecret, verifySecret } from '../../../../shared/auth/password-hash';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { JwtAccessPayload } from '../../../../shared/auth/jwt-payload.type';
@@ -120,7 +120,7 @@ export class AuthService {
       });
       throw lockedError(lockedUntil);
     }
-    const matches = await bcrypt.compare(password, user.passwordHash);
+    const { matches, needsRehash } = await verifySecret(password, user.passwordHash);
     if (!matches) {
       await this.auditLogs.record(db, {
         userId: user.id,
@@ -143,6 +143,8 @@ export class AuthService {
       }
       throw new AuthenticationError('Invalid email or password.', { code: 'AUTH.INVALID_CREDENTIALS' });
     }
+    // An old bcrypt hash (or one with older scrypt parameters) is replaced now that the password is known (W2).
+    if (needsRehash) await this.users.updatePasswordHash(db, user.id, await hashSecret(password));
 
     if (user.totpEnabled) {
       // Correct password proven, but no session yet — a second factor

@@ -1,8 +1,8 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import type { Kysely } from 'kysely';
-import * as bcrypt from 'bcryptjs';
 import type { TenantDatabase } from '../../database/tenant/kysely-client';
 import { BusinessRuleError } from '../errors/domain-errors';
+import { findMatchingSecret, hashSecret } from './password-hash';
 
 export const SUPERVISE_PERMISSION = 'pos.supervise';
 
@@ -84,11 +84,11 @@ export class SupervisorApprovalService {
       .where('u.is_active', '=', true)
       .where('u.pos_pin_hash', 'is not', null)
       .execute();
-    for (const supervisor of supervisors) {
-      if (supervisor.pos_pin_hash && (await bcrypt.compare(pin, supervisor.pos_pin_hash))) {
-        this.failures.delete(key);
-        return supervisor.id;
-      }
+    // Checked in parallel on the thread pool (W2), not one after another on the event loop.
+    const match = await findMatchingSecret(pin, supervisors.map((s) => ({ id: s.id, hash: s.pos_pin_hash })));
+    if (match) {
+      this.failures.delete(key);
+      return match.id;
     }
     const count = state && state.until > Date.now() ? state.count + 1 : 1;
     this.failures.set(key, { count, until: Date.now() + LOCK_MS });
@@ -104,7 +104,7 @@ export function assertValidPin(pin: string): void {
 }
 
 export function hashPin(pin: string): Promise<string> {
-  return bcrypt.hash(pin, 10);
+  return hashSecret(pin);
 }
 
 @Global()

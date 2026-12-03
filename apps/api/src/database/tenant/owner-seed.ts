@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import * as bcrypt from 'bcryptjs';
 import type { Kysely } from 'kysely';
 import { createTenantKyselyClient, type TenantDatabase } from './kysely-client';
 import { OWNER_ROLE_ID } from './well-known-ids';
-
-const BCRYPT_ROUNDS = 12;
+import { hashSecret } from '../../shared/auth/password-hash';
 
 export interface SeedOwnerInput {
   schemaName: string;
@@ -47,7 +45,7 @@ export async function insertOwnerUser(
   db: Kysely<TenantDatabase>,
   input: Omit<SeedOwnerInput, 'schemaName'>,
 ): Promise<SeedOwnerResult> {
-  const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+  const passwordHash = await hashSecret(input.password);
   const row = await db
     .insertInto('users')
     .values({

@@ -18,8 +18,8 @@ import { AuthService, type MfaChallenge } from './auth.service';
 import { LoginLockoutService } from './login-lockout.service';
 import type { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
 
-jest.mock('bcryptjs', () => ({ compare: jest.fn() }));
-import * as bcrypt from 'bcryptjs';
+jest.mock('../../../../shared/auth/password-hash', () => ({ verifySecret: jest.fn(), hashSecret: jest.fn(async (plain: string) => `rehashed:${plain}`) }));
+import { verifySecret } from '../../../../shared/auth/password-hash';
 
 const FAKE_DB = {} as Kysely<TenantDatabase>;
 const TEST_JWT_SECRET = 'unit-test-only-secret';
@@ -98,7 +98,7 @@ describe('AuthService', () => {
     } as unknown as jest.Mocked<TenantFeatureTogglesRepository>;
     // A real JwtService (not a mock) — signing/verifying a real token is
     // the whole point of testing this service; only the repositories and
-    // bcrypt are faked.
+    // the password hash are faked.
     jwtService = new JwtService({ secret: TEST_JWT_SECRET, signOptions: { expiresIn: '15m' } });
     service = new AuthService(
       jwtService,
@@ -115,13 +115,13 @@ describe('AuthService', () => {
   });
 
   describe('login()', () => {
-    it('rejects when no user exists for the email, without calling bcrypt.compare', async () => {
+    it('rejects when no user exists for the email, without checking the password', async () => {
       users.findByEmailForAuth.mockResolvedValue(null);
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'whatever')).rejects.toThrow(
         AuthenticationError,
       );
-      expect(bcrypt.compare).not.toHaveBeenCalled();
+      expect(verifySecret).not.toHaveBeenCalled();
     });
 
     it('audits an "auth.login_failed" entry (userId null, reason not_found) for an unknown email', async () => {
@@ -140,13 +140,13 @@ describe('AuthService', () => {
       );
     });
 
-    it('rejects an inactive user without calling bcrypt.compare', async () => {
+    it('rejects an inactive user without checking the password', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser({ isActive: false }));
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'whatever')).rejects.toThrow(
         AuthenticationError,
       );
-      expect(bcrypt.compare).not.toHaveBeenCalled();
+      expect(verifySecret).not.toHaveBeenCalled();
     });
 
     it('audits an "auth.login_failed" entry (reason inactive) for a deactivated user', async () => {
@@ -167,7 +167,7 @@ describe('AuthService', () => {
 
     it('rejects a wrong password and never issues a refresh token', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: false, needsRehash: false });
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'wrong')).rejects.toThrow(
         AuthenticationError,
@@ -177,7 +177,7 @@ describe('AuthService', () => {
 
     it('audits an "auth.login_failed" entry (reason wrong_password) for a bad password', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: false, needsRehash: false });
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'wrong')).rejects.toThrow(
         AuthenticationError,
@@ -194,7 +194,7 @@ describe('AuthService', () => {
 
     it('normalizes the email (trim + lowercase) before looking the user up', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(makeRole());
 
       await service.login(FAKE_DB, 'acme', '  Owner@Example.com  ', 'correct');
@@ -202,9 +202,29 @@ describe('AuthService', () => {
       expect(users.findByEmailForAuth).toHaveBeenCalledWith(FAKE_DB, 'owner@example.com');
     });
 
+    it('replaces an old (bcrypt) hash with a new one once the password is proven (W2)', async () => {
+      users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: true });
+      roles.findById.mockResolvedValue(makeRole());
+
+      await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct');
+
+      expect(users.updatePasswordHash).toHaveBeenCalledWith(FAKE_DB, 'user-1', 'rehashed:correct');
+    });
+
+    it('leaves a current hash alone', async () => {
+      users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
+      roles.findById.mockResolvedValue(makeRole());
+
+      await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct');
+
+      expect(users.updatePasswordHash).not.toHaveBeenCalled();
+    });
+
     it('issues a real, verifiable access token carrying sub/schema/roleId/permissions', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(makeRole());
 
       const result = (await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct')) as Exclude<
@@ -223,7 +243,7 @@ describe('AuthService', () => {
 
     it('stores the SHA-256 hash of the plaintext refresh token it returns — never the plaintext', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(makeRole());
 
       const result = (await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct')) as Exclude<
@@ -241,7 +261,7 @@ describe('AuthService', () => {
 
     it('records an "auth.login" audit log entry and returns the user summary', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(makeRole());
 
       const result = (await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct')) as Exclude<
@@ -263,7 +283,7 @@ describe('AuthService', () => {
 
     it('bakes the tenant\'s disabled feature keys (Layer 2 self-service toggles) into the access token', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(makeRole());
       featureToggles.listDisabledFeatureKeys.mockResolvedValue(['sales.quotations']);
 
@@ -278,7 +298,7 @@ describe('AuthService', () => {
 
     it('signs in with zero permissions when the role has none (defensive default)', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser());
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
       roles.findById.mockResolvedValue(null); // e.g. role deleted out from under a stale user row
 
       const result = (await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct')) as Exclude<
@@ -292,7 +312,7 @@ describe('AuthService', () => {
     describe('when the account has TOTP enabled', () => {
       it('does NOT issue tokens or an "auth.login" audit entry, and returns an MFA challenge instead', async () => {
         users.findByEmailForAuth.mockResolvedValue(makeAuthUser({ totpEnabled: true }));
-        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+        (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
 
         const result = await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct');
 
@@ -306,7 +326,7 @@ describe('AuthService', () => {
 
       it('stores the SHA-256 hash of the challenge token under the "mfa_challenge" purpose', async () => {
         users.findByEmailForAuth.mockResolvedValue(makeAuthUser({ totpEnabled: true }));
-        (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+        (verifySecret as jest.Mock).mockResolvedValue({ matches: true, needsRehash: false });
 
         const result = (await service.login(FAKE_DB, 'acme', 'owner@example.com', 'correct')) as MfaChallenge;
 

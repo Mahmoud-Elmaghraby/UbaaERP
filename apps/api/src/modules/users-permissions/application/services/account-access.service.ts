@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
@@ -14,11 +13,11 @@ import { EMAIL_SENDER, type EmailSenderPort } from '../../../../shared/email/ema
 import type { AccountActionTokenPurpose } from '../../domain/account-action-token.entity';
 import { AuthenticationError } from '../errors';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
+import { hashSecret } from '../../../../shared/auth/password-hash';
 
 const RESET_TOKEN_BYTES = 32;
 const PASSWORD_RESET_TTL_HOURS = 1;
 const INVITE_TTL_DAYS = 7;
-const BCRYPT_ROUNDS = 12;
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -135,7 +134,7 @@ export class AccountAccessService {
       throw new AuthenticationError('Invalid or expired token.', { code: 'AUTH.INVALID_ACTION_TOKEN' });
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    const passwordHash = await hashSecret(newPassword);
     await this.users.updatePasswordHash(db, record.userId, passwordHash);
     await this.tokens.markUsed(db, record.id);
     // Force re-login everywhere with the new password — mirrors
