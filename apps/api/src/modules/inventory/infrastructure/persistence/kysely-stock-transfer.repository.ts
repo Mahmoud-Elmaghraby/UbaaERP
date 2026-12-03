@@ -284,30 +284,40 @@ export class KyselyStockTransferRepository implements StockTransferRepository {
       .execute();
   }
 
-  async setDispatched(
+  async setDispatchedMany(
     db: Kysely<TenantDatabase>,
-    lineId: string,
-    pieces: DispatchedPiece[],
-    value: { amountMinorUnits: string; currency: string } | null,
+    updates: readonly {
+      lineId: string;
+      pieces: DispatchedPiece[];
+      value: { amountMinorUnits: string; currency: string } | null;
+    }[],
   ): Promise<void> {
-    await db
-      .updateTable('stock_transfer_lines')
-      .set({
-        dispatched: JSON.stringify(pieces),
-        dispatched_value_amount: value?.amountMinorUnits ?? null,
-        dispatched_value_currency: value?.currency ?? null,
-        updated_at: sql<Date>`now()`,
-      })
-      .where('id', '=', lineId)
-      .execute();
+    for (let start = 0; start < updates.length; start += 1000) {
+      const values = sql.join(
+        updates
+          .slice(start, start + 1000)
+          .map(
+            (u) =>
+              sql`(${u.lineId}::uuid, ${JSON.stringify(u.pieces)}::jsonb, ${u.value?.amountMinorUnits ?? null}::bigint, ${u.value?.currency ?? null}::text)`,
+          ),
+      );
+      await sql`
+        UPDATE stock_transfer_lines AS l
+        SET dispatched = v.dispatched, dispatched_value_amount = v.amount, dispatched_value_currency = v.currency, updated_at = now()
+        FROM (VALUES ${values}) AS v(id, dispatched, amount, currency)
+        WHERE l.id = v.id`.execute(db);
+    }
   }
 
-  async setReceivedQuantity(db: Kysely<TenantDatabase>, lineId: string, quantity: number): Promise<void> {
-    await db
-      .updateTable('stock_transfer_lines')
-      .set({ received_quantity: String(quantity), updated_at: sql<Date>`now()` })
-      .where('id', '=', lineId)
-      .execute();
+  async setReceivedQuantities(db: Kysely<TenantDatabase>, updates: readonly { lineId: string; quantity: number }[]): Promise<void> {
+    for (let start = 0; start < updates.length; start += 1000) {
+      const values = sql.join(updates.slice(start, start + 1000).map((u) => sql`(${u.lineId}::uuid, ${String(u.quantity)}::numeric)`));
+      await sql`
+        UPDATE stock_transfer_lines AS l
+        SET received_quantity = v.quantity, updated_at = now()
+        FROM (VALUES ${values}) AS v(id, quantity)
+        WHERE l.id = v.id`.execute(db);
+    }
   }
 
   async inTransitValue(

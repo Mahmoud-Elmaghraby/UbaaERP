@@ -119,6 +119,21 @@ export class KyselyProductRepository implements ProductRepository {
     return row ? toDomain(row) : null;
   }
 
+  async listByVariantIds(
+    db: Kysely<TenantDatabase>,
+    productVariantIds: readonly string[],
+  ): Promise<{ productVariantId: string; product: Product }[]> {
+    if (productVariantIds.length === 0) return [];
+    const rows = await db
+      .selectFrom('product_variants as v')
+      .innerJoin('products', 'products.id', 'v.product_id')
+      .selectAll('products')
+      .select('v.id as variant_id')
+      .where('v.id', 'in', [...new Set(productVariantIds)])
+      .execute();
+    return rows.map(({ variant_id, ...product }) => ({ productVariantId: variant_id, product: toDomain(product) }));
+  }
+
   async findByCode(db: Kysely<TenantDatabase>, code: string): Promise<Product | null> {
     const row = await db.selectFrom('products').selectAll().where('code', '=', code).executeTakeFirst();
     return row ? toDomain(row) : null;

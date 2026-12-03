@@ -31,6 +31,24 @@ export interface StockLevelRepository {
       inventoryValue: Money;
     },
   ): Promise<StockLevel>;
+  /** The rows of these variants at one location — one query for a whole document (W3). */
+  listByVariantsAtLocation(
+    db: Kysely<TenantDatabase>,
+    locationId: string,
+    productVariantIds: readonly string[],
+  ): Promise<StockLevel[]>;
+  /** upsert() for many rows in one statement (W3); each (variant, location) at most once. */
+  upsertMany(
+    db: Kysely<TenantDatabase>,
+    inputs: readonly {
+      productVariantId: string;
+      locationId: string;
+      warehouseId: string;
+      quantityOnHand: number;
+      averageCost: Money;
+      inventoryValue: Money;
+    }[],
+  ): Promise<void>;
   /**
    * Serializes stock changes per product variant for the rest of the
    * caller's transaction (inventory audit 2026-10, C1). Every movement

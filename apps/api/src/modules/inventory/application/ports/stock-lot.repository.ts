@@ -69,6 +69,23 @@ export interface StockLotRepository {
     options?: { excludeExpired?: boolean },
   ): Promise<AvailableLotLevel[]>;
 
+  /**
+   * listAvailableForFifo() for many variants at one location in one query (W3): each variant's lots in the same
+   * order, expired ones included and flagged (filter them out for `excludeExpired`).
+   */
+  listAvailableForFifoMany(
+    db: Kysely<TenantDatabase>,
+    productVariantIds: readonly string[],
+    locationId: string,
+  ): Promise<(AvailableLotLevel & { productVariantId: string; expired: boolean })[]>;
+  /** findLevel() for many lots at one location (W3). */
+  listLevelsAtLocation(db: Kysely<TenantDatabase>, locationId: string, stockLotIds: readonly string[]): Promise<StockLotLevel[]>;
+  /** upsertLevel() for many rows in one statement (W3); each (lot, location) at most once. */
+  upsertLevels(
+    db: Kysely<TenantDatabase>,
+    inputs: readonly { stockLotId: string; locationId: string; warehouseId: string; quantityOnHand: number }[],
+  ): Promise<void>;
+
   /** True when the lot has an expiry date earlier than today (database date). */
   isExpired(db: Kysely<TenantDatabase>, stockLotId: string): Promise<boolean>;
 

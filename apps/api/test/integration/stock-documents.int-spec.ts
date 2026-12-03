@@ -304,6 +304,97 @@ describe('Stock transfer & adjustment documents (integration, real Postgres)', (
     expect(await valuationEvent(ok.id)).toBeNull(); // nothing lost on the way → no journal entry
   });
 
+  it('a posted transfer moves, values and lots exactly as recording its legs one by one (W3 batching)', async () => {
+    // Two identical setups: one posts a transfer (batched), the other records the same legs one at a time.
+    async function setup() {
+      const source = await createWarehouse();
+      const target = await createWarehouse();
+      const lot = (await createProduct('lot')).variantId;
+      const plain = (await createProduct()).variantId;
+      const receive = (locationId: string, variantId: string, quantity: number, unitCost: bigint, lotNumber?: string, expiry?: string) =>
+        stock.recordMovement(db, {
+          productVariantId: variantId,
+          locationId,
+          movementType: 'in',
+          quantity,
+          unitCost: egp(unitCost),
+          ...(lotNumber ? { lotNumber, expiryDate: new Date(`${expiry}T00:00:00`) } : {}),
+        });
+      await receive(source.locationId, lot, 5, 1000n, 'A', '2031-01-01');
+      await receive(source.locationId, lot, 5, 1300n, 'B', '2032-01-01');
+      await receive(source.locationId, plain, 10, 333n);
+      await receive(target.locationId, plain, 3, 500n);
+      return { source, target, lot, plain };
+    }
+    // Lot A + 2 of B, then 2 more of B (what the first line left), odd quantities of the plain item, then the last unit.
+    const lines = (s: Awaited<ReturnType<typeof setup>>) => [
+      { productVariantId: s.lot, quantity: 7 },
+      { productVariantId: s.lot, quantity: 2 },
+      { productVariantId: s.plain, quantity: 2.5 },
+      { productVariantId: s.plain, quantity: 1.25 },
+      { productVariantId: s.lot, quantity: 1 },
+    ];
+    async function snapshot(s: Awaited<ReturnType<typeof setup>>, referenceId: string) {
+      const role = (id: string) => (id === s.lot ? 'lot' : 'plain');
+      const movements = await db
+        .selectFrom('stock_movements as m')
+        .leftJoin('stock_lots as l', 'l.id', 'm.stock_lot_id')
+        .select(['m.product_variant_id', 'm.location_id', 'm.movement_type', 'm.quantity', 'm.unit_cost_amount', 'm.total_cost_amount', 'm.resulting_average_cost_amount', 'l.lot_number'])
+        .where('m.reference_id', '=', referenceId)
+        .execute();
+      const levels = await db
+        .selectFrom('stock_levels')
+        .select(['product_variant_id', 'location_id', 'quantity_on_hand', 'average_cost_amount', 'inventory_value_amount'])
+        .where('product_variant_id', 'in', [s.lot, s.plain])
+        .execute();
+      const lotLevels = await db
+        .selectFrom('stock_lot_levels as ll')
+        .innerJoin('stock_lots as l', 'l.id', 'll.stock_lot_id')
+        .select(['l.lot_number', 'll.location_id', 'll.quantity_on_hand'])
+        .where('l.product_variant_id', '=', s.lot)
+        .execute();
+      const where = (locationId: string) => (locationId === s.source.locationId ? 'source' : 'target');
+      return {
+        movements: movements
+          .map((m) => [role(m.product_variant_id), where(m.location_id), m.movement_type, Number(m.quantity), m.unit_cost_amount, m.total_cost_amount, m.resulting_average_cost_amount, m.lot_number].join(' '))
+          .sort(),
+        levels: levels
+          .map((l) => [role(l.product_variant_id), where(l.location_id), Number(l.quantity_on_hand), l.average_cost_amount, l.inventory_value_amount].join(' '))
+          .sort(),
+        lotLevels: lotLevels.map((l) => [l.lot_number, where(l.location_id), Number(l.quantity_on_hand)].join(' ')).sort(),
+      };
+    }
+
+    const batched = await setup();
+    const transfer = await transfers.create(db, { fromWarehouseId: batched.source.warehouseId, toWarehouseId: batched.target.warehouseId, lines: lines(batched) }, null);
+    const posted = await transfers.post(db, transfer.id, actor);
+    expect(posted.lines.map((line) => line.dispatched.map((piece) => piece.quantity))).toEqual([[5, 2], [2], [2.5], [1.25], [1]]);
+
+    const single = await setup();
+    const referenceId = randomUUID();
+    await db.transaction().execute(async (trx) => {
+      const arrivals: { variantId: string; lotId: string | null; quantity: number; value: Money }[] = [];
+      for (const line of lines(single)) {
+        const plan = await stock.planOutgoingLots(trx, { productVariantId: line.productVariantId, locationId: single.source.locationId, quantity: line.quantity, blockExpired: true });
+        for (const piece of plan ?? [{ lotId: null, quantity: line.quantity }]) {
+          const out = await stock.recordTransferLeg(trx, {
+            direction: 'out', productVariantId: line.productVariantId, locationId: single.source.locationId, quantity: piece.quantity, lotId: piece.lotId, referenceType: 'stock_transfer', referenceId,
+          });
+          arrivals.push({ variantId: line.productVariantId, lotId: piece.lotId, quantity: piece.quantity, value: out.totalCost! });
+        }
+      }
+      for (const piece of arrivals) {
+        await stock.recordTransferLeg(trx, {
+          direction: 'in', productVariantId: piece.variantId, locationId: single.target.locationId, quantity: piece.quantity, lotId: piece.lotId, totalCost: piece.value, referenceType: 'stock_transfer', referenceId,
+        });
+      }
+    });
+
+    const expected = await snapshot(single, referenceId);
+    expect(expected.movements).toHaveLength(12);
+    expect(await snapshot(batched, transfer.id)).toEqual(expected);
+  });
+
   it('cancelling a transfer in transit puts the goods back at the source at the same value', async () => {
     const source = await createWarehouse();
     const target = await createWarehouse();

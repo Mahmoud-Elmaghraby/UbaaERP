@@ -88,6 +88,8 @@ function makeMockStockLevelRepository(): jest.Mocked<StockLevelRepository> {
     upsert: jest.fn(),
     setReorderPoint: jest.fn(),
     lockVariants: jest.fn().mockResolvedValue(undefined),
+    listByVariantsAtLocation: jest.fn().mockResolvedValue([]),
+    upsertMany: jest.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -101,6 +103,7 @@ function makeMockMovementRepository(): jest.Mocked<StockMovementRepository> {
     existsForReference: jest.fn().mockResolvedValue(false),
     sumForReference: jest.fn().mockResolvedValue(null),
     quantityByLocationForReferences: jest.fn().mockResolvedValue([]),
+    createMany: jest.fn(),
   };
 }
 
@@ -165,6 +168,7 @@ function makeMockProductRepository(): jest.Mocked<ProductRepository> {
     update: jest.fn(),
     delete: jest.fn(),
     hasStockMovements: jest.fn(),
+    listByVariantIds: jest.fn().mockResolvedValue([]),
   };
 }
 
@@ -200,6 +204,9 @@ function makeMockStockLotRepository(): jest.Mocked<StockLotRepository> {
     createConsumption: jest.fn(),
     listConsumptionsByMovementId: jest.fn(),
     totalQuantityOnHand: jest.fn().mockResolvedValue(0),
+    listAvailableForFifoMany: jest.fn().mockResolvedValue([]),
+    listLevelsAtLocation: jest.fn().mockResolvedValue([]),
+    upsertLevels: jest.fn().mockResolvedValue(undefined),
   };
 }
 

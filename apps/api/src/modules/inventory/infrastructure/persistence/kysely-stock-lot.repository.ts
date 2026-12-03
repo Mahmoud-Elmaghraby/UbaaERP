@@ -217,6 +217,82 @@ export class KyselyStockLotRepository implements StockLotRepository {
     }));
   }
 
+  async listAvailableForFifoMany(
+    db: Kysely<TenantDatabase>,
+    productVariantIds: readonly string[],
+    locationId: string,
+  ): Promise<(AvailableLotLevel & { productVariantId: string; expired: boolean })[]> {
+    if (productVariantIds.length === 0) return [];
+    // Same filter and order as listAvailableForFifo(), for every variant at once.
+    const rows = await db
+      .selectFrom('stock_lot_levels')
+      .innerJoin('stock_lots', 'stock_lots.id', 'stock_lot_levels.stock_lot_id')
+      .select([
+        'stock_lots.product_variant_id as product_variant_id',
+        'stock_lots.id as stock_lot_id',
+        'stock_lots.lot_number as lot_number',
+        'stock_lots.expiry_date as expiry_date',
+        'stock_lot_levels.quantity_on_hand as quantity_on_hand',
+        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < CURRENT_DATE`.as('expired'),
+      ])
+      .where('stock_lots.product_variant_id', 'in', [...new Set(productVariantIds)])
+      .where('stock_lot_levels.location_id', '=', locationId)
+      .where('stock_lot_levels.quantity_on_hand', '>', '0')
+      .orderBy('stock_lots.expiry_date', 'asc')
+      .orderBy('stock_lots.created_at', 'asc')
+      .execute();
+    return rows.map((row) => ({
+      productVariantId: row.product_variant_id,
+      stockLotId: row.stock_lot_id,
+      lotNumber: row.lot_number,
+      expiryDate: fromDateOnly(row.expiry_date),
+      quantityAvailable: Number(row.quantity_on_hand),
+      expired: row.expired,
+    }));
+  }
+
+  async listLevelsAtLocation(
+    db: Kysely<TenantDatabase>,
+    locationId: string,
+    stockLotIds: readonly string[],
+  ): Promise<StockLotLevel[]> {
+    if (stockLotIds.length === 0) return [];
+    const rows = await db
+      .selectFrom('stock_lot_levels')
+      .selectAll()
+      .where('location_id', '=', locationId)
+      .where('stock_lot_id', 'in', [...new Set(stockLotIds)])
+      .execute();
+    return rows.map(levelToDomain);
+  }
+
+  async upsertLevels(
+    db: Kysely<TenantDatabase>,
+    inputs: readonly { stockLotId: string; locationId: string; warehouseId: string; quantityOnHand: number }[],
+  ): Promise<void> {
+    // 5 parameters a row: 2,000 rows a statement stays far under Postgres' 65,535.
+    for (let start = 0; start < inputs.length; start += 2000) {
+      await db
+        .insertInto('stock_lot_levels')
+        .values(
+          inputs.slice(start, start + 2000).map((input) => ({
+            id: randomUUID(),
+            stock_lot_id: input.stockLotId,
+            location_id: input.locationId,
+            warehouse_id: input.warehouseId,
+            quantity_on_hand: input.quantityOnHand.toString(),
+          })),
+        )
+        .onConflict((oc) =>
+          oc.columns(['stock_lot_id', 'location_id']).doUpdateSet((eb) => ({
+            quantity_on_hand: eb.ref('excluded.quantity_on_hand'),
+            updated_at: sql`now()`,
+          })),
+        )
+        .execute();
+    }
+  }
+
   async isExpired(db: Kysely<TenantDatabase>, stockLotId: string): Promise<boolean> {
     const row = await db
       .selectFrom('stock_lots')

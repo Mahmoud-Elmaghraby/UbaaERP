@@ -15,6 +15,8 @@ export interface ProductRepository {
   ): Promise<DocumentPage<Product>>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<Product | null>;
   findByCode(db: Kysely<TenantDatabase>, code: string): Promise<Product | null>;
+  /** The product of each of these variants, in one query (W3). Unknown variants are left out. */
+  listByVariantIds(db: Kysely<TenantDatabase>, productVariantIds: readonly string[]): Promise<{ productVariantId: string; product: Product }[]>;
   /** The service resolves the code (typed or auto-generated) before calling this. */
   create(db: Kysely<TenantDatabase>, input: CreateProductInput & { code: string; unitOfMeasureId: string }): Promise<Product>;
   update(db: Kysely<TenantDatabase>, id: string, input: UpdateProductInput): Promise<Product | null>;

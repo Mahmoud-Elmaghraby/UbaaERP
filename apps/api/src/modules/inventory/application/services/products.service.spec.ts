@@ -66,6 +66,7 @@ function makeMockProductRepository(): jest.Mocked<ProductRepository> {
     update: jest.fn(),
     delete: jest.fn(),
     hasStockMovements: jest.fn().mockResolvedValue(false),
+    listByVariantIds: jest.fn().mockResolvedValue([]),
   };
 }
 

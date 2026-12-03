@@ -98,6 +98,7 @@ function makeMockMovementRepository(): jest.Mocked<StockMovementRepository> {
     existsForReference: jest.fn().mockResolvedValue(false),
     sumForReference: jest.fn().mockResolvedValue(null),
     quantityByLocationForReferences: jest.fn().mockResolvedValue([]),
+    createMany: jest.fn(),
   };
 }
 
@@ -108,6 +109,8 @@ function makeMockStockLevelRepository(): jest.Mocked<StockLevelRepository> {
     upsert: jest.fn(),
     setReorderPoint: jest.fn(),
     lockVariants: jest.fn().mockResolvedValue(undefined),
+    listByVariantsAtLocation: jest.fn().mockResolvedValue([]),
+    upsertMany: jest.fn().mockResolvedValue(undefined),
   };
 }
 

@@ -189,10 +189,10 @@ export class StockAvailabilityChecker {
     if (variantIds.length === 0) return [];
 
     if (db.isTransaction) {
-      // Same key as KyselyStockLevelRepository.lockVariants (sorted → no deadlock with it).
-      for (const id of [...variantIds].sort()) {
-        await sql`select pg_advisory_xact_lock(hashtextextended(${`stock:${id}`}, 0))`.execute(db);
-      }
+      // Same keys and sorted order as KyselyStockLevelRepository.lockVariants (no deadlock with it), in one round
+      // trip (W3): the ordered sub-select is never flattened, so the locks are taken row by row in that order.
+      const keys = [...variantIds].sort().map((id) => `stock:${id}`);
+      await sql`select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest(${keys}::text[]) as k order by k) ordered`.execute(db);
     }
 
     const defaultLocation = await db

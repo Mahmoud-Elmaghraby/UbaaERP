@@ -5,6 +5,9 @@ import type { StockLevelsTable, TenantDatabase } from '../../../../database/tena
 import type { StockLevelRepository } from '../../application/ports/stock-level.repository';
 import type { StockLevel } from '../../domain/stock-level.entity';
 
+/** Rows per multi-row upsert: 8 parameters each, far under Postgres' 65,535. */
+const UPSERT_CHUNK = 1000;
+
 function toDomain(row: Selectable<StockLevelsTable>): StockLevel {
   return {
     id: row.id,
@@ -92,6 +95,60 @@ export class KyselyStockLevelRepository implements StockLevelRepository {
     return toDomain(row);
   }
 
+  async listByVariantsAtLocation(
+    db: Kysely<TenantDatabase>,
+    locationId: string,
+    productVariantIds: readonly string[],
+  ): Promise<StockLevel[]> {
+    if (productVariantIds.length === 0) return [];
+    const rows = await db
+      .selectFrom('stock_levels')
+      .selectAll()
+      .where('location_id', '=', locationId)
+      .where('product_variant_id', 'in', [...new Set(productVariantIds)])
+      .execute();
+    return rows.map(toDomain);
+  }
+
+  async upsertMany(
+    db: Kysely<TenantDatabase>,
+    inputs: readonly {
+      productVariantId: string;
+      locationId: string;
+      warehouseId: string;
+      quantityOnHand: number;
+      averageCost: Money;
+      inventoryValue: Money;
+    }[],
+  ): Promise<void> {
+    for (let start = 0; start < inputs.length; start += UPSERT_CHUNK) {
+      await db
+        .insertInto('stock_levels')
+        .values(
+          inputs.slice(start, start + UPSERT_CHUNK).map((input) => ({
+            id: randomUUID(),
+            product_variant_id: input.productVariantId,
+            location_id: input.locationId,
+            warehouse_id: input.warehouseId,
+            quantity_on_hand: input.quantityOnHand.toString(),
+            average_cost_amount: input.averageCost.toMinorUnits().toString(),
+            average_cost_currency: input.averageCost.currency,
+            inventory_value_amount: input.inventoryValue.toMinorUnits().toString(),
+          })),
+        )
+        .onConflict((oc) =>
+          oc.columns(['product_variant_id', 'location_id']).doUpdateSet((eb) => ({
+            quantity_on_hand: eb.ref('excluded.quantity_on_hand'),
+            average_cost_amount: eb.ref('excluded.average_cost_amount'),
+            average_cost_currency: eb.ref('excluded.average_cost_currency'),
+            inventory_value_amount: eb.ref('excluded.inventory_value_amount'),
+            updated_at: sql`now()`,
+          })),
+        )
+        .execute();
+    }
+  }
+
   /**
    * Transaction-scoped advisory locks (pg_advisory_xact_lock), one per
    * variant. An advisory lock rather than SELECT … FOR UPDATE because the
@@ -105,10 +162,15 @@ export class KyselyStockLevelRepository implements StockLevelRepository {
     if (!db.isTransaction) {
       throw new Error('KyselyStockLevelRepository.lockVariants() must be called inside a transaction.');
     }
-    const ordered = [...new Set(productVariantIds)].sort();
-    for (const id of ordered) {
-      await sql`select pg_advisory_xact_lock(hashtextextended(${`stock:${id}`}, 0))`.execute(db);
+    const keys = [...new Set(productVariantIds)].sort().map((id) => `stock:${id}`);
+    if (keys.length === 0) return;
+    if (keys.length === 1) {
+      await sql`select pg_advisory_xact_lock(hashtextextended(${keys[0]}, 0))`.execute(db);
+      return;
     }
+    // One round trip for a whole document (W3). The ordered sub-select is never flattened into the outer query
+    // (it has an ORDER BY), so the locks are taken row by row in that same sorted order.
+    await sql`select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest(${keys}::text[]) as k order by k) ordered`.execute(db);
   }
 
   async setReorderPoint(

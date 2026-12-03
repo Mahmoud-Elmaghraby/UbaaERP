@@ -10,6 +10,7 @@ import {
   type StockMovementListRow,
   type StockMovementPageFilter,
   type StockMovementRepository,
+  type CreateStockMovementRow,
 } from '../ports/stock-movement.repository';
 import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 import type { ListScope } from '../../../../shared/list-scope/list-scope';
@@ -59,6 +60,24 @@ interface IncomingParams {
   referenceId?: string | null;
   notes?: string | null;
   createdBy?: string | null;
+  movementDate?: string | null;
+}
+
+/** One leg of a document-driven transfer (recordTransferLeg / recordTransferLegs). */
+export interface TransferLegInput {
+  direction: 'out' | 'in';
+  productVariantId: string;
+  locationId: string;
+  /** Base units. */
+  quantity: number;
+  lotId?: string | null;
+  /** 'in' only: the value arriving (required). */
+  totalCost?: Money;
+  referenceType: string;
+  referenceId: string;
+  notes?: string | null;
+  createdBy?: string | null;
+  /** YYYY-MM-DD; defaults to today. */
   movementDate?: string | null;
 }
 
@@ -532,25 +551,7 @@ export class StockMovementsService {
    * transferStock(), the two legs can happen in different transactions.
    * `db` must be the document's transaction; variants are locked here.
    */
-  async recordTransferLeg(
-    db: Kysely<TenantDatabase>,
-    input: {
-      direction: 'out' | 'in';
-      productVariantId: string;
-      locationId: string;
-      /** Base units. */
-      quantity: number;
-      lotId?: string | null;
-      /** 'in' only: the value arriving (required). */
-      totalCost?: Money;
-      referenceType: string;
-      referenceId: string;
-      notes?: string | null;
-      createdBy?: string | null;
-      /** YYYY-MM-DD; defaults to today. */
-      movementDate?: string | null;
-    },
-  ): Promise<StockMovement> {
+  async recordTransferLeg(db: Kysely<TenantDatabase>, input: TransferLegInput): Promise<StockMovement> {
     if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
       throw new BusinessRuleError('Stock transfer quantity must be a positive number.', {
         code: 'STOCK_MOVEMENT.TRANSFER_QUANTITY_MUST_BE_POSITIVE',
@@ -585,6 +586,306 @@ export class StockMovementsService {
         totalCost: input.totalCost,
       });
     });
+  }
+
+  /**
+   * planOutgoingLots() for every line of a document (W3: big transfers / van loads planned one line at a time took
+   * ~20 queries a line). Same result as calling it line by line with each line's pieces recorded before the next is
+   * planned: lots a line takes are no longer available to the lines after it. FEFO candidates are read in one query
+   * per location; hand-picked lots are still looked up one by one.
+   */
+  async planOutgoingLotsMany(
+    trx: Kysely<TenantDatabase>,
+    inputs: readonly {
+      productVariantId: string;
+      locationId: string;
+      quantity: number;
+      requested?: { lotNumber: string; quantity: number }[];
+      preferredLotIds?: string[];
+      blockExpired: boolean;
+    }[],
+  ): Promise<({ lotId: string; quantity: number }[] | null)[]> {
+    if (inputs.length === 0) return [];
+    const products = await this.resolveProducts(trx, inputs.map((input) => input.productVariantId));
+    const tracked = (id: string) => {
+      const product = products.get(id)!;
+      return product.trackingType !== 'none' && product.itemType !== 'service';
+    };
+    // Every lot on hand of the tracked variants, per location, in FEFO order; `available` follows what earlier lines take.
+    const lots = new Map<string, { stockLotId: string; expired: boolean }[]>();
+    const available = new Map<string, number>();
+    const locations = new Set(inputs.filter((input) => tracked(input.productVariantId)).map((input) => input.locationId));
+    for (const locationId of locations) {
+      const ids = inputs.filter((input) => input.locationId === locationId && tracked(input.productVariantId)).map((input) => input.productVariantId);
+      for (const row of await this.stockLots.listAvailableForFifoMany(trx, ids, locationId)) {
+        const key = `${row.productVariantId}|${locationId}`;
+        const list = lots.get(key) ?? [];
+        list.push({ stockLotId: row.stockLotId, expired: row.expired });
+        lots.set(key, list);
+        available.set(`${row.stockLotId}|${locationId}`, row.quantityAvailable);
+      }
+    }
+    const take = (lotId: string, locationId: string, quantity: number) => {
+      const key = `${lotId}|${locationId}`;
+      if (available.has(key)) available.set(key, roundQuantity(available.get(key)! - quantity));
+    };
+
+    const plans: ({ lotId: string; quantity: number }[] | null)[] = [];
+    for (const input of inputs) {
+      const product = products.get(input.productVariantId)!;
+      const requested = input.requested ?? [];
+      if (!tracked(input.productVariantId)) {
+        if (requested.length > 0) {
+          throw new BusinessRuleError(`"${product.name}" is not lot/serial-tracked, so its line must not carry lots.`, {
+            code: 'STOCK_MOVEMENT.LOTS_NOT_TRACKED',
+            params: { name: product.name },
+          });
+        }
+        plans.push(null);
+        continue;
+      }
+      if (requested.length > 0) {
+        const pieces = await this.planOutgoingLots(trx, input);
+        for (const piece of pieces ?? []) take(piece.lotId, input.locationId, piece.quantity);
+        plans.push(pieces);
+        continue;
+      }
+
+      const onHand = (lots.get(`${input.productVariantId}|${input.locationId}`) ?? [])
+        .map((lot) => ({ ...lot, quantityAvailable: available.get(`${lot.stockLotId}|${input.locationId}`) ?? 0 }))
+        .filter((lot) => lot.quantityAvailable > 0);
+      const candidates = input.blockExpired ? onHand.filter((lot) => !lot.expired) : onHand;
+      const preferred = input.preferredLotIds ?? [];
+      const ordered = [
+        ...preferred.flatMap((id) => candidates.filter((lot) => lot.stockLotId === id)),
+        ...candidates.filter((lot) => !preferred.includes(lot.stockLotId)),
+      ];
+      const totalAvailable = ordered.reduce((sum, lot) => sum + lot.quantityAvailable, 0);
+      if (totalAvailable + 1e-9 < input.quantity) {
+        if (input.blockExpired) {
+          const expired = onHand.reduce((sum, lot) => sum + lot.quantityAvailable, 0) - totalAvailable;
+          if (expired > 0) {
+            throw new BusinessRuleError(
+              `Only ${totalAvailable} of "${product.name}" is unexpired (${expired} more is expired); requested ${input.quantity}.`,
+              {
+                code: 'STOCK_MOVEMENT.INSUFFICIENT_UNEXPIRED_STOCK',
+                params: { name: product.name, requested: input.quantity, available: totalAvailable, expired },
+              },
+            );
+          }
+        }
+        throw new BusinessRuleError(
+          `Insufficient lot-tracked stock: requested ${input.quantity}, only ${totalAvailable} available across all lots at this location.`,
+          {
+            code: 'STOCK_MOVEMENT.INSUFFICIENT_LOT_TRACKED_STOCK',
+            params: { requested: input.quantity, available: totalAvailable },
+          },
+        );
+      }
+      const pieces: { lotId: string; quantity: number }[] = [];
+      let remaining = input.quantity;
+      for (const lot of ordered) {
+        if (remaining <= 1e-9) break;
+        const quantity = Math.min(lot.quantityAvailable, remaining);
+        if (product.trackingType === 'serial') {
+          for (let i = 0; i < quantity; i += 1) pieces.push({ lotId: lot.stockLotId, quantity: 1 });
+        } else {
+          pieces.push({ lotId: lot.stockLotId, quantity });
+        }
+        remaining -= quantity;
+      }
+      for (const piece of pieces) take(piece.lotId, input.locationId, piece.quantity);
+      plans.push(pieces);
+    }
+    return plans;
+  }
+
+  /**
+   * recordTransferLeg() for many legs (W3): the same movements, values and lot quantities as calling it once per leg
+   * in order, in a fixed number of queries — the products, stock levels and lot levels are read once, the costing is
+   * worked out in memory leg by leg, and the rows are written in bulk. `db` must be the document's transaction.
+   */
+  async recordTransferLegs(db: Kysely<TenantDatabase>, legs: readonly TransferLegInput[]): Promise<StockMovement[]> {
+    if (legs.length === 0) return [];
+    for (const leg of legs) {
+      if (!Number.isFinite(leg.quantity) || leg.quantity <= 0) {
+        throw new BusinessRuleError('Stock transfer quantity must be a positive number.', {
+          code: 'STOCK_MOVEMENT.TRANSFER_QUANTITY_MUST_BE_POSITIVE',
+        });
+      }
+    }
+    return withTransaction(db, async (trx) => {
+      await this.stockLevels.lockVariants(trx, legs.map((leg) => leg.productVariantId));
+      const products = await this.resolveProducts(trx, legs.map((leg) => leg.productVariantId));
+      for (const leg of legs) this.assertStockItem(products.get(leg.productVariantId)!);
+      // A tracked leg with no lot picks its lots FEFO inside applyOutgoing (or is refused): keep the one-by-one path.
+      if (legs.some((leg) => products.get(leg.productVariantId)!.trackingType !== 'none' && !leg.lotId)) {
+        const movements: StockMovement[] = [];
+        for (const leg of legs) movements.push(await this.recordTransferLeg(trx, leg));
+        return movements;
+      }
+
+      // The lot a leg moves: only lot/serial-tracked products have one (applyIncoming / applyOutgoing ignore it otherwise).
+      const lotOf = (leg: TransferLegInput) => (products.get(leg.productVariantId)!.trackingType === 'none' ? null : leg.lotId!);
+      const warehouseOf = new Map<string, string>();
+      const levels = new Map<string, { quantityOnHand: number; averageCost: Money; inventoryValue: Money }>();
+      const lotLevels = new Map<string, number>();
+      for (const locationId of new Set(legs.map((leg) => leg.locationId))) {
+        warehouseOf.set(locationId, await this.resolveWarehouseId(trx, locationId));
+        const here = legs.filter((leg) => leg.locationId === locationId);
+        for (const level of await this.stockLevels.listByVariantsAtLocation(trx, locationId, here.map((leg) => leg.productVariantId))) {
+          levels.set(`${level.productVariantId}|${locationId}`, level);
+        }
+        const lotIds = here.map(lotOf).filter((lotId): lotId is string => lotId !== null);
+        for (const level of await this.stockLots.listLevelsAtLocation(trx, locationId, lotIds)) {
+          lotLevels.set(`${level.stockLotId}|${locationId}`, level.quantityOnHand);
+        }
+      }
+
+      const rows: CreateStockMovementRow[] = [];
+      for (const leg of legs) {
+        const product = products.get(leg.productVariantId)!;
+        const warehouseId = warehouseOf.get(leg.locationId)!;
+        const key = `${leg.productVariantId}|${leg.locationId}`;
+        const current = levels.get(key) ?? null;
+        const lotId = lotOf(leg);
+        const lotKey = `${lotId}|${leg.locationId}`;
+        const common = {
+          productVariantId: leg.productVariantId,
+          locationId: leg.locationId,
+          warehouseId,
+          quantity: leg.quantity,
+          stockLotId: lotId,
+          referenceType: leg.referenceType,
+          referenceId: leg.referenceId,
+          notes: leg.notes,
+          createdBy: leg.createdBy,
+          movementDate: leg.movementDate,
+        };
+
+        if (leg.direction === 'out') {
+          // applyOutgoing() + resolveOutgoingStockLotConsumption() with a lot given.
+          if (!current || current.quantityOnHand < leg.quantity) {
+            const available = current?.quantityOnHand ?? 0;
+            throw new BusinessRuleError(
+              `Insufficient stock: requested ${leg.quantity}, only ${available} available at this location.`,
+              { code: 'STOCK_MOVEMENT.INSUFFICIENT_STOCK', params: { requested: leg.quantity, available } },
+            );
+          }
+          if (lotId) {
+            if (product.trackingType === 'serial' && leg.quantity !== 1) {
+              throw new BusinessRuleError(
+                'Serial-tracked products must be issued exactly one unit (quantity = 1) per movement.',
+                { code: 'STOCK_MOVEMENT.SERIAL_ISSUE_QTY_MUST_BE_ONE' },
+              );
+            }
+            const lotQuantity = lotLevels.get(lotKey);
+            if (lotQuantity === undefined || lotQuantity < leg.quantity) {
+              const available = lotQuantity ?? 0;
+              throw new BusinessRuleError(
+                `Insufficient stock in the selected lot: requested ${leg.quantity}, only ${available} available at this location.`,
+                { code: 'STOCK_MOVEMENT.INSUFFICIENT_LOT_STOCK', params: { requested: leg.quantity, available } },
+              );
+            }
+            lotLevels.set(lotKey, roundQuantity(lotQuantity - leg.quantity));
+          }
+          const newQuantity = Math.round((current.quantityOnHand - leg.quantity) * 10_000) / 10_000;
+          const outgoingValue =
+            newQuantity <= 0 ? current.inventoryValue : proportionOf(current.inventoryValue, leg.quantity, current.quantityOnHand);
+          const remainingValue = current.inventoryValue.subtract(outgoingValue);
+          const averageCost = newQuantity > 0 ? remainingValue.divideByQuantity(newQuantity) : current.averageCost;
+          levels.set(key, {
+            quantityOnHand: newQuantity,
+            averageCost,
+            inventoryValue: newQuantity > 0 ? remainingValue : Money.zero(current.inventoryValue.currency),
+          });
+          rows.push({
+            ...common,
+            movementType: 'transfer_out',
+            unitCost: outgoingValue.divideByQuantity(leg.quantity),
+            totalCost: outgoingValue,
+            resultingAverageCost: averageCost,
+          });
+          continue;
+        }
+
+        // applyIncoming() + resolveIncomingStockLotId() for 'transfer_in'.
+        if (!leg.totalCost) {
+          throw new BusinessRuleError('An incoming transfer leg needs the value that left the source.', {
+            code: 'STOCK_MOVEMENT.INCOMING_REQUIRES_UNIT_COST',
+          });
+        }
+        const unitCost = leg.totalCost.divideByQuantity(leg.quantity);
+        const hasStock = current != null && current.quantityOnHand > 0;
+        if (hasStock && current.averageCost.currency !== unitCost.currency) {
+          throw new BusinessRuleError(
+            `Currency mismatch: existing stock is valued in "${current.averageCost.currency}", movement uses "${unitCost.currency}". Multi-currency valuation is not supported.`,
+            {
+              code: 'STOCK_MOVEMENT.CURRENCY_MISMATCH',
+              params: { existing: current.averageCost.currency, used: unitCost.currency },
+            },
+          );
+        }
+        if (lotId) {
+          if (product.trackingType === 'serial' && leg.quantity !== 1) {
+            throw new BusinessRuleError(
+              'Serial-tracked products must be received exactly one unit (quantity = 1) per serial number.',
+              { code: 'STOCK_MOVEMENT.SERIAL_RECEIVE_QTY_MUST_BE_ONE' },
+            );
+          }
+          lotLevels.set(lotKey, roundQuantity((lotLevels.get(lotKey) ?? 0) + leg.quantity));
+        }
+        const previousQuantity = hasStock ? current.quantityOnHand : 0;
+        const previousValue = hasStock ? current.inventoryValue : Money.zero(unitCost.currency);
+        const incomingValue = leg.totalCost.currency === unitCost.currency ? leg.totalCost : unitCost.multiplyByQuantity(leg.quantity);
+        const newQuantity = previousQuantity + leg.quantity;
+        const newValue = previousValue.add(incomingValue);
+        const newAverageCost = newValue.divideByQuantity(newQuantity);
+        levels.set(key, { quantityOnHand: roundQuantity(newQuantity), averageCost: newAverageCost, inventoryValue: newValue });
+        rows.push({
+          ...common,
+          movementType: 'transfer_in',
+          unitCost,
+          totalCost: incomingValue,
+          resultingAverageCost: newAverageCost,
+        });
+      }
+
+      // Only the final state of each row is written: the steps in between were never visible outside this transaction.
+      const levelKeys = new Map(legs.map((leg) => [`${leg.productVariantId}|${leg.locationId}`, leg] as const));
+      await this.stockLevels.upsertMany(
+        trx,
+        [...levelKeys].map(([key, leg]) => {
+          const level = levels.get(key)!;
+          return {
+            productVariantId: leg.productVariantId,
+            locationId: leg.locationId,
+            warehouseId: warehouseOf.get(leg.locationId)!,
+            quantityOnHand: level.quantityOnHand,
+            averageCost: level.averageCost,
+            inventoryValue: level.inventoryValue,
+          };
+        }),
+      );
+      const lotKeys = new Map<string, { stockLotId: string; locationId: string }>();
+      for (const leg of legs) {
+        const lotId = lotOf(leg);
+        if (lotId) lotKeys.set(`${lotId}|${leg.locationId}`, { stockLotId: lotId, locationId: leg.locationId });
+      }
+      await this.stockLots.upsertLevels(
+        trx,
+        [...lotKeys].map(([key, lot]) => ({ ...lot, warehouseId: warehouseOf.get(lot.locationId)!, quantityOnHand: lotLevels.get(key)! })),
+      );
+      return this.movements.createMany(trx, rows);
+    });
+  }
+
+  private async resolveProducts(trx: Kysely<TenantDatabase>, productVariantIds: readonly string[]): Promise<Map<string, Product>> {
+    const found = new Map(
+      (await this.products.listByVariantIds(trx, productVariantIds)).map((row) => [row.productVariantId, row.product] as const),
+    );
+    for (const id of productVariantIds) if (!found.has(id)) throw entityNotFound('PRODUCT_VARIANT', id);
+    return found;
   }
 
   private async resolveWarehouseId(trx: Kysely<TenantDatabase>, locationId: string): Promise<string> {
@@ -860,6 +1161,11 @@ export class StockMovementsService {
     }
     return { stockLotId: null, multiLotConsumptions: consumed };
   }
+}
+
+/** A quantity as a NUMERIC(18, 4) column stores it — what the next read of the row would see. */
+function roundQuantity(quantity: number): number {
+  return Math.round(quantity * 10_000) / 10_000;
 }
 
 /** value × part / whole, in minor units, rounded half-up once (quantities kept to 4 decimals). */

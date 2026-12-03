@@ -34,7 +34,7 @@ import {
   type StockTransferWithLines,
 } from '../../domain/stock-transfer.entity';
 import { BusinessRuleError } from '../errors';
-import { StockMovementsService } from './stock-movements.service';
+import { StockMovementsService, type TransferLegInput } from './stock-movements.service';
 import { InventoryValuationEventsService, localIsoDate } from './inventory-valuation-events.service';
 import { assertStockDocumentDate } from '../../../../shared/time/stock-document-date';
 
@@ -212,10 +212,11 @@ export class StockTransfersService {
           trx,
           lines.map((line) => line.productVariantId),
         );
-        for (const line of lines) {
-          for (const piece of line.dispatched) {
-            await this.stockMovements.recordTransferLeg(trx, {
-              direction: 'in',
+        await this.stockMovements.recordTransferLegs(
+          trx,
+          lines.flatMap((line) =>
+            line.dispatched.map((piece) => ({
+              direction: 'in' as const,
               productVariantId: line.productVariantId,
               locationId: transfer.fromLocationId,
               quantity: piece.quantity,
@@ -225,9 +226,9 @@ export class StockTransfersService {
               referenceId: id,
               notes: `${transfer.transferNumber} — إلغاء`,
               createdBy: actor.userId,
-            });
-          }
-        }
+            })),
+          ),
+        );
       } else if (transfer.status !== 'draft') {
         throw this.wrongStatus(transfer, 'draft');
       }
@@ -275,20 +276,23 @@ export class StockTransfersService {
       );
     }
 
-    for (const line of lines) {
-      const quantity = baseQuantity(line);
-      const plan = await this.stockMovements.planOutgoingLots(trx, {
+    // W3: every line planned, moved and stamped in a fixed number of queries (a 400-line transfer took ~11,000).
+    const plans = await this.stockMovements.planOutgoingLotsMany(
+      trx,
+      lines.map((line) => ({
         productVariantId: line.productVariantId,
         locationId: transfer.fromLocationId,
-        quantity,
+        quantity: baseQuantity(line),
         requested: line.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: lot.quantity * line.unitFactor })),
         blockExpired: line.lots.length === 0,
-      });
-      const pieces: DispatchedPiece[] = [];
-      let total: Money | null = null;
-      for (const piece of plan ?? [{ lotId: null as string | null, quantity }]) {
-        const movement = await this.stockMovements.recordTransferLeg(trx, {
-          direction: 'out',
+      })),
+    );
+    const linePieces = lines.map((line, index) => plans[index] ?? [{ lotId: null as string | null, quantity: baseQuantity(line) }]);
+    const movements = await this.stockMovements.recordTransferLegs(
+      trx,
+      lines.flatMap((line, index) =>
+        linePieces[index]!.map((piece) => ({
+          direction: 'out' as const,
           productVariantId: line.productVariantId,
           locationId: transfer.fromLocationId,
           quantity: piece.quantity,
@@ -298,22 +302,28 @@ export class StockTransfersService {
           notes: transfer.transferNumber,
           createdBy: actor.userId,
           movementDate: transfer.transferDate,
-        });
-        const value = movement.totalCost ?? Money.zero(movement.resultingAverageCost.currency);
-        total = total ? total.add(value) : value;
-        pieces.push({
-          stockLotId: piece.lotId,
-          quantity: piece.quantity,
-          valueMinorUnits: value.toMinorUnits().toString(),
-        });
-      }
-      await this.transfers.setDispatched(
-        trx,
-        line.id,
-        pieces,
-        total ? { amountMinorUnits: total.toMinorUnits().toString(), currency: total.currency } : null,
-      );
-    }
+        })),
+      ),
+    );
+    let next = 0;
+    await this.transfers.setDispatchedMany(
+      trx,
+      lines.map((line, index) => {
+        const pieces: DispatchedPiece[] = [];
+        let total: Money | null = null;
+        for (const piece of linePieces[index]!) {
+          const movement = movements[next++]!;
+          const value = movement.totalCost ?? Money.zero(movement.resultingAverageCost.currency);
+          total = total ? total.add(value) : value;
+          pieces.push({ stockLotId: piece.lotId, quantity: piece.quantity, valueMinorUnits: value.toMinorUnits().toString() });
+        }
+        return {
+          lineId: line.id,
+          pieces,
+          value: total ? { amountMinorUnits: total.toMinorUnits().toString(), currency: total.currency } : null,
+        };
+      }),
+    );
   }
 
   private async receiveLines(
@@ -338,6 +348,8 @@ export class StockTransfersService {
     let shortageValue: Money | null = null;
     // Per variant (migration 0135: each variant's category inventory account).
     const shortages: { amount: Money; productVariantId: string }[] = [];
+    const legs: TransferLegInput[] = [];
+    const receivedQuantities: { lineId: string; quantity: number }[] = [];
     for (const line of lines) {
       const dispatchedQuantity = line.dispatched.reduce((sum, piece) => sum + piece.quantity, 0);
       const received = requested.get(line.id) ?? dispatchedQuantity;
@@ -349,7 +361,7 @@ export class StockTransfersService {
       }
       const { arriving, short } = splitReceipt(line.dispatched, received);
       for (const piece of arriving) {
-        await this.stockMovements.recordTransferLeg(trx, {
+        legs.push({
           direction: 'in',
           productVariantId: line.productVariantId,
           locationId: transfer.toLocationId,
@@ -368,8 +380,11 @@ export class StockTransfersService {
         shortageValue = shortageValue ? shortageValue.add(value) : value;
         shortages.push({ amount: value, productVariantId: line.productVariantId });
       }
-      await this.transfers.setReceivedQuantity(trx, line.id, received);
+      receivedQuantities.push({ lineId: line.id, quantity: received });
     }
+    // W3: all the arrivals in a fixed number of queries.
+    await this.stockMovements.recordTransferLegs(trx, legs);
+    await this.transfers.setReceivedQuantities(trx, receivedQuantities);
 
     if (shortageValue && !shortageValue.isZero()) {
       await this.valuationEvents.write(trx, {

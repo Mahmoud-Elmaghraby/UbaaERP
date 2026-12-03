@@ -62,6 +62,29 @@ const MOVEMENT_LIST: DocumentListSpec = {
   orderBy: 'd.movement_date DESC, d.created_at DESC, d.id DESC',
 };
 
+function toRow(input: CreateStockMovementRow) {
+  return {
+    id: randomUUID(),
+    product_variant_id: input.productVariantId,
+    location_id: input.locationId,
+    warehouse_id: input.warehouseId,
+    movement_type: input.movementType,
+    quantity: input.quantity.toString(),
+    unit_cost_amount: input.unitCost ? input.unitCost.toMinorUnits().toString() : null,
+    unit_cost_currency: input.unitCost ? input.unitCost.currency : null,
+    resulting_average_cost_amount: input.resultingAverageCost.toMinorUnits().toString(),
+    resulting_average_cost_currency: input.resultingAverageCost.currency,
+    total_cost_amount: input.totalCost ? input.totalCost.toMinorUnits().toString() : null,
+    reference_type: input.referenceType ?? null,
+    reference_id: input.referenceId ?? null,
+    related_movement_id: input.relatedMovementId ?? null,
+    stock_lot_id: input.stockLotId ?? null,
+    notes: input.notes ?? null,
+    created_by: input.createdBy ?? null,
+    movement_date: input.movementDate ?? localIsoDate(),
+  };
+}
+
 function toDomain(row: Selectable<StockMovementsTable>): StockMovement {
   return {
     id: row.id,
@@ -147,31 +170,19 @@ export class KyselyStockMovementRepository implements StockMovementRepository {
   }
 
   async create(db: Kysely<TenantDatabase>, input: CreateStockMovementRow): Promise<StockMovement> {
-    const row = await db
-      .insertInto('stock_movements')
-      .values({
-        id: randomUUID(),
-        product_variant_id: input.productVariantId,
-        location_id: input.locationId,
-        warehouse_id: input.warehouseId,
-        movement_type: input.movementType,
-        quantity: input.quantity.toString(),
-        unit_cost_amount: input.unitCost ? input.unitCost.toMinorUnits().toString() : null,
-        unit_cost_currency: input.unitCost ? input.unitCost.currency : null,
-        resulting_average_cost_amount: input.resultingAverageCost.toMinorUnits().toString(),
-        resulting_average_cost_currency: input.resultingAverageCost.currency,
-        total_cost_amount: input.totalCost ? input.totalCost.toMinorUnits().toString() : null,
-        reference_type: input.referenceType ?? null,
-        reference_id: input.referenceId ?? null,
-        related_movement_id: input.relatedMovementId ?? null,
-        stock_lot_id: input.stockLotId ?? null,
-        notes: input.notes ?? null,
-        created_by: input.createdBy ?? null,
-        movement_date: input.movementDate ?? localIsoDate(),
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const row = await db.insertInto('stock_movements').values(toRow(input)).returningAll().executeTakeFirstOrThrow();
     return toDomain(row);
+  }
+
+  async createMany(db: Kysely<TenantDatabase>, inputs: readonly CreateStockMovementRow[]): Promise<StockMovement[]> {
+    const values = inputs.map(toRow);
+    const byId = new Map<string, StockMovement>();
+    // 18 parameters a row: 1,000 rows a statement stays far under Postgres' 65,535.
+    for (let start = 0; start < values.length; start += 1000) {
+      const rows = await db.insertInto('stock_movements').values(values.slice(start, start + 1000)).returningAll().execute();
+      for (const row of rows) byId.set(row.id, toDomain(row));
+    }
+    return values.map((value) => byId.get(value.id)!);
   }
 
   async quantityByLocationForReferences(

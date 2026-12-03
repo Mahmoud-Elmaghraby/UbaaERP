@@ -81,13 +81,17 @@ export interface StockTransferRepository {
   delete(db: Kysely<TenantDatabase>, id: string): Promise<void>;
   listLines(db: Kysely<TenantDatabase>, transferId: string): Promise<StockTransferLine[]>;
   replaceLines(db: Kysely<TenantDatabase>, transferId: string, lines: StockTransferLineRow[]): Promise<void>;
-  setDispatched(
+  /** Stamps what each line dispatched (pieces and value), every line of a document in one statement (W3). */
+  setDispatchedMany(
     db: Kysely<TenantDatabase>,
-    lineId: string,
-    pieces: DispatchedPiece[],
-    value: { amountMinorUnits: string; currency: string } | null,
+    updates: readonly {
+      lineId: string;
+      pieces: DispatchedPiece[];
+      value: { amountMinorUnits: string; currency: string } | null;
+    }[],
   ): Promise<void>;
-  setReceivedQuantity(db: Kysely<TenantDatabase>, lineId: string, quantity: number): Promise<void>;
+  /** The quantity each line received, every line of a document in one statement (W3). */
+  setReceivedQuantities(db: Kysely<TenantDatabase>, updates: readonly { lineId: string; quantity: number }[]): Promise<void>;
   /** Value of every dispatched-but-not-received transfer line, per destination warehouse. */
   inTransitValue(
     db: Kysely<TenantDatabase>,

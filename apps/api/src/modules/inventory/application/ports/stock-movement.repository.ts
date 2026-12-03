@@ -43,6 +43,8 @@ export interface StockMovementRepository {
   findById(db: Kysely<TenantDatabase>, id: string): Promise<StockMovement | null>;
   /** Inserted inside the same transaction as the StockLevelRepository.upsert() it accompanies. */
   create(db: Kysely<TenantDatabase>, input: CreateStockMovementRow): Promise<StockMovement>;
+  /** create() for many rows in a few statements (W3); returned in the input order. */
+  createMany(db: Kysely<TenantDatabase>, inputs: readonly CreateStockMovementRow[]): Promise<StockMovement[]>;
   /** Sets related_movement_id after both legs of a transfer exist (they reference each other). */
   /** True when any movement already carries this (reference_type, reference_id) — the document was already applied. */
   existsForReference(db: Kysely<TenantDatabase>, referenceType: string, referenceId: string): Promise<boolean>;
