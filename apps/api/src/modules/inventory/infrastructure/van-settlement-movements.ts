@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, totalsOf } from '../../../shared/treasury/treasury-movements';
 import { planCash, type VanShortageTreatment } from '../domain/van-settlement';
 
 /**
@@ -79,5 +79,13 @@ export class VanSettlementMovements implements TreasuryMovementSource, OnModuleI
       }
     }
     return out;
+  }
+
+  /**
+   * Totals (W10): a settlement's cash split comes from the domain (planCash) and settlements are few (one per rep and
+   * day), so this source sums its own list rather than repeating the rule in SQL.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    return totalsOf(await this.listMovements(db, treasuryId));
   }
 }

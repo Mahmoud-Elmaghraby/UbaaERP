@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 
 /**
  * Reps' commissions paid out of a treasury (migration 0157), for treasury balances and statements.
@@ -43,5 +43,16 @@ export class CommissionMovements implements TreasuryMovementSource, OnModuleInit
       }
     }
     return out;
+  }
+
+  /** Totals in SQL (W10), as listMovements: a commission payment leaves the treasury and comes back if voided. */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let q = db
+      .selectFrom('commission_payments as p')
+      .innerJoin('commission_sheets as s', 's.id', 'p.sheet_id')
+      .select(['p.treasury_id', sql<string>`SUM(-p.amount_minor + CASE WHEN p.status = 'voided' AND p.void_date IS NOT NULL THEN p.amount_minor ELSE 0 END)::text`.as('total')])
+      .groupBy('p.treasury_id');
+    if (treasuryId) q = q.where('p.treasury_id', '=', treasuryId);
+    return toTotals(await q.execute());
   }
 }

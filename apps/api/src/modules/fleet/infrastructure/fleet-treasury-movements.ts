@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 import { toIsoDay } from '../../../shared/time/document-date-guard';
 import { documentLabel } from '../application/vehicle-documents.service';
 
@@ -114,5 +114,45 @@ export class FleetTreasuryMovements implements TreasuryMovementSource, OnModuleI
       });
     }
     return out;
+  }
+
+  /**
+   * Totals in SQL (W10), with listMovements' filters (a row needs a treasury, a date and a currency): a fill-up, a
+   * service or a renewal paid from a treasury leaves it, and comes back when voided.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let fuel = db
+      .selectFrom('vehicle_fuel_logs as f')
+      .innerJoin('vehicles as v', 'v.id', 'f.vehicle_id')
+      .select(['f.treasury_id', sql<string>`SUM(-f.amount_minor + CASE WHEN f.status = 'voided' AND f.void_date IS NOT NULL THEN f.amount_minor ELSE 0 END)::text`.as('total')])
+      .where('f.payment_method', '=', 'treasury')
+      .where('f.treasury_id', 'is not', null)
+      .where('f.fuel_date', 'is not', null)
+      .where('f.currency', 'is not', null)
+      .groupBy('f.treasury_id');
+    let services = db
+      .selectFrom('vehicle_services as s')
+      .innerJoin('vehicles as v', 'v.id', 's.vehicle_id')
+      .select(['s.treasury_id', sql<string>`SUM(-s.total_minor + CASE WHEN s.status = 'voided' AND s.void_date IS NOT NULL THEN s.total_minor ELSE 0 END)::text`.as('total')])
+      .where('s.payment_method', '=', 'treasury')
+      .where('s.treasury_id', 'is not', null)
+      .where('s.service_date', 'is not', null)
+      .where('s.currency', 'is not', null)
+      .groupBy('s.treasury_id');
+    let documents = db
+      .selectFrom('vehicle_documents as d')
+      .select(['d.treasury_id', sql<string>`SUM(-d.cost_minor + CASE WHEN d.payment_void_date IS NOT NULL THEN d.cost_minor ELSE 0 END)::text`.as('total')])
+      .where('d.payment_method', '=', 'treasury')
+      .where('d.treasury_id', 'is not', null)
+      .where('d.paid_date', 'is not', null)
+      .where('d.currency', 'is not', null)
+      .groupBy('d.treasury_id');
+    if (treasuryId) {
+      fuel = fuel.where('f.treasury_id', '=', treasuryId);
+      services = services.where('s.treasury_id', '=', treasuryId);
+      documents = documents.where('d.treasury_id', '=', treasuryId);
+    }
+    const rows = await Promise.all([fuel.execute(), services.execute(), documents.execute()]);
+    return rows.flatMap((part) => toTotals(part));
   }
 }

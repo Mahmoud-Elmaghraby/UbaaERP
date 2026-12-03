@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 
 /**
  * Salaries paid out of a treasury, for treasury balances and statements. A voided payment
@@ -58,5 +58,17 @@ export class HrPayrollMovements implements TreasuryMovementSource, OnModuleInit 
       }
     }
     return out;
+  }
+
+  /** Totals in SQL (W10), as listMovements: a salary payment leaves the treasury and comes back if voided. */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let q = db
+      .selectFrom('hr_payroll_payments as p')
+      .innerJoin('hr_payroll_runs as r', 'r.id', 'p.run_id')
+      .select(['p.treasury_id', sql<string>`SUM(-p.amount_minor + CASE WHEN p.status = 'voided' AND p.void_date IS NOT NULL THEN p.amount_minor ELSE 0 END)::text`.as('total')])
+      .where('p.amount_minor', '>', '0')
+      .groupBy('p.treasury_id');
+    if (treasuryId) q = q.where('p.treasury_id', '=', treasuryId);
+    return toTotals(await q.execute());
   }
 }

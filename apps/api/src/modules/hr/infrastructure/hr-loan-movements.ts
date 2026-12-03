@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 
 /**
  * Loans paid out of a treasury (out) and cash paid back into one (in), for treasury balances and
@@ -54,5 +54,27 @@ export class HrLoanMovements implements TreasuryMovementSource, OnModuleInit {
       }
     }
     return out;
+  }
+
+  /**
+   * Totals in SQL (W10), with listMovements' filters: a payout leaves the treasury and comes back if voided (with a void
+   * date); a repayment enters it and leaves again if voided.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let loans = db
+      .selectFrom('hr_loans as l')
+      .select(['l.treasury_id', sql<string>`SUM(-l.amount_minor + CASE WHEN l.status = 'voided' AND l.void_date IS NOT NULL THEN l.amount_minor ELSE 0 END)::text`.as('total')])
+      .where('l.status', 'in', ['active', 'closed', 'voided'])
+      .where('l.treasury_id', 'is not', null)
+      .groupBy('l.treasury_id');
+    if (treasuryId) loans = loans.where('l.treasury_id', '=', treasuryId);
+    let repayments = db
+      .selectFrom('hr_loan_repayments as r')
+      .innerJoin('hr_loans as l', 'l.id', 'r.loan_id')
+      .select(['r.treasury_id', sql<string>`SUM(r.amount_minor - CASE WHEN r.status = 'voided' AND r.void_date IS NOT NULL THEN r.amount_minor ELSE 0 END)::text`.as('total')])
+      .groupBy('r.treasury_id');
+    if (treasuryId) repayments = repayments.where('r.treasury_id', '=', treasuryId);
+    const [a, b] = await Promise.all([loans.execute(), repayments.execute()]);
+    return [...toTotals(a), ...toTotals(b)];
   }
 }

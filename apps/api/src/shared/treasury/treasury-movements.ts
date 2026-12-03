@@ -67,6 +67,29 @@ export interface TreasuryMovement {
 export interface TreasuryMovementSource {
   /** Movements of one treasury, or of all treasuries when `treasuryId` is null. */
   listMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryMovement[]>;
+  /**
+   * The same movements' signed totals per treasury (simulation weak point W10): balances and the withdraw check read
+   * these instead of loading every row. Computed in SQL with listMovements' own filters, so it must always equal the
+   * sum of listMovements — test/integration/treasury-movement-totals.int-spec.ts compares both for every treasury.
+   * A source whose amounts come from domain logic and that holds few rows may sum its own list (`totalsOf`).
+   */
+  sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]>;
+}
+
+/** A source's signed total for one treasury (minor units). */
+export interface TreasuryTotal {
+  treasuryId: string | null;
+  amountMinor: bigint;
+}
+
+/** SQL rows `{ treasury_id, total }` (the total as text, integral minor units) → totals. */
+export function toTotals(rows: readonly { treasury_id: string | null; total: string | null }[]): TreasuryTotal[] {
+  return rows.map((row) => ({ treasuryId: row.treasury_id, amountMinor: BigInt(row.total ?? '0') }));
+}
+
+/** Totals of an already-loaded movement list (for sources that sum their own list). */
+export function totalsOf(movements: readonly TreasuryMovement[]): TreasuryTotal[] {
+  return movements.map((m) => ({ treasuryId: m.treasuryId, amountMinor: m.amountMinor }));
 }
 
 @Injectable()
@@ -80,6 +103,17 @@ export class TreasuryMovementRegistry {
   async list(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryMovement[]> {
     const all = await Promise.all(this.sources.map((source) => source.listMovements(db, treasuryId)));
     return all.flat();
+  }
+
+  /** Every movement's signed total per treasury (without opening balances), summed in SQL by each source. */
+  async sums(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<Map<string, bigint>> {
+    const all = await Promise.all(this.sources.map((source) => source.sumMovements(db, treasuryId)));
+    const totals = new Map<string, bigint>();
+    for (const { treasuryId: id, amountMinor } of all.flat()) {
+      if (!id || (treasuryId && id !== treasuryId)) continue;
+      totals.set(id, (totals.get(id) ?? 0n) + amountMinor);
+    }
+    return totals;
   }
 
   /**
@@ -98,8 +132,7 @@ export class TreasuryMovementRegistry {
       .forUpdate()
       .executeTakeFirst();
     if (!row || row.kind === 'bank') return;
-    const movements = await this.list(trx, treasuryId);
-    const balance = movements.reduce((sum, m) => sum + m.amountMinor, BigInt(row.opening_balance_amount));
+    const balance = BigInt(row.opening_balance_amount) + ((await this.sums(trx, treasuryId)).get(treasuryId) ?? 0n);
     if (balance >= amountMinor) return;
     throw new BusinessRuleError(`Treasury "${row.name}" holds ${balance} and can't pay out ${amountMinor}.`, {
       code: 'TREASURY.INSUFFICIENT_BALANCE',

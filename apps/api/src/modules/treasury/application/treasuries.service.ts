@@ -108,8 +108,12 @@ export class TreasuriesService {
     return row;
   }
 
-  /** Movement totals (without opening balances) per treasury, up to `asOf` (default: everything). */
+  /**
+   * Movement totals (without opening balances) per treasury, up to `asOf` (default: everything). Without `asOf` the
+   * sources sum in SQL (W10); a dated balance still reads the movements, whose dates come from each source.
+   */
   async balances(db: Kysely<TenantDatabase>, treasuryId: string | null = null, asOf?: string): Promise<Map<string, bigint>> {
+    if (!asOf) return this.movements.sums(db, treasuryId);
     const movements = await this.movements.list(db, treasuryId);
     const totals = new Map<string, bigint>();
     for (const m of movements) {

@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 
 /**
  * Posted manual journal lines that name a treasury (migration 0132) move it like a voucher would:
@@ -38,5 +38,18 @@ export class JournalTreasuryMovements implements TreasuryMovementSource, OnModul
       description: row.description ?? row.entry_description,
       sequence: row.created_at.toISOString(),
     }));
+  }
+
+  /** Totals in SQL (W10): debit − credit of the posted lines naming a treasury, as listMovements. */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let query = db
+      .selectFrom('journal_entry_lines as l')
+      .innerJoin('journal_entries as e', 'e.id', 'l.journal_entry_id')
+      .select(['l.treasury_id', sql<string>`SUM(l.debit_amount - l.credit_amount)::text`.as('total')])
+      .where('e.status', '=', 'posted')
+      .where('l.treasury_id', 'is not', null)
+      .groupBy('l.treasury_id');
+    if (treasuryId) query = query.where('l.treasury_id', '=', treasuryId);
+    return toTotals(await query.execute());
   }
 }

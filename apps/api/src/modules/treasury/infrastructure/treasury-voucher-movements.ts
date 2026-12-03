@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
-import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource } from '../../../shared/treasury/treasury-movements';
+import { TreasuryMovementRegistry, type TreasuryMovement, type TreasuryMovementSource, type TreasuryTotal, toTotals } from '../../../shared/treasury/treasury-movements';
 
 /** The Treasury module's own vouchers as movements: expense (out), income (in), transfer (out of one, into the other). */
 @Injectable()
@@ -49,5 +49,30 @@ export class TreasuryVoucherMovements implements TreasuryMovementSource, OnModul
       }
     }
     return movements;
+  }
+
+  /**
+   * Totals in SQL (W10), as listMovements: a posted expense or transfer leaves its treasury, an income enters it, and a
+   * transfer enters its destination.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let outOrIn = db
+      .selectFrom('treasury_vouchers as v')
+      .select(['v.treasury_id', sql<string>`SUM(CASE WHEN v.kind IN ('expense', 'transfer') THEN -v.amount ELSE v.amount END)::text`.as('total')])
+      .where('v.status', '=', 'posted')
+      .groupBy('v.treasury_id');
+    let transfersIn = db
+      .selectFrom('treasury_vouchers as v')
+      .select(['v.to_treasury_id as treasury_id', sql<string>`SUM(v.amount)::text`.as('total')])
+      .where('v.status', '=', 'posted')
+      .where('v.kind', '=', 'transfer')
+      .where('v.to_treasury_id', 'is not', null)
+      .groupBy('v.to_treasury_id');
+    if (treasuryId) {
+      outOrIn = outOrIn.where('v.treasury_id', '=', treasuryId);
+      transfersIn = transfersIn.where('v.to_treasury_id', '=', treasuryId);
+    }
+    const [a, b] = await Promise.all([outOrIn.execute(), transfersIn.execute()]);
+    return [...toTotals(a), ...toTotals(b)];
   }
 }

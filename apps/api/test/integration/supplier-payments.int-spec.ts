@@ -222,6 +222,7 @@ describe('Supplier payments (integration, real Postgres)', () => {
         funded && treasuryId
           ? [{ treasuryId, date: '2026-01-01', amountMinor: 10n ** 12n, currency: 'EGP', kind: 'income', documentId: 'seed', number: 'seed', counterparty: null, description: null, sequence: '' }]
           : [],
+      sumMovements: async (_db, treasuryId) => (funded && treasuryId ? [{ treasuryId, amountMinor: 10n ** 12n }] : []),
     });
     setFunded = (value) => (funded = value);
     service = new SupplierPaymentsService(

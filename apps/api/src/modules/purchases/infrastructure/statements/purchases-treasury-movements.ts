@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
@@ -7,6 +7,8 @@ import {
   TreasuryMovementRegistry,
   type TreasuryMovement,
   type TreasuryMovementSource,
+  type TreasuryTotal,
+  toTotals,
 } from '../../../../shared/treasury/treasury-movements';
 
 /** Purchases' money movements for the Treasury module: posted supplier payments (money out); our cheques when they clear. */
@@ -77,5 +79,30 @@ export class PurchasesTreasuryMovements implements TreasuryMovementSource, OnMod
           sequence: `${toIsoDay(r.void_date ?? r.created_at)}T23:59:59`,
         }]
       : [])])];
+  }
+
+  /**
+   * Totals in SQL (W10), with listMovements' filters: posted payments out (a voided one is listed out and in again, so
+   * it nets to 0), cheque clearings out / their undos in.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let payments = db
+      .selectFrom('supplier_payments as p')
+      .select(['p.treasury_id', sql<string>`(-SUM(p.amount_amount))::text`.as('total')])
+      .where('p.status', '=', 'posted')
+      .where('p.treasury_id', 'is not', null)
+      .where('p.payment_method', '!=', 'check')
+      .groupBy('p.treasury_id');
+    if (treasuryId) payments = payments.where('p.treasury_id', '=', treasuryId);
+    let cheques = db
+      .selectFrom('cheque_events as e')
+      .innerJoin('supplier_payments as p', 'p.id', 'e.supplier_payment_id')
+      .select(['e.treasury_id', sql<string>`SUM(CASE WHEN e.action = 'cleared' THEN -p.amount_amount ELSE p.amount_amount END)::text`.as('total')])
+      .where('e.action', 'in', ['cleared', 'clearing_reversed'])
+      .where('e.treasury_id', 'is not', null)
+      .groupBy('e.treasury_id');
+    if (treasuryId) cheques = cheques.where('e.treasury_id', '=', treasuryId);
+    const [a, b] = await Promise.all([payments.execute(), cheques.execute()]);
+    return [...toTotals(a), ...toTotals(b)];
   }
 }

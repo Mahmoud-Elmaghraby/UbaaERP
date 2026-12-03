@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { localIsoDate } from '../../../../shared/time/local-date';
@@ -7,6 +7,8 @@ import {
   TreasuryMovementRegistry,
   type TreasuryMovement,
   type TreasuryMovementSource,
+  type TreasuryTotal,
+  toTotals,
 } from '../../../../shared/treasury/treasury-movements';
 
 /**
@@ -157,5 +159,61 @@ export class SalesTreasuryMovements implements TreasuryMovementSource, OnModuleI
         sequence: r.created_at.toISOString(),
       })),
     ];
+  }
+
+  /**
+   * Totals in SQL (W10), with listMovements' filters: posted receipts in (a voided one is listed in and out again, so
+   * it nets to 0), cheque collections in / their undos out, POS cash differences, marketplace fees out, refunds out.
+   */
+  async sumMovements(db: Kysely<TenantDatabase>, treasuryId: string | null): Promise<TreasuryTotal[]> {
+    let receipts = db
+      .selectFrom('payments_received as p')
+      .select(['p.treasury_id', sql<string>`SUM(p.amount_amount)::text`.as('total')])
+      .where('p.status', '=', 'posted')
+      .where('p.treasury_id', 'is not', null)
+      .where('p.payment_method', '!=', 'check')
+      .groupBy('p.treasury_id');
+    if (treasuryId) receipts = receipts.where('p.treasury_id', '=', treasuryId);
+
+    let cheques = db
+      .selectFrom('cheque_events as e')
+      .innerJoin('payments_received as p', 'p.id', 'e.payment_received_id')
+      .select(['e.treasury_id', sql<string>`SUM(CASE WHEN e.action = 'collected' THEN p.amount_amount ELSE -p.amount_amount END)::text`.as('total')])
+      .where('e.action', 'in', ['collected', 'collection_reversed'])
+      .where('e.treasury_id', 'is not', null)
+      .groupBy('e.treasury_id');
+    if (treasuryId) cheques = cheques.where('e.treasury_id', '=', treasuryId);
+
+    let sessions = db
+      .selectFrom('pos_sessions')
+      .select(['treasury_id', sql<string>`SUM(variance_amount)::text`.as('total')])
+      .where('status', '=', 'closed')
+      .where('treasury_id', 'is not', null)
+      .where('variance_amount', 'is not', null)
+      .where('variance_amount', '<>', '0')
+      .groupBy('treasury_id');
+    if (treasuryId) sessions = sessions.where('treasury_id', '=', treasuryId);
+
+    let fees = db
+      .selectFrom('channel_settlement_lines as l')
+      .innerJoin('channel_settlements as s', 's.id', 'l.channel_settlement_id')
+      .innerJoin('sales_channels as ch', 'ch.id', 's.sales_channel_id')
+      .select(['ch.treasury_id', sql<string>`(-SUM(l.amount))::text`.as('total')])
+      .where('s.status', '=', 'posted')
+      .where('l.kind', '=', 'fee')
+      .where('ch.treasury_id', 'is not', null)
+      .groupBy('ch.treasury_id');
+    if (treasuryId) fees = fees.where('ch.treasury_id', '=', treasuryId);
+
+    let refunds = db
+      .selectFrom('customer_refunds as r')
+      .select(['r.treasury_id', sql<string>`(-SUM(r.amount))::text`.as('total')])
+      .where('r.status', '=', 'posted')
+      .where('r.treasury_id', 'is not', null)
+      .groupBy('r.treasury_id');
+    if (treasuryId) refunds = refunds.where('r.treasury_id', '=', treasuryId);
+
+    const rows = await Promise.all([receipts.execute(), cheques.execute(), sessions.execute(), fees.execute(), refunds.execute()]);
+    return rows.flatMap((part) => toTotals(part));
   }
 }
