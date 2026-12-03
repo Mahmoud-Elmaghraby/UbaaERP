@@ -21,18 +21,44 @@ import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
 /**
  * The movements ledger as a paged list (gap #59): the branch is the warehouse's; the tabs count per movement type;
- * the search looks in the item's name / code / SKU / barcode and the movement's notes. Newest business date first,
- * ties in the order they were recorded (the movement_date, created_at index).
+ * the search looks in the item's name / code / SKU / barcode, the movement's notes and the source document's number
+ * (delivery, return, receipt, transfer, adjustment, count, van settlement). Newest business date first, ties in the
+ * order they were recorded (the movement_date, created_at index).
+ *
+ * The source documents are LEFT JOINed on their primary key (one per reference type, the same documents
+ * resolveDocumentReferences reads): unused without a search, so Postgres drops them and the first page stays an index
+ * scan; with a search they are hash joins.
  */
+const REFERENCE_JOINS = [
+  ['delivery', 'deliveries', 'delivery_number'],
+  ['sales_return', 'sales_returns', 'return_number'],
+  ['goods_receipt', 'goods_receipts', 'receipt_number'],
+  ['purchase_return', 'purchase_returns', 'return_number'],
+  ['stock_transfer', 'stock_transfers', 'transfer_number'],
+  ['stock_adjustment', 'stock_adjustments', 'adjustment_number'],
+  ['stock_count', 'stock_counts', 'count_number'],
+  ['opening_balance', 'stock_counts', 'count_number'],
+  ['van_settlement', 'van_settlements', 'number'],
+] as const;
 const MOVEMENT_LIST: DocumentListSpec = {
   from:
     'stock_movements d JOIN warehouses w ON w.id = d.warehouse_id ' +
-    'JOIN product_variants pv ON pv.id = d.product_variant_id JOIN products p ON p.id = pv.product_id',
+    'JOIN product_variants pv ON pv.id = d.product_variant_id JOIN products p ON p.id = pv.product_id ' +
+    REFERENCE_JOINS.map(
+      ([type, table], i) => `LEFT JOIN ${table} ref${i} ON d.reference_type = '${type}' AND ref${i}.id = d.reference_id`,
+    ).join(' '),
   extraColumns: 'p.name AS product_name, pv.sku AS variant_sku',
   dateExpr: 'd.movement_date',
   branchColumn: 'w.branch_id',
   statusExpr: 'd.movement_type',
-  searchColumns: ['p.name', 'p.code', 'pv.sku', 'pv.barcode', 'd.notes'],
+  searchColumns: [
+    'p.name',
+    'p.code',
+    'pv.sku',
+    'pv.barcode',
+    'd.notes',
+    `COALESCE(${REFERENCE_JOINS.map(([, , column], i) => `ref${i}.${column}`).join(', ')})`,
+  ],
   orderBy: 'd.movement_date DESC, d.created_at DESC, d.id DESC',
 };
 

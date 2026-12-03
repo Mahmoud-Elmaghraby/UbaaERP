@@ -176,6 +176,7 @@ describe('Inventory server-paged lists (integration, real Postgres)', () => {
       // The plain list has no cap.
       expect(await movements.list(db, { productVariantId: variantId })).toHaveLength(MAIN_MOVEMENTS + OTHER_MOVEMENTS);
     });
+
   });
 
   describe('stock adjustments', () => {
@@ -233,6 +234,67 @@ describe('Inventory server-paged lists (integration, real Postgres)', () => {
       expect(page.total).toBe(120);
       expect(page.items).toHaveLength(20);
       expect((await service.page(db, { entityType: `paged_${s}`, action: 'deleted' }, 50, 0)).total).toBe(40);
+    });
+  });
+
+  // Last: its adjustment and count sit in the main store, whose name the adjustment / count searches above match.
+  describe('stock movements by document number', () => {
+    it("finds movements by their source document's number (adjustment, count, van settlement)", async () => {
+      // A product and documents of their own (own suffix), so the other tests' counts stay as they are.
+      const r = uniqueSuffix();
+      const product = randomUUID();
+      const unit = (
+        await db
+          .selectFrom('product_variants as v')
+          .innerJoin('products as p', 'p.id', 'v.product_id')
+          .select('p.unit_of_measure_id')
+          .where('v.id', '=', variantId)
+          .executeTakeFirstOrThrow()
+      ).unit_of_measure_id;
+      await db.insertInto('products').values({ id: product, code: `IR-${r}`, name: `مرجع ${r}`, unit_of_measure_id: unit, tracking_type: 'none', item_type: 'stock', is_active: true, track_variants: false }).execute();
+      const variant = randomUUID();
+      await db.insertInto('product_variants').values({ id: variant, product_id: product, sku: `IR-${r}`, barcode: null, is_active: true }).execute();
+      const adjustmentId = randomUUID();
+      await db
+        .insertInto('stock_adjustments')
+        .values({ id: adjustmentId, adjustment_number: `RADJ-${r}`, status: 'posted', warehouse_id: mainStore.id, location_id: mainStore.location, reason_id: null, adjustment_date: '2026-11-20', notes: null, created_by: null, posted_by: null, posted_at: null })
+        .execute();
+      const countId = randomUUID();
+      await db
+        .insertInto('stock_counts')
+        .values({ id: countId, count_number: `RCNT-${r}`, kind: 'opening', warehouse_id: mainStore.id, status: 'posted', count_date: '2026-01-01', notes: null, created_by: null, posted_by: null, posted_at: null })
+        .execute();
+      const ref = (referenceType: string, referenceId: string) => ({
+        id: randomUUID(),
+        product_variant_id: variant,
+        location_id: mainStore.location,
+        warehouse_id: mainStore.id,
+        movement_type: 'adjustment_increase',
+        quantity: '1',
+        unit_cost_amount: '1000',
+        unit_cost_currency: 'EGP',
+        resulting_average_cost_amount: '1000',
+        resulting_average_cost_currency: 'EGP',
+        total_cost_amount: '1000',
+        reference_type: referenceType,
+        reference_id: referenceId,
+        related_movement_id: null,
+        stock_lot_id: null,
+        notes: null,
+        created_by: null,
+        movement_date: '2026-11-20',
+      });
+      // Two lines of the adjustment, the opening balance, and a movement whose type points at a stock count's id
+      // under another type (it must not match the count's number).
+      await db.insertInto('stock_movements').values([ref('stock_adjustment', adjustmentId), ref('stock_adjustment', adjustmentId), ref('opening_balance', countId), ref('delivery', countId)]).execute();
+
+      const byAdjustment = await movements.listPage(db, { q: `radj-${r}` }, {}, all, { limit: 50, offset: 0 });
+      expect(byAdjustment.total).toBe(2);
+      expect(byAdjustment.rows.every((m) => m.referenceId === adjustmentId)).toBe(true);
+      const byCount = await movements.listPage(db, { q: `RCNT-${r}` }, {}, all, { limit: 50, offset: 0 });
+      expect(byCount.rows.map((m) => m.referenceType)).toEqual(['opening_balance']);
+      // The item search still works alongside.
+      expect((await movements.listPage(db, { q: `مرجع ${r}` }, {}, all, { limit: 1, offset: 0 })).total).toBe(4);
     });
   });
 });

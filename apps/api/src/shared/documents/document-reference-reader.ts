@@ -104,4 +104,11 @@ const READERS: Record<string, Reader> = {
     db.selectFrom('stock_counts').select(['id', 'count_number as number', noParty]).where('id', 'in', ids).execute(),
   opening_balance: (db, ids) =>
     db.selectFrom('stock_counts').select(['id', 'count_number as number', noParty]).where('id', 'in', ids).execute(),
+  van_settlement: (db, ids) =>
+    db
+      .selectFrom('van_settlements')
+      .leftJoin('sales_reps', 'sales_reps.id', 'van_settlements.sales_rep_id')
+      .select(['van_settlements.id as id', 'van_settlements.number as number', 'sales_reps.name as party_name'])
+      .where('van_settlements.id', 'in', ids)
+      .execute(),
 };

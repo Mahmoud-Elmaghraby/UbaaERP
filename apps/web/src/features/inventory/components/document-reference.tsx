@@ -7,6 +7,7 @@ export const INVENTORY_DOCUMENT_ROUTES: Record<string, string> = {
   stock_adjustment: '/inventory/adjustments',
   stock_count: '/inventory/counts',
   opening_balance: '/inventory/counts',
+  van_settlement: '/inventory/van-settlements',
 };
 
 export interface DocumentReferenceProps {
