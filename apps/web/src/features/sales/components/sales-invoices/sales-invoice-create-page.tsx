@@ -43,7 +43,7 @@ import { useWarehouses } from '../../../inventory/api/warehouses/queries';
 import { useMyVan } from '../../../inventory/api/vans/queries';
 import { INV } from '../../../../lib/permissions';
 import { useCustomer, useCustomerCreditCheck, useHasCustomers } from '../../api/customers/queries';
-import { CreditLimitCallout, confirmCreditLimit, isCreditBlocked } from '../../lib/credit-limit';
+import { CreditLimitCallout, confirmCreditLimit, creditNeedsAttention, isCreditBlocked } from '../../lib/credit-limit';
 import { useDocumentPriceList } from '../../api/price-lists/use-document-price-list';
 import { PriceListSelect } from '../price-lists/price-list-select';
 import { useVariantLookupMap } from '../../../inventory/api/products/queries';
@@ -365,18 +365,22 @@ export function SalesInvoiceCreatePage() {
       payload = { ...common, salesOrderId: headerValues.salesOrderId, lines: preparedLines };
     }
 
+    let credit: { creditOverrideReason?: string } = {};
     if (submitIntent.current === 'post') {
-      // Above the credit limit the credit prompt replaces the usual "post?" prompt.
-      const ok = creditCheck?.exceeded
-        ? await confirmCreditLimit(creditCheck, t)
-        : await confirmDialog(t('sales.salesInvoices.postConfirm'));
-      if (!ok) return;
+      // Above the credit limit / with overdue invoices the credit prompt replaces the usual "post?" prompt.
+      if (creditNeedsAttention(creditCheck)) {
+        const answer = await confirmCreditLimit(creditCheck, t);
+        if (!answer) return;
+        credit = answer;
+      } else if (!(await confirmDialog(t('sales.salesInvoices.postConfirm')))) {
+        return;
+      }
     }
 
     try {
       const created = await createInvoice.mutateAsync(payload);
       toast.success(t('sales.salesInvoices.createSuccess'));
-      if (submitIntent.current === 'post') await actions.post(created.id, { confirm: false });
+      if (submitIntent.current === 'post') await actions.post(created.id, { confirm: false, ...credit });
       navigate(`${SALES_INVOICES_PATH}/${created.id}`, { replace: true });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t('sales.salesInvoices.createError'));

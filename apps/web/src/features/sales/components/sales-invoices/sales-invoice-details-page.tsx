@@ -19,7 +19,7 @@ import { CheckCircle2, FileQuestion, Info, Wallet } from 'lucide-react';
 
 import { AttachmentsPanel } from '../../../attachments/components/attachments-panel';
 import { useCustomer, useCustomerCreditCheck } from '../../api/customers/queries';
-import { CreditLimitCallout, confirmCreditLimit, isCreditBlocked } from '../../lib/credit-limit';
+import { CreditLimitCallout, confirmCreditLimit, creditNeedsAttention, isCreditBlocked, needsOverrideReason } from '../../lib/credit-limit';
 import { SalesLimitsCallout, confirmSalesLimits, useSalesLimitsCheck } from '../../lib/sales-limits';
 import { useDeliveriesBySalesOrder } from '../../api/deliveries/queries';
 import { usePaymentReceivedRegister } from '../../api/payments-received/queries';
@@ -263,8 +263,9 @@ export function SalesInvoiceDetailsPage() {
                         // A limits prompt (warn-mode prices…) or the credit prompt replaces the usual "post?" prompt.
                         const asked = Boolean(limitsCheck?.needsConfirmation);
                         if (!(await confirmSalesLimits(limitsCheck, t))) return;
-                        if (creditCheck?.exceeded) {
-                          if (await confirmCreditLimit(creditCheck, t)) void actions.post(invoice.id, { confirm: false });
+                        if (creditNeedsAttention(creditCheck)) {
+                          const credit = await confirmCreditLimit(creditCheck, t);
+                          if (credit) void actions.post(invoice.id, { confirm: false, ...credit });
                           return;
                         }
                         void actions.post(invoice.id, asked ? { confirm: false } : undefined);
@@ -298,7 +299,14 @@ export function SalesInvoiceDetailsPage() {
                       currency={currency}
                       busy={actions.isPending}
                       onConfirm={async (collect) => {
-                        if (await actions.post(invoice.id, { confirm: false, collect })) setCollectOpen(false);
+                        // A credit block the user may go past still needs its reason (W1).
+                        let credit = {};
+                        if (needsOverrideReason(creditCheck)) {
+                          const answer = await confirmCreditLimit(creditCheck, t);
+                          if (!answer) return;
+                          credit = answer;
+                        }
+                        if (await actions.post(invoice.id, { confirm: false, collect, ...credit })) setCollectOpen(false);
                       }}
                     />
                   ) : null}

@@ -43,6 +43,7 @@ import { TaxRuleSelect } from '../../../../components/document/tax-rule-select';
 import { CurrencySelect } from '../../../../components/document/currency-select';
 import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../../../components/document/document-layout';
 import { WhenFeature } from '../../../../components/feature/when-feature';
+import { useAppSetting } from '../../../../lib/app-settings';
 
 const CUSTOMER_ENTITY_TYPE = 'customer';
 const CUSTOMERS_PATH = '/sales/customers';
@@ -68,6 +69,9 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const mode = customer ? 'edit' : 'create';
+  const { get: getSetting } = useAppSetting();
+  // W1: a limit typed while the check is off would silently do nothing — say so.
+  const limitsOff = getSetting('sales.creditLimitMode') === 'off';
   const createCustomer = useCreateCustomer();
   const updateCustomer = useUpdateCustomer();
   const { data: definitions } = useCustomFieldDefinitions(CUSTOMER_ENTITY_TYPE);
@@ -310,6 +314,7 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
                           <CreditLimitInput value={field.value ?? null} onChange={field.onChange} />
                         </FormControl>
                         <p className="text-xs text-muted-foreground">{t('sales.customers.creditLimitHint')}</p>
+                        {limitsOff && field.value ? <p className="text-xs text-warning">{t('sales.customers.creditLimitOff')}</p> : null}
                         <FormMessage />
                       </FormItem>
                     )}

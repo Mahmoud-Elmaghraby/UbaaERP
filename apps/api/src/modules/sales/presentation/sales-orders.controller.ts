@@ -11,7 +11,7 @@ import {
   type CreateSalesOrderDto,
   type UpdateSalesOrderDto,
 } from '@erp-platform/contracts';
-import type { SalesLimitsCheckDto } from '@erp-platform/contracts';
+import { creditOverrideSchema, type CreditOverrideDto, type SalesLimitsCheckDto } from '@erp-platform/contracts';
 import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
 import type { Money } from '@erp-platform/shared-kernel';
 import { listScopeOf } from '../../../shared/list-scope/list-scope';
@@ -179,12 +179,13 @@ export class SalesOrdersController {
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(creditOverrideSchema)) body: CreditOverrideDto,
   ): Promise<SalesOrderDto> {
     const db = this.connections.getClient(schema);
     const order = await this.service.confirm(
       db,
       id,
-      { canOverride: user.permissions.includes('sales.override_credit_limit') },
+      { canOverride: user.permissions.includes('sales.override_credit_limit'), overrideReason: body?.creditOverrideReason, actorUserId: user.sub },
       { schema, permissions: user.permissions },
     );
     this.events.publish('sales_order', 'confirmed', { schema, entityId: id, actorUserId: user.sub });

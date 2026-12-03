@@ -39,9 +39,12 @@ export function useSalesInvoiceActions() {
 
   return {
     isPending: postInvoice.isPending || cancelInvoice.isPending || deleteInvoice.isPending,
-    post: (id: string, { confirm = true, collect }: { confirm?: boolean; collect?: CollectNowDto } = {}) =>
+    post: (
+      id: string,
+      { confirm = true, collect, creditOverrideReason }: { confirm?: boolean; collect?: CollectNowDto; creditOverrideReason?: string } = {},
+    ) =>
       run(
-        () => postInvoice.mutateAsync(collect ? { id, body: { collect } } : id),
+        () => postInvoice.mutateAsync(collect || creditOverrideReason ? { id, body: { collect, creditOverrideReason } } : id),
         confirm ? 'sales.salesInvoices.postConfirm' : null,
         collect ? 'collectNow.success' : 'sales.salesInvoices.postSuccess',
         'sales.salesInvoices.postError',

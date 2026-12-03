@@ -75,7 +75,11 @@ export const APP_SETTINGS = {
   'sales.maxDiscountPercent': { section: 'sales', group: 'pricing', kind: 'number', default: null, nullable: true, min: 0, max: 100, decimals: 2, unit: 'percent' },
   'sales.belowCostMode': { section: 'sales', group: 'pricing', kind: 'choice', default: 'allow', options: RULE_MODES },
   'sales.belowMinPriceMode': { section: 'sales', group: 'pricing', kind: 'choice', default: 'allow', options: RULE_MODES },
-  'sales.creditLimitMode': { section: 'sales', group: 'credit', kind: 'choice', default: 'off', options: ['off', 'warn', 'block'] },
+  /** W1: 'warn' by default, so a limit typed on a customer does something out of the box. */
+  'sales.creditLimitMode': { section: 'sales', group: 'credit', kind: 'choice', default: 'warn', options: ['off', 'warn', 'block'] },
+  /** W1: a sale on credit to a customer with an invoice past its due date (+ the grace days) — warned by default. */
+  'sales.overdueInvoiceMode': { section: 'sales', group: 'credit', kind: 'choice', default: 'warn', options: ['off', 'warn', 'block'] },
+  'sales.overdueGraceDays': { section: 'sales', group: 'credit', kind: 'number', default: 0, min: 0, max: 365, unit: 'days' },
   'sales.returnWindowDays': { section: 'sales', group: 'returns', kind: 'number', default: null, nullable: true, min: 1, max: 3650, unit: 'days' },
   'sales.repRequired': { section: 'sales', group: 'documents', kind: 'boolean', default: false, feature: 'sales.reps' },
   /**

@@ -42,6 +42,8 @@ export class SalesInvoiceCollectService {
     schema: string,
     actor: { userId: string; permissions: readonly string[] },
     collect: CollectNowInput,
+    /** W1: why the user goes past a credit block. */
+    creditOverrideReason?: string | null,
   ): Promise<SalesInvoiceWithLines> {
     const draft = await this.invoices.getById(db, id);
     if (collect.amount.currency !== draft.totalAmount.currency) {
@@ -63,7 +65,7 @@ export class SalesInvoiceCollectService {
         id,
         schema,
         actor.userId,
-        { canOverride: actor.permissions.includes('sales.override_credit_limit'), paidNow: collect.amount },
+        { canOverride: actor.permissions.includes('sales.override_credit_limit'), paidNow: collect.amount, overrideReason: creditOverrideReason },
         { permissions: actor.permissions },
       );
       const order = await trx.selectFrom('sales_orders').select('customer_id').where('id', '=', posted.salesOrderId).executeTakeFirst();

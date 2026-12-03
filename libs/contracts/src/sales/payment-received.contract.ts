@@ -217,5 +217,11 @@ export const collectNowSchema = createPaymentReceivedSchema
   .strict();
 export type CollectNowDto = z.infer<typeof collectNowSchema>;
 
-export const postSalesInvoiceSchema = z.object({ collect: collectNowSchema.optional() }).optional();
+export const postSalesInvoiceSchema = z
+  .object({
+    collect: collectNowSchema.optional(),
+    /** W1: why the user goes past a credit block (limit or overdue invoices) with the override right. */
+    creditOverrideReason: z.string().trim().max(500).optional(),
+  })
+  .optional();
 export type PostSalesInvoiceDto = z.infer<typeof postSalesInvoiceSchema>;

@@ -367,22 +367,29 @@ export class SalesOrdersService {
   async confirm(
     db: Kysely<TenantDatabase>,
     id: string,
-    creditCheck?: { canOverride: boolean },
+    creditCheck?: { canOverride: boolean; /** W1: why the user goes past a credit block. */ overrideReason?: string | null; actorUserId?: string | null },
     /** Passed by the controller only: the settings hub's sales limits (SalesLimitsService). */
     limits?: { schema: string; permissions: readonly string[] },
   ): Promise<SalesOrder> {
-    if (creditCheck || limits) {
-      const order = await this.orders.findById(db, id);
-      const lines = order?.status === 'draft' ? await this.lines.listBySalesOrderId(db, id) : [];
+    if (!creditCheck && !limits) return this.transitionStatus(db, id, ['draft'], 'confirmed');
+    // W1: the credit check and the confirm in one transaction, the customer row locked by the check.
+    return withTransaction(db, async (trx) => {
+      const order = await this.orders.findById(trx, id);
+      const lines = order?.status === 'draft' ? await this.lines.listBySalesOrderId(trx, id) : [];
       if (order && lines.length > 0) {
-        if (limits) await this.limits.assert(db, { ...order, lines, schema: limits.schema }, limits.permissions);
+        if (limits) await this.limits.assert(trx, { ...order, lines, schema: limits.schema }, limits.permissions);
         if (creditCheck) {
           const { totalAmount } = calculateSalesOrderTotal(order, lines);
-          await this.customerCredit.assertWithinLimit(db, order.customerId, totalAmount, creditCheck.canOverride);
+          await this.customerCredit.assertWithinLimit(trx, order.customerId, totalAmount, {
+            canOverride: creditCheck.canOverride,
+            overrideReason: creditCheck.overrideReason,
+            excludeOrderId: id,
+            audit: limits ? { schema: limits.schema, actorUserId: creditCheck.actorUserId ?? null, documentType: 'sales_order', documentId: id } : undefined,
+          });
         }
       }
-    }
-    return this.transitionStatus(db, id, ['draft'], 'confirmed');
+      return this.transitionStatus(trx, id, ['draft'], 'confirmed');
+    });
   }
 
   /**

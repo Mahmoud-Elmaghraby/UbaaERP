@@ -476,6 +476,9 @@ export const AR_MESSAGES: Record<string, string> = {
   'CUSTOMER.DUPLICATE_CODE': 'يوجد عميل آخر بنفس الرمز "{value}" بالفعل.',
   'CUSTOMER.CREDIT_LIMIT_EXCEEDED':
     'العملية دي هتخلّي مديونية العميل {exposure} {currency}، وده أكتر من حد الائتمان بتاعه ({limit} {currency}). محتاج صلاحية تجاوز حد الائتمان أو تحصيل جزء من المديونية الأول.',
+  'CUSTOMER.OVERDUE_INVOICES':
+    'العميل عليه {count} فاتورة متأخرة عن ميعاد استحقاقها ({amount} {currency}، أقدمها متأخرة {days} يوم). محتاج تحصيلها الأول أو صلاحية تجاوز حد الائتمان.',
+  'CUSTOMER.CREDIT_OVERRIDE_REASON_REQUIRED': 'لازم تكتب سبب تجاوز منع الائتمان (الحد أو الفواتير المتأخرة) عشان يتسجّل.',
   'CUSTOMER.CANNOT_DELETE_SYSTEM_DEFAULT': 'العميل "{name}" هو عميل "زائر" الافتراضي في النظام ولا يمكن حذفه.',
   'ETA_CREDENTIALS.MISSING_REQUIRED_FIELDS': 'لا يمكن تفعيل الفوترة الإلكترونية (ETA): الحقول التالية ناقصة: {missing}.',
   'QUOTATION.AT_LEAST_ONE_LINE_REQUIRED': 'يجب أن يحتوي عرض السعر على سطر واحد على الأقل.',

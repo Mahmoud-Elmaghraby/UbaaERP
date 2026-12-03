@@ -204,7 +204,7 @@ export class SalesInvoicesController {
       const invoice = await this.collect.postAndCollect(db, id, schema, { userId: user.sub, permissions: user.permissions }, {
         ...body.collect,
         amount: moneyFromDto(body.collect.amount),
-      });
+      }, body.creditOverrideReason);
       return invoiceWithLinesToDto(invoice);
     }
     const invoice = await this.service.post(
@@ -212,7 +212,7 @@ export class SalesInvoicesController {
       id,
       schema,
       user.sub,
-      { canOverride: user.permissions.includes('sales.override_credit_limit') },
+      { canOverride: user.permissions.includes('sales.override_credit_limit'), overrideReason: body?.creditOverrideReason },
       { permissions: user.permissions },
     );
     return invoiceWithLinesToDto(invoice);

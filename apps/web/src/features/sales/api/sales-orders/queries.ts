@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateSalesOrderDto,
+  CreditOverrideDto,
   SalesOrderDto,
   SalesOrderListItemDto,
   SalesOrderWithLinesDto,
@@ -53,10 +54,14 @@ export function useUpdateSalesOrder() {
 function useStatusTransition(action: 'confirm' | 'cancel') {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => apiPost<SalesOrderDto>(`/sales-orders/${id}/${action}`),
-    onSuccess: (_data, id) => {
+    // A confirm may carry the credit override reason (W1).
+    mutationFn: (input: string | { id: string; body: CreditOverrideDto }) =>
+      typeof input === 'string'
+        ? apiPost<SalesOrderDto>(`/sales-orders/${input}/${action}`)
+        : apiPost<SalesOrderDto>(`/sales-orders/${input.id}/${action}`, input.body),
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: LIST_KEY });
-      queryClient.invalidateQueries({ queryKey: ['sales-orders', id] });
+      queryClient.invalidateQueries({ queryKey: ['sales-orders', data.id] });
     },
   });
 }

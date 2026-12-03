@@ -21,7 +21,7 @@ import { Ban, CheckCircle2, FileQuestion, FileText, Pencil, Trash2, Truck } from
 
 import { AttachmentsPanel } from '../../../attachments/components/attachments-panel';
 import { useCustomer, useCustomerCreditCheck } from '../../api/customers/queries';
-import { CreditLimitCallout, confirmCreditLimit, isCreditBlocked } from '../../lib/credit-limit';
+import { CreditLimitCallout, confirmCreditLimit, creditNeedsAttention, isCreditBlocked } from '../../lib/credit-limit';
 import { SalesLimitsCallout, confirmSalesLimits, useSalesLimitsCheck } from '../../lib/sales-limits';
 import { useQuotation } from '../../api/quotations/queries';
 import { useDeliveriesBySalesOrder } from '../../api/deliveries/queries';
@@ -279,8 +279,13 @@ export function SalesOrderPage() {
                         title={creditBlocked ? t('sales.creditLimit.blockedHint') : limitsBlocked ? t('sales.limits.blockedHint') : undefined}
                         onClick={async () => {
                           if (!(await confirmSalesLimits(limitsCheck, t))) return;
-                          if (!(await confirmCreditLimit(creditCheck, t))) return;
-                          void run(confirmOrder, 'sales.salesOrders.confirmSuccess', 'sales.salesOrders.confirmError');
+                          const credit = await confirmCreditLimit(creditCheck, t);
+                          if (!credit) return;
+                          void run(
+                            { mutateAsync: (id: string) => confirmOrder.mutateAsync({ id, body: credit }) },
+                            'sales.salesOrders.confirmSuccess',
+                            'sales.salesOrders.confirmError',
+                          );
                         }}
                       >
                         <CheckCircle2 />
@@ -317,7 +322,7 @@ export function SalesOrderPage() {
 
       <DocumentChain steps={steps} label={t('documents.chain')} />
 
-      {isDraft && creditCheck?.exceeded ? (
+      {isDraft && creditNeedsAttention(creditCheck) ? (
         <div className="mb-5">
           <CreditLimitCallout check={creditCheck} />
         </div>

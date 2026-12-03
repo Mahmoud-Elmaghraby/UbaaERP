@@ -70,12 +70,26 @@ export const customerCreditCheckSchema = z.object({
   /** null = no limit set. */
   limitMinorUnits: z.string().nullable(),
   balanceMinorUnits: z.string(),
-  /** balance + the new document's amount. */
+  /** Confirmed orders not invoiced yet (W1). */
+  pendingOrdersMinorUnits: z.string(),
+  /** His cheques still in hand — the balance counts them as paid already (W1). */
+  chequesInHandMinorUnits: z.string(),
+  /** balance + pending orders + cheques in hand + the new document's amount. */
   exposureMinorUnits: z.string(),
   exceeded: z.boolean(),
+  /** W1: invoices past their due date (+ the grace days) — 'off' when not checked. */
+  overdueMode: z.enum(['off', 'warn', 'block']),
+  overdueGraceDays: z.number().int(),
+  overdueCount: z.number().int(),
+  overdueMinorUnits: z.string(),
+  oldestOverdueDays: z.number().int(),
   /** The user holds 'sales.override_credit_limit'. */
   canOverride: z.boolean(),
 });
+
+/** Body of POST /sales-orders/:id/confirm (optional): why the user goes past a credit block (W1). */
+export const creditOverrideSchema = z.object({ creditOverrideReason: z.string().trim().max(500).optional() }).optional();
+export type CreditOverrideDto = z.infer<typeof creditOverrideSchema>;
 export type CustomerCreditCheckDto = z.infer<typeof customerCreditCheckSchema>;
 
 // ── Excel import (gap #89) ──────────────────────────────────────────────

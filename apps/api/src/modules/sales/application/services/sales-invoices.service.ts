@@ -577,7 +577,13 @@ export class SalesInvoicesService {
     schema: string,
     actorUserId: string | null,
     /** Passed by the controller only (a user posting) — POS sales are paid in full and skip it. */
-    creditCheck?: { canOverride: boolean; /** «Collect now» (migration 0158): only the unpaid rest uses credit. */ paidNow?: Money },
+    creditCheck?: {
+      canOverride: boolean;
+      /** «Collect now» (migration 0158): only the unpaid rest uses credit. */
+      paidNow?: Money;
+      /** W1: why the user goes past a credit block. */
+      overrideReason?: string | null;
+    },
     /** Passed by the controller only: the settings hub's sales limits. */
     limits?: { permissions: readonly string[] },
   ): Promise<SalesInvoiceWithLines> {
@@ -599,13 +605,21 @@ export class SalesInvoicesService {
     }
     const totals = calculateSalesInvoiceTotals(lines);
     if (limits) await this.limits.assert(db, await this.limitsDocument(db, existing, schema), limits.permissions);
-    if (creditCheck) {
-      const order = await this.salesOrderRepo.findById(db, existing.salesOrderId);
-      const onCredit = creditCheck.paidNow ? totals.totalAmount.subtract(creditCheck.paidNow) : totals.totalAmount;
-      if (order && onCredit.isPositive()) await this.customerCredit.assertWithinLimit(db, order.customerId, onCredit, creditCheck.canOverride);
-    }
 
     return withTransaction(db, async (trx) => {
+      // W1: checked inside the transaction, the customer row locked, so two postings can't both pass on the old balance.
+      if (creditCheck) {
+        const order = await this.salesOrderRepo.findById(trx, existing.salesOrderId);
+        const onCredit = creditCheck.paidNow ? totals.totalAmount.subtract(creditCheck.paidNow) : totals.totalAmount;
+        if (order && onCredit.isPositive()) {
+          await this.customerCredit.assertWithinLimit(trx, order.customerId, onCredit, {
+            canOverride: creditCheck.canOverride,
+            overrideReason: creditCheck.overrideReason,
+            excludeOrderId: order.id,
+            audit: { schema, actorUserId, documentType: 'sales_invoice', documentId: id },
+          });
+        }
+      }
       // A date inside a closed accounting period never posts (empty date = today).
       await assertDocumentDate(trx, existing.invoiceDate);
       // Direct invoicing: the goods leave stock now, with the invoice

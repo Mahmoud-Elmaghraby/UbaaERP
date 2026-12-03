@@ -108,8 +108,15 @@ export class CustomersController {
       currency: result.currency,
       limitMinorUnits: result.limitMinor === null ? null : result.limitMinor.toString(),
       balanceMinorUnits: result.balanceMinor.toString(),
+      pendingOrdersMinorUnits: result.pendingOrdersMinor.toString(),
+      chequesInHandMinorUnits: result.chequesInHandMinor.toString(),
       exposureMinorUnits: result.exposureMinor.toString(),
       exceeded: result.exceeded,
+      overdueMode: result.exempt ? 'off' : result.overdueMode,
+      overdueGraceDays: result.graceDays,
+      overdueCount: result.overdue.count,
+      overdueMinorUnits: result.overdue.amountMinor.toString(),
+      oldestOverdueDays: result.overdue.oldestDays,
       canOverride,
     });
   }
