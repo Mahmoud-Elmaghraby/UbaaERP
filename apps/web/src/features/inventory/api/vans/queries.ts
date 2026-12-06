@@ -3,7 +3,7 @@ import type {
   CreateVanLoadDto,
   ReceiveStockTransferDto,
   RepVanDto,
-  StockLevelDto,
+  VanStockLevelDto,
   StockTransferWithLinesDto,
   UpdateVanLoadDto,
 } from '@erp-platform/contracts';
@@ -27,7 +27,7 @@ export function useMyVan(enabled = true) {
 export function useMyVanStock(enabled: boolean) {
   return useQuery({
     queryKey: [...VAN_LOADS, 'my-van', 'stock'],
-    queryFn: () => apiGet<StockLevelDto[]>('/van-loads/my-van/stock'),
+    queryFn: () => apiGet<VanStockLevelDto[]>('/van-loads/my-van/stock'),
     enabled,
   });
 }

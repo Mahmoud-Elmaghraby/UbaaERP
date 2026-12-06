@@ -26,7 +26,7 @@ import {
   type CreateVanLoadDto,
   type ReceiveStockTransferDto,
   type RepVanDto,
-  type StockLevelDto,
+  type VanStockLevelDto,
   type StockTransferDto,
   type StockTransferWithLinesDto,
   type UpdateVanLoadDto,
@@ -50,6 +50,7 @@ import { BusinessRuleError } from '../../../shared/errors/domain-errors';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
 import { formatArMessage } from '../../../shared/errors/error-messages.ar';
 import { vanByWarehouse, vanOfUser, type RepVan } from '../../../shared/vans/rep-vans';
+import { DAMAGED_LOCATION_CODE } from '../../../shared/catalog/stock-locations';
 import { StockTransfersService } from '../application/services/stock-transfers.service';
 import { VanSettlementsService } from '../application/services/van-settlements.service';
 import { StockMovementsService } from '../application/services/stock-movements.service';
@@ -91,14 +92,30 @@ export class VanLoadsController {
     return van ? repVanSchema.parse(van) : null;
   }
 
-  /** What is on the user's own van, per location and lot level (staff: GET /stock/levels?warehouseId=). */
+  /**
+   * What is on the user's own van, per location and lot level (staff: GET /stock/levels?warehouseId=). Rows of the
+   * van's damaged / expired location (returns taken back from shops) say `damaged` and come last: they are on the van
+   * but are not for sale — before, they came mixed with the sellable rows (W6).
+   */
   @Get('my-van/stock')
-  async myVanStock(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<StockLevelDto[]> {
+  async myVanStock(@CurrentTenantSchema() schema: string, @CurrentUser() user: JwtAccessPayload): Promise<VanStockLevelDto[]> {
     const db = this.connections.getClient(schema);
     const van = await this.ownVan(db, user);
-    const levels = await this.stock.listStockLevels(db, { warehouseId: van.warehouseId });
+    const [levels, damagedLocations] = await Promise.all([
+      this.stock.listStockLevels(db, { warehouseId: van.warehouseId }),
+      db
+        .selectFrom('warehouse_locations')
+        .select('id')
+        .where('warehouse_id', '=', van.warehouseId)
+        .where('code', '=', DAMAGED_LOCATION_CODE)
+        .execute(),
+    ]);
+    const damaged = new Set(damagedLocations.map((location) => location.id));
     const showCost = canViewCosts(user.permissions);
-    return levels.filter((level) => level.quantityOnHand !== 0).map((level) => stockLevelToDto(level, showCost));
+    return levels
+      .filter((level) => level.quantityOnHand !== 0)
+      .map((level) => ({ ...stockLevelToDto(level, showCost), damaged: damaged.has(level.locationId) }))
+      .sort((a, b) => Number(a.damaged) - Number(b.damaged));
   }
 
   /** Staff: every van's loads (or one van's). A rep: his own van's. */

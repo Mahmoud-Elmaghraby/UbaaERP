@@ -1,9 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, ClipboardCheck, Plus, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardCheck, Plus, Truck } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import type { StockTransferDto, StockTransferStatusDto, StockTransferWithLinesDto } from '@erp-platform/contracts';
+import type {
+  StockTransferDto,
+  StockTransferStatusDto,
+  StockTransferWithLinesDto,
+  VanStockLevelDto,
+} from '@erp-platform/contracts';
 import {
   Badge,
   Button,
@@ -68,6 +73,9 @@ export function MyVanPage() {
   const { data: warehouses } = useWarehouses();
   const variants = useVariantLookupMap();
   const locationName = new Map((locations ?? []).map((location) => [location.id, location.name]));
+  // Sellable first; the damaged / expired returns are on the van but not for sale (W6).
+  const sellable = (stock ?? []).filter((level) => !level.damaged);
+  const damaged = (stock ?? []).filter((level) => level.damaged);
   const warehouseName = new Map((warehouses ?? []).map((warehouse) => [warehouse.id, warehouse.name]));
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
@@ -113,29 +121,25 @@ export function MyVanPage() {
           ) : (stock ?? []).length === 0 ? (
             <p className="p-6 text-sm text-muted-foreground">{t('vans.myVan.empty')}</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('inventory.documents.item')}</TableHead>
-                  <TableHead>{t('vans.myVan.location')}</TableHead>
-                  <TableHead className="text-end">{t('vans.myVan.onHand')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(stock ?? []).map((level) => {
-                  const variant = variants.get(level.productVariantId);
-                  return (
-                    <TableRow key={level.id}>
-                      <TableCell className="font-medium">{variant ? variantDisplayName(variant) : '—'}</TableCell>
-                      <TableCell className="text-muted-foreground">{locationName.get(level.locationId) ?? '—'}</TableCell>
-                      <TableCell className="text-end tabular-nums">
-                        {level.quantityOnHand} {variant?.unitOfMeasureSymbol ?? ''}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <>
+              {sellable.length === 0 ? (
+                <p className="p-6 text-sm text-muted-foreground">{t('vans.myVan.noSellable')}</p>
+              ) : (
+                <VanStockTable rows={sellable} variants={variants} locationName={locationName} />
+              )}
+              {damaged.length > 0 ? (
+                <div className="border-t">
+                  <div className="flex items-start gap-2 bg-warning-soft px-4 py-3 text-sm text-warning">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="grid gap-0.5">
+                      <span className="font-semibold">{t('vans.myVan.damagedTitle')}</span>
+                      <span className="text-xs">{t('vans.myVan.damagedHint')}</span>
+                    </div>
+                  </div>
+                  <VanStockTable rows={damaged} variants={variants} locationName={locationName} muted />
+                </div>
+              ) : null}
+            </>
           )}
         </CardContent>
       </Card>
@@ -149,6 +153,46 @@ export function MyVanPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** One block of the van's stock: item, location, quantity. `muted` for the rows that are not for sale. */
+function VanStockTable({
+  rows,
+  variants,
+  locationName,
+  muted = false,
+}: {
+  rows: VanStockLevelDto[];
+  variants: ReturnType<typeof useVariantLookupMap>;
+  locationName: Map<string, string>;
+  muted?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t('inventory.documents.item')}</TableHead>
+          <TableHead>{t('vans.myVan.location')}</TableHead>
+          <TableHead className="text-end">{t('vans.myVan.onHand')}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((level) => {
+          const variant = variants.get(level.productVariantId);
+          return (
+            <TableRow key={level.id} className={muted ? 'text-muted-foreground' : undefined}>
+              <TableCell className={muted ? undefined : 'font-medium'}>{variant ? variantDisplayName(variant) : '—'}</TableCell>
+              <TableCell className="text-muted-foreground">{locationName.get(level.locationId) ?? '—'}</TableCell>
+              <TableCell className="text-end tabular-nums">
+                {level.quantityOnHand} {variant?.unitOfMeasureSymbol ?? ''}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }
 

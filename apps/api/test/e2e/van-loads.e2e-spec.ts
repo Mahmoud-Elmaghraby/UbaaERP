@@ -351,6 +351,13 @@ describe('Rep vans: load request → dispatch → receipt (e2e)', () => {
     await back(1, 'damaged');
     expect(await onHandByLocation(variantId, van.body.id)).toEqual({ DEFAULT: 16, DAMAGED: 1 });
 
+    // The rep's own stock screen tells the damaged row apart and lists it after the sellable one (W6).
+    const mine = await request(server).get('/van-loads/my-van/stock').set(...repAuth2).expect(status(200));
+    expect(mine.body.map((level: { quantityOnHand: number; damaged: boolean }) => [level.quantityOnHand, level.damaged])).toEqual([
+      [16, false],
+      [1, true],
+    ]);
+
     // An office user may sell from the van too — it counts for the van's rep, never another.
     const other = await request(server).post('/sales-reps').set(...auth).send({ code: `SO-${s}`, name: `آخر ${s}` }).expect(status(201));
     const mismatch = await request(server)

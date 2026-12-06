@@ -514,9 +514,9 @@ class Simulation {
     await pool(this.ids.reps.map((_, r) => r), 4, async (r, w) => {
       const rep = this.reps[r]!;
       const staff = this.acc[w]!;
-      const van = await rep.get<{ productVariantId: string; quantityOnHand: number }[]>('/van-loads/my-van/stock');
+      const van = await rep.get<{ productVariantId: string; quantityOnHand: number; damaged: boolean }[]>('/van-loads/my-van/stock');
       const onVan = new Map<string, number>();
-      for (const l of van) onVan.set(l.productVariantId, (onVan.get(l.productVariantId) ?? 0) + l.quantityOnHand);
+      for (const l of van) if (!l.damaged) onVan.set(l.productVariantId, (onVan.get(l.productVariantId) ?? 0) + l.quantityOnHand);
       const from = this.ids.warehouses[this.repBranch(r)];
       const lines: { productVariantId: string; quantity: number }[] = [];
       for (const i of this.repItems[r]!) {
@@ -557,8 +557,8 @@ class Simulation {
         const rand = mulberry32(seedOf(day) + r * 101);
         let van: Map<string, number>;
         try {
-          const stock = await rep.get<{ productVariantId: string; quantityOnHand: number }[]>('/van-loads/my-van/stock');
-          van = new Map(stock.map((l) => [l.productVariantId, l.quantityOnHand]));
+          const stock = await rep.get<{ productVariantId: string; quantityOnHand: number; damaged: boolean }[]>('/van-loads/my-van/stock');
+          van = new Map(stock.filter((l) => !l.damaged).map((l) => [l.productVariantId, l.quantityOnHand]));
         } catch (err) {
           this.fail(`rep${r + 1} van stock`, err);
           return;
@@ -1054,8 +1054,8 @@ class Simulation {
       // A shop asks for far more than its 15,000 limit on credit: the rep can't override, so it must be refused.
       const rep = this.reps[0]!;
       const customerId = this.ids.customers[this.cat.customers.findIndex((c) => c.repIndex === 0)]!;
-      const stock = await rep.get<{ productVariantId: string; quantityOnHand: number }[]>('/van-loads/my-van/stock');
-      const top = stock.sort((a, b) => b.quantityOnHand - a.quantityOnHand)[0];
+      const stock = await rep.get<{ productVariantId: string; quantityOnHand: number; damaged: boolean }[]>('/van-loads/my-van/stock');
+      const top = stock.filter((l) => !l.damaged).sort((a, b) => b.quantityOnHand - a.quantityOnHand)[0];
       if (!top) return;
       const i = this.ids.products.findIndex((p) => p.variantId === top.productVariantId);
       const p = this.product(i);
