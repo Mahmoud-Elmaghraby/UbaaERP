@@ -18,6 +18,8 @@ export interface OutboxEventRepository {
   markProcessed(db: Kysely<TenantDatabase>, id: string): Promise<void>;
   /** Newest first — for the "background operations" screen. */
   list(db: Kysely<TenantDatabase>, filter: { statuses: OutboxEventStatus[]; limit: number }): Promise<OutboxEvent[]>;
+  /** One document's operations not done yet — pending, processing or failed (W5: the alert on the document). */
+  listOpenForEntity(db: Kysely<TenantDatabase>, entityId: string): Promise<OutboxEvent[]>;
   /** Counts per status (pending / processing / failed) — badge numbers. */
   countByStatus(db: Kysely<TenantDatabase>): Promise<Record<string, number>>;
   /**

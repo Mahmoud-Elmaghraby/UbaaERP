@@ -156,6 +156,7 @@ export function PaymentReceivedPage() {
       <DocumentHeaderBar
         backTo={PAYMENTS_RECEIVED_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('sales.tabs.paymentsReceived')}
         title={<span className="tabular">{payment.paymentNumber}</span>}
         status={

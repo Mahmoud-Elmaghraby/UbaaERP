@@ -179,6 +179,7 @@ export function PurchaseReturnPage() {
       <DocumentHeaderBar
         backTo={PURCHASE_RETURNS_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('purchases.tabs.purchaseReturns')}
         title={<span className="tabular">{documentNumberLabel(purchaseReturn.returnNumber, t)}</span>}
         status={

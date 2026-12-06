@@ -129,6 +129,7 @@ export function SalesReturnDetailsPage() {
       <DocumentHeaderBar
         backTo={SALES_RETURNS_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('sales.tabs.salesReturns')}
         title={<span className="tabular">{salesReturn.returnNumber}</span>}
         status={

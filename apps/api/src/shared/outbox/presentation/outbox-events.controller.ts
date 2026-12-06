@@ -1,7 +1,9 @@
-import { Controller, Get, HttpCode, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import {
+  documentBackgroundStatusSchema,
   outboxEventSchema,
   outboxSummarySchema,
+  type DocumentBackgroundStatusDto,
   type OutboxEventDto,
   type OutboxSummaryDto,
 } from '@erp-platform/contracts';
@@ -14,19 +16,27 @@ import { RequirePermissions } from '../../auth/require-permissions.decorator';
 import { OUTBOX_EVENT_REPOSITORY, type OutboxEventRepository } from '../application/ports/outbox-event.repository';
 import type { OutboxEvent, OutboxEventStatus } from '../domain/outbox-event.entity';
 import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
+import { documentReferenceKey, resolveDocumentReferences } from '../../documents/document-reference-reader';
 
 const VISIBLE: OutboxEventStatus[] = ['pending', 'processing', 'failed'];
 
-function toDto(event: OutboxEvent): OutboxEventDto {
+function entityOf(event: OutboxEvent): { entityType: string | null; entityId: string | null } {
   const payload = event.payload as { entityType?: unknown; entityId?: unknown };
+  return {
+    entityType: typeof payload.entityType === 'string' ? payload.entityType : null,
+    entityId: typeof payload.entityId === 'string' ? payload.entityId : null,
+  };
+}
+
+function toDto(event: OutboxEvent, documentNumber: string | null): OutboxEventDto {
   return outboxEventSchema.parse({
     id: event.id,
     eventType: event.eventType,
     status: event.status,
     attempts: event.attempts,
     lastError: event.lastError,
-    entityType: typeof payload.entityType === 'string' ? payload.entityType : null,
-    entityId: typeof payload.entityId === 'string' ? payload.entityId : null,
+    ...entityOf(event),
+    documentNumber,
     createdAt: event.createdAt,
   });
 }
@@ -60,8 +70,21 @@ export class OutboxEventsController {
   @Get()
   async list(@CurrentTenantSchema() schema: string, @Query('status') status?: string): Promise<OutboxEventDto[]> {
     const statuses = status && (VISIBLE as string[]).includes(status) ? [status as OutboxEventStatus] : VISIBLE;
-    const events = await this.repository.list(this.connections.getClient(schema), { statuses, limit: 200 });
-    return events.map(toDto);
+    const db = this.connections.getClient(schema);
+    const events = await this.repository.list(db, { statuses, limit: 200 });
+    // W5: the document's number, so the admin can open it from the list.
+    const references = await resolveDocumentReferences(
+      db,
+      events.map((event) => {
+        const { entityType, entityId } = entityOf(event);
+        return { referenceType: entityType, referenceId: entityId };
+      }),
+    );
+    return events.map((event) => {
+      const { entityType, entityId } = entityOf(event);
+      const number = entityType && entityId ? references.get(documentReferenceKey(entityType, entityId))?.number : null;
+      return toDto(event, number ?? null);
+    });
   }
 
   /** Puts a failed operation back in the queue (fresh retry budget). */
@@ -70,5 +93,33 @@ export class OutboxEventsController {
   async retry(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<void> {
     const requeued = await this.repository.requeueFailed(this.connections.getClient(schema), id);
     if (!requeued) throw new NotFoundException('No failed operation with this id.');
+  }
+}
+
+/**
+ * W5: one document's background operations, for the alert on its page. Any signed-in user who can open the document
+ * sees whether its stock movement / journal entry is still waiting or failed (and why); only the counts and the
+ * reason are returned, and only for the document asked about. Retrying stays on the admin screen above.
+ */
+@UseGuards(JwtAuthGuard)
+@Controller('background-status')
+export class DocumentBackgroundStatusController {
+  constructor(
+    @Inject(OUTBOX_EVENT_REPOSITORY) private readonly repository: OutboxEventRepository,
+    private readonly connections: TenantConnectionManager,
+  ) {}
+
+  @Get(':entityId')
+  async forDocument(
+    @CurrentTenantSchema() schema: string,
+    @Param('entityId', new ParseUUIDPipe()) entityId: string,
+  ): Promise<DocumentBackgroundStatusDto> {
+    const events = await this.repository.listOpenForEntity(this.connections.getClient(schema), entityId);
+    const failed = events.filter((event) => event.status === 'failed');
+    return documentBackgroundStatusSchema.parse({
+      waiting: events.length - failed.length,
+      failed: failed.length,
+      failures: failed.map((event) => ({ eventType: event.eventType, reason: event.lastError })),
+    });
   }
 }

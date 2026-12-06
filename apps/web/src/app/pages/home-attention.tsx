@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Can, Skeleton, cn, useHasFeature } from '@erp-platform/ui';
+import { useQuery } from '@tanstack/react-query';
+import type { OutboxSummaryDto } from '@erp-platform/contracts';
 import { CheckCircle2, ChevronLeft } from 'lucide-react';
 
 import { useSalesInvoiceRegisterPage } from '../../features/sales/api/sales-invoices/queries';
 import { usePurchaseInvoiceRegisterPage } from '../../features/purchases/api/purchase-invoices/queries';
 import { useJournalEntriesPage } from '../../features/accounting/api/journal-entries/queries';
 import { useStockLevels } from '../../features/inventory/api/stock/queries';
+import { apiGet } from '../../lib/api-client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { INV, PURCH, SALES } from '../../lib/permissions';
 
@@ -124,6 +127,31 @@ function LowStock() {
 }
 
 /**
+ * Background work (stock movement, journal entry) a confirmed document left behind that failed after every retry
+ * (W5). Shown only when there is some: unlike drafts it is not routine, and "all clear" here would just be noise.
+ */
+function FailedBackgroundOperations() {
+  const { t } = useTranslation();
+  // Same key as the settings tab, so both share one cache entry.
+  const { data } = useQuery({
+    queryKey: ['outbox-events', 'summary'],
+    queryFn: () => apiGet<OutboxSummaryDto>('/outbox-events/summary'),
+    refetchInterval: 60_000,
+  });
+  const count = data?.failed ?? 0;
+  if (count === 0) return null;
+  return (
+    <AttentionRow
+      to="/settings/operations"
+      title={t('home.attention.failedOperations')}
+      count={count}
+      isLoading={false}
+      tone="danger"
+    />
+  );
+}
+
+/**
  * "Needs your attention" — real counts from existing list endpoints (no invented
  * numbers). Each row only mounts (and so only fetches) when the user has the module's
  * permission, and Accounting only when the tenant has that feature.
@@ -148,6 +176,9 @@ export function HomeAttention() {
         ) : null}
         <Can permission={INV.reportsView}>
           <LowStock />
+        </Can>
+        <Can permission="settings.manage">
+          <FailedBackgroundOperations />
         </Can>
       </div>
     </section>

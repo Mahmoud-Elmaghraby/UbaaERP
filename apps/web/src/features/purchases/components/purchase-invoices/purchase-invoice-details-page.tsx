@@ -171,6 +171,7 @@ export function PurchaseInvoiceDetailsPage() {
       <DocumentHeaderBar
         backTo={PURCHASE_INVOICES_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('purchases.tabs.purchaseInvoices')}
         title={<span className="tabular">{purchaseInvoiceNumberLabel(invoice.invoiceNumber, t)}</span>}
         status={

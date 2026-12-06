@@ -149,6 +149,7 @@ export function SupplierPaymentPage() {
       <DocumentHeaderBar
         backTo={SUPPLIER_PAYMENTS_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('purchases.tabs.supplierPayments')}
         title={<span className="tabular">{payment.paymentNumber}</span>}
         status={

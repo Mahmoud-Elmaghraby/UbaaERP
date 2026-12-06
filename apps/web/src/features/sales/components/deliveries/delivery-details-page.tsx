@@ -128,6 +128,7 @@ export function DeliveryDetailsPage() {
       <DocumentHeaderBar
         backTo={DELIVERIES_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('sales.tabs.deliveries')}
         title={<span className="tabular">{delivery.deliveryNumber}</span>}
         status={

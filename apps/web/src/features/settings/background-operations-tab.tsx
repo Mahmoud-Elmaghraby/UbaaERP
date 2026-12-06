@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, RotateCcw } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import {
 } from '@erp-platform/ui';
 
 import { apiGet, apiPost, ApiError } from '../../lib/api-client';
+import { entityRoute } from '../../lib/entity-routes';
 
 const KEY = ['outbox-events'] as const;
 
@@ -90,6 +92,7 @@ export function BackgroundOperationsTab() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('settings.operations.operation')}</TableHead>
+                  <TableHead>{t('settings.operations.document')}</TableHead>
                   <TableHead>{t('settings.operations.status')}</TableHead>
                   <TableHead>{t('settings.operations.time')}</TableHead>
                   <TableHead>{t('settings.operations.reason')}</TableHead>
@@ -103,6 +106,9 @@ export function BackgroundOperationsTab() {
                       {t(`settings.operations.types.${event.eventType.replace(/\./g, '_')}`, {
                         defaultValue: event.eventType,
                       })}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-sm">
+                      <DocumentCell event={event} />
                     </TableCell>
                     <TableCell>
                       <Badge variant={STATUS_VARIANT[event.status]} dot>
@@ -141,5 +147,18 @@ export function BackgroundOperationsTab() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** The document the operation belongs to, by its number, opening it when the app has a page for that kind. */
+function DocumentCell({ event }: { event: OutboxEventDto }) {
+  if (!event.entityId) return <>—</>;
+  const label = event.documentNumber ?? event.entityId.slice(0, 8);
+  const to = entityRoute(event.entityType ?? '', event.entityId);
+  if (!to) return <bdi>{label}</bdi>;
+  return (
+    <Link to={to} className="font-medium text-primary hover:underline">
+      <bdi>{label}</bdi>
+    </Link>
   );
 }

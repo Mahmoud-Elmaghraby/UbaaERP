@@ -3,7 +3,7 @@ import { OUTBOX_EVENT_REPOSITORY } from './application/ports/outbox-event.reposi
 import { KyselyOutboxEventRepository } from './infrastructure/persistence/kysely-outbox-event.repository';
 import { OutboxWriterService } from './application/services/outbox-writer.service';
 import { OutboxDispatcherService } from './application/services/outbox-dispatcher.service';
-import { OutboxEventsController } from './presentation/outbox-events.controller';
+import { DocumentBackgroundStatusController, OutboxEventsController } from './presentation/outbox-events.controller';
 
 /**
  * Global module for the Outbox Pattern (master doc §5/§2.7 [مستقر]) —
@@ -18,7 +18,7 @@ import { OutboxEventsController } from './presentation/outbox-events.controller'
  */
 @Global()
 @Module({
-  controllers: [OutboxEventsController],
+  controllers: [OutboxEventsController, DocumentBackgroundStatusController],
   providers: [
     { provide: OUTBOX_EVENT_REPOSITORY, useClass: KyselyOutboxEventRepository },
     OutboxWriterService,

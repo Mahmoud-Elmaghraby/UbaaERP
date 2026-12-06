@@ -83,6 +83,19 @@ export class KyselyOutboxEventRepository implements OutboxEventRepository {
     return rows.map(toDomain);
   }
 
+  async listOpenForEntity(db: Kysely<TenantDatabase>, entityId: string): Promise<OutboxEvent[]> {
+    // The (status, created_at) index narrows to the few rows not done yet; the payload filter runs on those only.
+    const rows = await db
+      .selectFrom('outbox_events')
+      .selectAll()
+      .where('status', 'in', ['pending', 'processing', 'failed'])
+      .where(sql<string>`payload->>'entityId'`, '=', entityId)
+      .orderBy('created_at', 'asc')
+      .limit(50)
+      .execute();
+    return rows.map(toDomain);
+  }
+
   async countByStatus(db: Kysely<TenantDatabase>): Promise<Record<string, number>> {
     const rows = await db
       .selectFrom('outbox_events')

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { cn } from '@erp-platform/ui';
 import { Check, ChevronRight } from 'lucide-react';
 
+import { BackgroundStatusAlert } from './background-status-alert';
+
 /*
  * Shared building blocks for every business-document screen (invoices, orders,
  * receipts…) — claude/ui-redesign-plan.md, Phase 3. A document screen is a full
@@ -21,6 +23,11 @@ interface DocumentHeaderBarProps {
   title: ReactNode;
   status?: ReactNode;
   actions?: ReactNode;
+  /**
+   * The document's id when confirming it leaves work for the background (stock movement, journal entry): shows a
+   * warning under the bar if that work failed, or a quiet line while it is still running (W5).
+   */
+  backgroundOf?: string;
 }
 
 export function DocumentHeaderBar({
@@ -30,8 +37,10 @@ export function DocumentHeaderBar({
   title,
   status,
   actions,
+  backgroundOf,
 }: DocumentHeaderBarProps) {
   return (
+    <>
     <div className="sticky top-16 z-20 -mx-4 -mt-6 mb-6 flex flex-wrap print:static print:mx-0 print:mt-0 print:border-0 items-center gap-x-4 gap-y-3 border-b bg-card/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-card/85 md:-mx-8 md:px-8">
       <Link
         to={backTo}
@@ -50,6 +59,8 @@ export function DocumentHeaderBar({
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
+    {backgroundOf ? <BackgroundStatusAlert entityId={backgroundOf} /> : null}
+    </>
   );
 }
 

@@ -160,6 +160,7 @@ export function GoodsReceiptPage() {
       <DocumentHeaderBar
         backTo={GOODS_RECEIPTS_PATH}
         backLabel={t('documents.back')}
+        backgroundOf={id}
         eyebrow={t('purchases.tabs.goodsReceipts')}
         title={<span className="tabular">{receipt.receiptNumber}</span>}
         status={
