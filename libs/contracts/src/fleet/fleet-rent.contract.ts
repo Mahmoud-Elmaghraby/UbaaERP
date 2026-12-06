@@ -49,6 +49,9 @@ export const rentChargeSchema = z.object({
   postedAt: z.coerce.date().nullable(),
   voidDate: isoDate.nullable(),
   voidReason: z.string().nullable(),
+  /** W8 (migration 0165): the voided / skipped month this one was made again for, and the one made again for this. */
+  replacesNumber: z.string().nullable(),
+  replacedByNumber: z.string().nullable(),
 });
 export type RentChargeDto = z.infer<typeof rentChargeSchema>;
 

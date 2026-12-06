@@ -49,6 +49,7 @@ import {
   useRentContracts,
   useSaveRentContract,
   useSkipRentCharge,
+  useRedoRentCharge,
   useUpdateRentCharge,
   useVehicleCostReport,
   useVehicles,
@@ -378,6 +379,7 @@ function useChargeActions() {
   const post = usePostRentCharges();
   const skip = useSkipRentCharge();
   const voidCharge = useVoidRentCharge();
+  const redo = useRedoRentCharge();
   const [editing, setEditing] = useState<RentChargeDto | null>(null);
   const [voiding, setVoiding] = useState<RentChargeDto | null>(null);
 
@@ -396,6 +398,16 @@ function useChargeActions() {
   async function skipOne(id: string) {
     try {
       await skip.mutateAsync({ id });
+    } catch (err) {
+      fleetError(err, t('common.error'));
+    }
+  }
+
+  /** W8: a voided / skipped month made again, as a new draft to review. */
+  async function redoOne(id: string) {
+    try {
+      const made = await redo.mutateAsync(id);
+      toast.success(t('fleet.rent.redoneToast', { number: made.number }));
     } catch (err) {
       fleetError(err, t('common.error'));
     }
@@ -422,6 +434,11 @@ function useChargeActions() {
             {t('fleet.services.void')}
           </Button>
         ) : null}
+        {(c.status === 'voided' || c.status === 'skipped') && !c.replacedByNumber ? (
+          <Button size="sm" variant="outline" onClick={() => void redoOne(c.id)} disabled={redo.isPending}>
+            {t('fleet.rent.redo')}
+          </Button>
+        ) : null}
       </div>
     </Can>
   );
@@ -442,6 +459,21 @@ function useChargeActions() {
   );
 
   return { postIds, posting: post.isPending, actions, dialogs };
+}
+
+/** W8: which month this one replaces, or which month was made again for it. */
+function ChargeLinks({ charge }: { charge: RentChargeDto }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {charge.replacesNumber ? (
+        <span className="block text-xs text-muted-foreground">{t('fleet.rent.replaces', { number: charge.replacesNumber })}</span>
+      ) : null}
+      {charge.replacedByNumber ? (
+        <span className="block text-xs text-muted-foreground">{t('fleet.rent.replacedBy', { number: charge.replacedByNumber })}</span>
+      ) : null}
+    </>
+  );
 }
 
 /** A contract's months (its detail card). */
@@ -474,6 +506,7 @@ function ChargesTable({ charges }: { charges: RentChargeDto[] }) {
               <TableCell>
                 <ChargeStatusBadge status={c.status} />
                 {c.voidReason ? <span className="block text-xs text-muted-foreground">{c.voidReason}</span> : null}
+                <ChargeLinks charge={c} />
               </TableCell>
               <TableCell>{actions(c)}</TableCell>
             </TableRow>
@@ -628,6 +661,7 @@ function RentChargesList() {
           <>
             <ChargeStatusBadge status={row.original.status} />
             {row.original.voidReason ? <span className="block text-xs text-muted-foreground">{row.original.voidReason}</span> : null}
+            <ChargeLinks charge={row.original} />
           </>
         ),
       },

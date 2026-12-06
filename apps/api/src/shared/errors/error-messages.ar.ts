@@ -982,6 +982,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'FLEET.RENT_CHANGE_BEFORE_LAST': 'التاريخ لازم يكون من {date} أو بعده (آخر إيقاف أو استئناف للعقد).',
   'FLEET.RENT_CHARGE_NOT_DRAFT': 'شهر الإيجار {number} مش مسودة.',
   'FLEET.RENT_CHARGE_NOT_POSTED': 'شهر الإيجار {number} مش مترحّل.',
+  'FLEET.RENT_CHARGE_NOT_REDOABLE': 'شهر الإيجار {number} مش ملغي ولا متخطّى — مفيش حاجة تتعمل تاني.',
+  'FLEET.RENT_MONTH_ALREADY_REDONE': 'إيجار الشهر ده اتعمل تاني بالفعل ({number}).',
   'FLEET.COST_CATEGORY_MISSING': 'مفيش بند مصروف محدد لمصروفات العربيات من النوع ده — حدده من إعدادات الأسطول.',
   'FLEET.TREASURY_CURRENCY': 'مصروفات العربيات بتتدفع بعملة الشركة ({currency}) — الخزينة "{name}" بعملة تانية.',
   'FLEET.ON_ACCOUNT_NEEDS_ACCOUNTING': 'الدفع على حساب مورد أو محطة محتاج تشغيل الحسابات العامة، لأن رصيد المورد بيتسجل في القيود.',

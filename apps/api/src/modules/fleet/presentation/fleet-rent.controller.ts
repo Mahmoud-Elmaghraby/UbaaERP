@@ -195,6 +195,12 @@ export class VehicleRentChargesController {
   ): Promise<RentChargeDto> {
     return this.service.voidCharge(this.connections.getClient(schema), id, body, { schema, userId: user.sub });
   }
+
+  /** W8: makes a voided or skipped month again, as a new draft naming the one it replaces. */
+  @Post(':id/redo')
+  redo(@CurrentTenantSchema() schema: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<RentChargeDto> {
+    return this.service.redoCharge(this.connections.getClient(schema), id);
+  }
 }
 
 /** Cost per vehicle and per km (migration 0162): the ledger by each vehicle's cost centre. Any fleet key. */

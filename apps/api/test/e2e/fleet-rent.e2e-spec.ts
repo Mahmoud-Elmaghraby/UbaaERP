@@ -124,7 +124,7 @@ describe('Fleet: rent contracts and cost per vehicle (e2e)', () => {
         .query({ contractId: contract.id })
         .set(...auth)
         .expect(200)
-        .then((r) => (r.body as { id: string; number: string; dueDate: string; status: string; amount: { amountMinorUnits: string } }[]).sort((a, b) => a.dueDate.localeCompare(b.dueDate)));
+        .then((r) => (r.body as { id: string; number: string; dueDate: string; status: string; amount: { amountMinorUnits: string } }[]).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number)));
     let list = await months();
     expect(list.map((m) => m.dueDate)).toEqual([monthsAgo(2), monthsAgo(1), monthsAgo(0)]);
     expect(list.every((m) => m.status === 'draft' && m.amount.amountMinorUnits === '800000')).toBe(true);
@@ -176,6 +176,31 @@ describe('Fleet: rent contracts and cost per vehicle (e2e)', () => {
       await request(server).get('/fleet-cost-report').query({ from: monthsAgo(2), to: localIsoDate(), vehicleId: vehicle.id }).set(...auth).expect(status(200))
     ).body as { rows: { costs: Record<string, string> }[] };
     expect(report3.rows[0]!.costs.rent).toBe('400000');
+
+    // W8: the voided month is made again by hand — a new draft at the contract's amount for that month, naming it.
+    const voided = list[1]!;
+    const redone = (await request(server).post(`/vehicle-rent-charges/${voided.id}/redo`).set(...auth).expect(status(201))).body;
+    expect(redone).toMatchObject({ status: 'draft', dueDate: monthsAgo(1), amount: { amountMinorUnits: '800000' }, replacesNumber: voided.number, replacedByNumber: null });
+    expect(redone.number).not.toBe(voided.number);
+    const again = await request(server).post(`/vehicle-rent-charges/${voided.id}/redo`).set(...auth).expect(status(422));
+    expect(again.body.code).toBe('FLEET.RENT_MONTH_ALREADY_REDONE');
+    const notVoided = await request(server).post(`/vehicle-rent-charges/${list[0]!.id}/redo`).set(...auth).expect(status(422));
+    expect(notVoided.body.code).toBe('FLEET.RENT_CHARGE_NOT_REDOABLE');
+    // The schedule still never makes it on its own; the voided month now names its replacement.
+    await request(server).post('/vehicle-rent-contracts/generate').set(...auth).expect(status(201));
+    const withRedo = await months();
+    expect(withRedo.map((m) => [m.dueDate, m.status])).toEqual([
+      [monthsAgo(2), 'posted'],
+      [monthsAgo(1), 'voided'],
+      [monthsAgo(1), 'draft'],
+    ]);
+    expect((withRedo[1] as unknown as { replacedByNumber: string }).replacedByNumber).toBe(redone.number);
+    await request(server).post('/vehicle-rent-charges/post').set(...auth).send({ ids: [redone.id] }).expect(status(201));
+    await waitForProcessed('fleet.cost.posted', redone.id);
+    const report4 = (
+      await request(server).get('/fleet-cost-report').query({ from: monthsAgo(2), to: localIsoDate(), vehicleId: vehicle.id }).set(...auth).expect(status(200))
+    ).body as { rows: { costs: Record<string, string> }[] };
+    expect(report4.rows[0]!.costs.rent).toBe('1200000');
 
     // The return ends the contract; nothing more is made.
     const resumeDay = monthsAgo(0).slice(0, 8) + '02';

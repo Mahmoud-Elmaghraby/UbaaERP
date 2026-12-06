@@ -2295,6 +2295,8 @@ export interface VehicleRentChargesTable {
   void_reason: string | null;
   voided_by: string | null;
   voided_at: Date | null;
+  /** Migration 0165 — the voided / skipped month this one was made again for (W8). */
+  replaces_charge_id: string | null;
 }
 
 /** Migration 0163 — a vehicle trip (TR-). status 'planned' | 'out' | 'returned' | 'cancelled'. */

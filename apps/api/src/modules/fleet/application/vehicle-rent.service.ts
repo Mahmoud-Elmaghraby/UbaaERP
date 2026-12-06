@@ -340,6 +340,73 @@ export class VehicleRentService {
   }
 
   /**
+   * W8: makes a voided or skipped month again by hand — a new draft (new RT- number) naming the month it replaces, at
+   * the contract's amount for that month (the reviewer can still edit it before posting), on the old month's branch and
+   * lessor. Never automatic, and never while the month already has a live (draft / posted) rent or was already redone.
+   */
+  async redoCharge(db: Kysely<TenantDatabase>, id: string): Promise<RentChargeDto> {
+    const newId = await withTransaction(db, async (trx) => {
+      const head = await trx.selectFrom('vehicle_rent_charges').select('contract_id').where('id', '=', id).executeTakeFirst();
+      if (!head) throw entityNotFound('VEHICLE_RENT_CHARGE', id);
+      // The contract lock first, like the schedule, so the two never race on the same month.
+      const contract = await lockContract(trx, head.contract_id);
+      const charge = await lockCharge(trx, id);
+      if (charge.status !== 'voided' && charge.status !== 'skipped') {
+        throw new BusinessRuleError('Only a voided or skipped month can be made again.', {
+          code: 'FLEET.RENT_CHARGE_NOT_REDOABLE',
+          params: { number: charge.number },
+        });
+      }
+      const dueDate = toIsoDay(charge.due_date);
+      const taken = await trx
+        .selectFrom('vehicle_rent_charges')
+        .select('number')
+        .where((eb) =>
+          eb.or([
+            eb('replaces_charge_id', '=', id),
+            eb.and([eb('contract_id', '=', charge.contract_id), eb('due_date', '=', dueDate), eb('status', 'in', ['draft', 'posted'])]),
+          ]),
+        )
+        .executeTakeFirst();
+      if (taken) {
+        throw new BusinessRuleError('This month was already made again.', {
+          code: 'FLEET.RENT_MONTH_ALREADY_REDONE',
+          params: { number: taken.number },
+        });
+      }
+      const events = (await this.eventsOf(trx, [contract.id])).get(contract.id) ?? [];
+      const amount = amountOn(scheduleInput(contract, events).events, dueDate) ?? BigInt(charge.amount_minor);
+      const number = await this.numbering.allocateNext(trx, CHARGE_NUMBERING, null);
+      const chargeId = randomUUID();
+      await trx
+        .insertInto('vehicle_rent_charges')
+        .values({
+          id: chargeId,
+          number: number.formatted,
+          contract_id: charge.contract_id,
+          vehicle_id: charge.vehicle_id,
+          branch_id: charge.branch_id,
+          supplier_id: charge.supplier_id,
+          due_date: dueDate,
+          amount_minor: amount.toString(),
+          currency: charge.currency,
+          category_id: contract.category_id ?? charge.category_id,
+          notes: null,
+          posted_by: null,
+          posted_at: null,
+          void_date: null,
+          void_reason: null,
+          voided_by: null,
+          voided_at: null,
+          replaces_charge_id: id,
+        })
+        .execute();
+      return chargeId;
+    });
+    return this.getCharge(db, newId);
+  }
+
+  /**
    * Makes every month due up to `today` for every contract (the schedule and "generate now"). Idempotent: one month per
    * contract and due date, ever. An auto-posting contract posts its month at once, unless the date is in a closed
    * period — then it waits as a draft (posting it needs the period reopened, or a later date by hand).
@@ -381,6 +448,7 @@ export class VehicleRentService {
               void_reason: null,
               voided_by: null,
               voided_at: null,
+              replaces_charge_id: null,
             })
             .execute();
           made += 1;
@@ -560,8 +628,10 @@ const CONTRACT_LIST: DocumentListSpec = {
 const CHARGE_LIST: DocumentListSpec = {
   from:
     'vehicle_rent_charges d JOIN vehicle_rent_contracts c ON c.id = d.contract_id JOIN vehicles v ON v.id = d.vehicle_id ' +
-    'JOIN suppliers s ON s.id = d.supplier_id',
-  extraColumns: 'c.number AS contract_number, v.plate_number, s.name AS supplier_name',
+    'JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN vehicle_rent_charges rp ON rp.id = d.replaces_charge_id',
+  extraColumns:
+    'c.number AS contract_number, v.plate_number, s.name AS supplier_name, rp.number AS replaces_number, ' +
+    '(SELECT x.number FROM vehicle_rent_charges x WHERE x.replaces_charge_id = d.id) AS replaced_by_number',
   dateExpr: 'd.due_date',
   branchColumn: 'd.branch_id',
   partyColumn: 'd.supplier_id',
@@ -586,8 +656,19 @@ function chargeQuery(db: Kysely<TenantDatabase>) {
     .innerJoin('vehicle_rent_contracts as c', 'c.id', 'r.contract_id')
     .innerJoin('vehicles as v', 'v.id', 'r.vehicle_id')
     .innerJoin('suppliers as s', 's.id', 'r.supplier_id')
+    .leftJoin('vehicle_rent_charges as rp', 'rp.id', 'r.replaces_charge_id')
     .selectAll('r')
-    .select(['c.number as contract_number', 'v.plate_number', 's.name as supplier_name']);
+    .select((eb) => [
+      'c.number as contract_number',
+      'v.plate_number',
+      's.name as supplier_name',
+      'rp.number as replaces_number',
+      eb
+        .selectFrom('vehicle_rent_charges as x')
+        .select('x.number')
+        .whereRef('x.replaces_charge_id', '=', 'r.id')
+        .as('replaced_by_number'),
+    ]);
 }
 
 function toEventDto(row: EventRow): NonNullable<RentContractDto['events']>[number] {
@@ -645,5 +726,7 @@ function toChargeDto(row: ChargeRow): RentChargeDto {
     postedAt: row.posted_at,
     voidDate: row.void_date ? toIsoDay(row.void_date) : null,
     voidReason: row.void_reason,
+    replacesNumber: row.replaces_number ?? null,
+    replacedByNumber: row.replaced_by_number ?? null,
   };
 }

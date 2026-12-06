@@ -252,6 +252,11 @@ export function useSkipRentCharge() {
   return useFleetMutation(({ id, notes }: { id: string; notes?: string | null }) => apiPost<RentChargeDto>(`/vehicle-rent-charges/${id}/skip`, { notes: notes ?? null }));
 }
 
+/** W8: a voided or skipped month made again, as a new draft. */
+export function useRedoRentCharge() {
+  return useFleetMutation((id: string) => apiPost<RentChargeDto>(`/vehicle-rent-charges/${id}/redo`));
+}
+
 export function useVoidRentCharge() {
   return useFleetMutation(({ id, ...input }: { id: string } & VoidFleetCostDto) => apiPost<RentChargeDto>(`/vehicle-rent-charges/${id}/void`, input));
 }
