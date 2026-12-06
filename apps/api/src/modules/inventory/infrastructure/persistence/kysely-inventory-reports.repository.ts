@@ -256,14 +256,37 @@ export class KyselyInventoryReportsRepository implements InventoryReportsReposit
   }
 
   async inTransitValue(db: Kysely<TenantDatabase>, asOf: Date | null): Promise<string> {
-    const moment = asOf ?? new Date();
+    if (!asOf) {
+      const now = await sql<{ value: string | null }>`
+        SELECT SUM(l.dispatched_value_amount)::text AS value
+          FROM stock_transfer_lines l
+          JOIN stock_transfers t ON t.id = l.stock_transfer_id
+         WHERE t.status = 'in_transit'
+      `.execute(db);
+      return now.rows[0]?.value ?? '0';
+    }
+    // W9: on the same business days as the stock valuation beside it (movement_date < the day), not on timestamps —
+    // a back-dated transfer left on its transfer date (its outgoing movements' date), and arrived (or came back on a
+    // cancel) on the date of its incoming movements. A transfer received with nothing at all has no incoming
+    // movement: its receipt / cancel moment decides.
+    const day = localIsoDate(asOf);
     const result = await sql<{ value: string | null }>`
       SELECT SUM(l.dispatched_value_amount)::text AS value
         FROM stock_transfer_lines l
         JOIN stock_transfers t ON t.id = l.stock_transfer_id
-       WHERE t.dispatched_at IS NOT NULL AND t.dispatched_at < ${moment}
-         AND (t.received_at IS NULL OR t.received_at >= ${moment})
-         AND (t.cancelled_at IS NULL OR t.cancelled_at >= ${moment})
+       WHERE t.dispatched_at IS NOT NULL AND t.transfer_date < ${day}::date
+         AND NOT EXISTS (
+               SELECT 1 FROM stock_movements m
+                WHERE m.reference_type = 'stock_transfer' AND m.reference_id = t.id
+                  AND m.movement_type = 'transfer_in' AND m.movement_date < ${day}::date
+             )
+         AND NOT (
+               COALESCE(t.received_at, t.cancelled_at) < ${asOf}
+               AND NOT EXISTS (
+                     SELECT 1 FROM stock_movements m
+                      WHERE m.reference_type = 'stock_transfer' AND m.reference_id = t.id AND m.movement_type = 'transfer_in'
+                   )
+             )
     `.execute(db);
     return result.rows[0]?.value ?? '0';
   }

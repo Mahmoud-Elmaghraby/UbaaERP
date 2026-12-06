@@ -27,6 +27,7 @@ import { StockAvailabilityChecker } from '../../src/shared/catalog/stock-availab
 import type { InventoryValuationPostedMetadata } from '../../src/shared/events/inventory-valuation-event';
 import { InventoryReportsService } from '../../src/modules/inventory/application/services/inventory-reports.service';
 import { KyselyInventoryReportsRepository } from '../../src/modules/inventory/infrastructure/persistence/kysely-inventory-reports.repository';
+import { localIsoDate } from '../../src/shared/time/local-date';
 import {
   documentReferenceKey,
   resolveDocumentReferences,
@@ -543,6 +544,35 @@ describe('Stock transfer & adjustment documents (integration, real Postgres)', (
     expect(BigInt(during.inTransitValue) - before).toBe(BigInt(live.valueMinorUnits));
     await transfers.receive(db, transfer.id, {}, actor);
     expect(BigInt((await reports.valuationSummary(db, null, null)).inTransitValue)).toBe(before);
+
+    // W9: a back-dated transfer is in transit from its transfer date (not the
+    // moment it was entered) until the business day its in-leg is dated.
+    const endOf = (daysAgo: number) => {
+      const day = new Date(`${localIsoDate(new Date(Date.now() - daysAgo * 86_400_000))}T00:00:00`);
+      day.setDate(day.getDate() + 1);
+      return day;
+    };
+    const days = [4, 3, 1, 0];
+    const baseline = await Promise.all(days.map(async (d) => BigInt((await reports.valuationSummary(db, endOf(d), null)).inTransitValue)));
+    const backDated = await transfers.create(
+      db,
+      {
+        fromWarehouseId: target.warehouseId,
+        toWarehouseId: source.warehouseId,
+        transferDate: localIsoDate(new Date(Date.now() - 3 * 86_400_000)),
+        lines: [{ productVariantId: variantId, quantity: 7 }],
+      },
+      null,
+    );
+    const shipped = await transfers.dispatch(db, backDated.id, actor);
+    const shippedValue = BigInt(shipped.lines[0]!.dispatchedValue!.toMinorUnits());
+    expect(shippedValue).toBeGreaterThan(0n);
+    await transfers.receive(db, backDated.id, {}, actor);
+    const after = await Promise.all(days.map(async (d) => BigInt((await reports.valuationSummary(db, endOf(d), null)).inTransitValue)));
+    const deltas = after.map((value, i) => value - baseline[i]!);
+    // before the transfer date: nothing; from it until yesterday: the dispatched value;
+    // end of today: received today, so nothing.
+    expect(deltas).toEqual([0n, shippedValue, shippedValue, 0n]);
   });
 
   it('migration 0082 replaced inventory.manage with granular permissions, all granted to Owner', async () => {

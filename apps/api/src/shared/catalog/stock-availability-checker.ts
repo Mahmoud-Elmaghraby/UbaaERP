@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 import type { TenantDatabase } from '../../database/tenant/kysely-client';
 import { BusinessRuleError } from '../errors/domain-errors';
+import { localIsoDate } from '../time/local-date';
 
 export interface StockNeedLine {
   productVariantId: string;
@@ -120,7 +121,7 @@ export class StockAvailabilityChecker {
       .select([
         'stock_lots.product_variant_id as variant_id',
         'stock_lots.lot_number as lot_number',
-        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < CURRENT_DATE`.as('expired'),
+        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < ${localIsoDate()}::date`.as('expired'),
         'stock_lot_levels.quantity_on_hand as quantity',
       ])
       .where('stock_lots.product_variant_id', 'in', ids)
@@ -239,7 +240,7 @@ export class StockAvailabilityChecker {
       .select([
         'stock_lots.product_variant_id as variant_id',
         'stock_lots.lot_number as lot_number',
-        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < CURRENT_DATE`.as('expired'),
+        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < ${localIsoDate()}::date`.as('expired'),
         sql<string>`COALESCE(stock_lot_levels.quantity_on_hand, 0)`.as('quantity'),
       ])
       .where('stock_lots.product_variant_id', 'in', variantIds)

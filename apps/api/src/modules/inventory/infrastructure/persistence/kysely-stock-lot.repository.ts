@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Selectable } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
+import { localIsoDate } from '../../../../shared/time/local-date';
 import type {
   StockLotsTable,
   StockLotLevelsTable,
@@ -201,7 +202,8 @@ export class KyselyStockLotRepository implements StockLotRepository {
       .where('stock_lot_levels.quantity_on_hand', '>', '0');
     if (options.excludeExpired) {
       query = query.where((eb) =>
-        eb.or([eb('stock_lots.expiry_date', 'is', null), eb('stock_lots.expiry_date', '>=', sql<string>`CURRENT_DATE`)]),
+        // The app's calendar day, not the DB server's CURRENT_DATE (UTC: a day behind Cairo after midnight) — W9.
+        eb.or([eb('stock_lots.expiry_date', 'is', null), eb('stock_lots.expiry_date', '>=', localIsoDate())]),
       );
     }
     const rows = await query
@@ -233,7 +235,7 @@ export class KyselyStockLotRepository implements StockLotRepository {
         'stock_lots.lot_number as lot_number',
         'stock_lots.expiry_date as expiry_date',
         'stock_lot_levels.quantity_on_hand as quantity_on_hand',
-        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < CURRENT_DATE`.as('expired'),
+        sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < ${localIsoDate()}::date`.as('expired'),
       ])
       .where('stock_lots.product_variant_id', 'in', [...new Set(productVariantIds)])
       .where('stock_lot_levels.location_id', '=', locationId)
@@ -296,7 +298,7 @@ export class KyselyStockLotRepository implements StockLotRepository {
   async isExpired(db: Kysely<TenantDatabase>, stockLotId: string): Promise<boolean> {
     const row = await db
       .selectFrom('stock_lots')
-      .select(sql<boolean>`expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE`.as('expired'))
+      .select(sql<boolean>`expiry_date IS NOT NULL AND expiry_date < ${localIsoDate()}::date`.as('expired'))
       .where('id', '=', stockLotId)
       .executeTakeFirst();
     return row?.expired === true;
