@@ -17,6 +17,8 @@ export interface InventorySettings {
   scaleValueDecimals: number;
   /** Unit a new product gets when none is chosen (null → the form asks). */
   defaultUnitOfMeasureId: string | null;
+  /** A dispatched transfer still in transit after this many days is late (W7). */
+  transferLateAfterDays: number;
   updatedAt: Date;
 }
 
@@ -32,4 +34,5 @@ export interface UpdateInventorySettingsInput {
   scaleValueType?: ScaleValueType;
   scaleValueDecimals?: number;
   defaultUnitOfMeasureId?: string | null;
+  transferLateAfterDays?: number;
 }

@@ -297,6 +297,8 @@ export interface InventorySettingsTable {
   scale_value_decimals: Generated<number>;
   /** Migration 0097 — unit of a new product when none is chosen. */
   default_unit_of_measure_id: string | null;
+  /** Migration 0164 — an «in transit» transfer is late after this many days (W7). */
+  transfer_late_after_days: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

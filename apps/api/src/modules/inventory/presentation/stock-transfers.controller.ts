@@ -19,6 +19,7 @@ import {
   stockTransferQuerySchema,
   stockTransferSchema,
   stockTransferWithLinesSchema,
+  transfersAwaitingReceiptSchema,
   LIST_PAGE_DEFAULT_SIZE,
   type DocumentPageDto,
   type StockTransferQueryDto,
@@ -28,6 +29,7 @@ import {
   type ReceiveStockTransferDto,
   type StockTransferDto,
   type StockTransferWithLinesDto,
+  type TransfersAwaitingReceiptDto,
   type UpdateStockTransferDto,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
@@ -40,6 +42,7 @@ import { RequireAnyPermission, RequirePermissions } from '../../../shared/auth/r
 import { INVENTORY_PERMISSIONS as P, canViewCosts } from '../../../shared/auth/inventory-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { StockTransfersService } from '../application/services/stock-transfers.service';
+import { InventorySettingsService } from '../application/services/inventory-settings.service';
 import { listScopeOf } from '../../../shared/list-scope/list-scope';
 import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 import type { StockTransferWithLines } from '../domain/stock-transfer.entity';
@@ -79,6 +82,7 @@ export class StockTransfersController {
     private readonly service: StockTransfersService,
     private readonly connections: TenantConnectionManager,
     private readonly events: InventoryEventPublisher,
+    private readonly settings: InventorySettingsService,
   ) {}
 
   @Get()
@@ -96,17 +100,49 @@ export class StockTransfersController {
     const db = this.connections.getClient(schema);
     const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
     if (paging) {
+      const { transferLateAfterDays } = await this.settings.get(db);
       const page = await this.service.page(
         db,
         documentFiltersOf(query),
-        { warehouseId: query.warehouseId, fromWarehouseId: query.fromWarehouseId, toWarehouseId: query.toWarehouseId },
+        {
+          warehouseId: query.warehouseId,
+          fromWarehouseId: query.fromWarehouseId,
+          toWarehouseId: query.toWarehouseId,
+          lateAfterDays: query.late === 'true' ? transferLateAfterDays : undefined,
+        },
         await listScopeOf(db, user),
         paging,
       );
-      return toDocumentPageDto(page, page.rows.map((row) => stockTransferSchema.parse(row)), paging);
+      const lateBefore = Date.now() - transferLateAfterDays * 86_400_000;
+      return toDocumentPageDto(
+        page,
+        page.rows.map((row) =>
+          stockTransferSchema.parse({
+            ...row,
+            late: row.status === 'in_transit' && row.dispatchedAt !== null && row.dispatchedAt.getTime() < lateBefore,
+          }),
+        ),
+        paging,
+      );
     }
     const rows = await this.service.list(db, { status: query.status, warehouseId: query.warehouseId, toWarehouseId: query.toWarehouseId });
     return rows.map((row) => stockTransferSchema.parse(row));
+  }
+
+  /**
+   * W7: transfers dispatched into the user's warehouses (his branches; vans aside — the rep receives his own loads) that
+   * nobody received yet, and how many are late per the inventory setting. Feeds the home page's «needs attention».
+   */
+  @Get('awaiting-receipt')
+  @RequirePermissions(P.transfersApprove)
+  async awaitingReceipt(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+  ): Promise<TransfersAwaitingReceiptDto> {
+    const db = this.connections.getClient(schema);
+    const { transferLateAfterDays } = await this.settings.get(db);
+    const counts = await this.service.awaitingReceipt(db, await listScopeOf(db, user), transferLateAfterDays);
+    return transfersAwaitingReceiptSchema.parse({ ...counts, lateAfterDays: transferLateAfterDays });
   }
 
   /** Goods on the road, per destination warehouse (valuation report). */

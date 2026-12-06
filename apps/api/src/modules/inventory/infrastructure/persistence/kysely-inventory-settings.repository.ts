@@ -20,6 +20,7 @@ function toDomain(row: Selectable<InventorySettingsTable>): InventorySettings {
     scaleValueType: row.scale_value_type as ScaleValueType,
     scaleValueDecimals: row.scale_value_decimals,
     defaultUnitOfMeasureId: row.default_unit_of_measure_id,
+    transferLateAfterDays: row.transfer_late_after_days,
     updatedAt: row.updated_at,
   };
 }
@@ -43,6 +44,7 @@ export class KyselyInventorySettingsRepository implements InventorySettingsRepos
         ...(input.scaleValueType !== undefined ? { scale_value_type: input.scaleValueType } : {}),
         ...(input.scaleValueDecimals !== undefined ? { scale_value_decimals: input.scaleValueDecimals } : {}),
         ...(input.defaultUnitOfMeasureId !== undefined ? { default_unit_of_measure_id: input.defaultUnitOfMeasureId } : {}),
+        ...(input.transferLateAfterDays !== undefined ? { transfer_late_after_days: input.transferLateAfterDays } : {}),
         updated_at: sql`now()`,
       })
       .where('singleton', '=', true)

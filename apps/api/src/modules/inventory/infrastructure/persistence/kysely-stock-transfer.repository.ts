@@ -102,6 +102,11 @@ function eitherBranch(branchIds: string[]) {
   return sql<boolean>`(fw.branch_id = ANY(${branchIds}::uuid[]) OR tw.branch_id = ANY(${branchIds}::uuid[]))`;
 }
 
+/** Still in transit `days` after it was dispatched (W7). */
+function lateSince(days: number) {
+  return sql<boolean>`d.dispatched_at < now() - make_interval(days => ${days}::int)`;
+}
+
 function jsonArray<T>(value: unknown): T[] {
   if (Array.isArray(value)) return value as T[];
   if (typeof value === 'string') {
@@ -143,6 +148,9 @@ export class KyselyStockTransferRepository implements StockTransferRepository {
     if (filter.fromWarehouseId) narrow.push(sql<boolean>`d.from_warehouse_id = ${filter.fromWarehouseId}::uuid`);
     if (filter.toWarehouseId) narrow.push(sql<boolean>`d.to_warehouse_id = ${filter.toWarehouseId}::uuid`);
     if (filter.toVansOnly) narrow.push(sql<boolean>`tw.kind = 'van'`);
+    if (filter.lateAfterDays !== undefined) {
+      narrow.push(sql<boolean>`(d.status = 'in_transit' AND ${lateSince(filter.lateAfterDays)})`);
+    }
     const result = await pageDocuments<HeaderRow & { transfer_day: string; from_warehouse_name: string; to_warehouse_name: string }>(
       db,
       TRANSFER_LIST,
@@ -158,6 +166,20 @@ export class KyselyStockTransferRepository implements StockTransferRepository {
         toWarehouseName: row.to_warehouse_name,
       })),
     };
+  }
+
+  async awaitingReceipt(db: Kysely<TenantDatabase>, scope: ListScope, lateAfterDays: number): Promise<{ waiting: number; late: number }> {
+    // A warehouse without a branch belongs to the main branch (migration 0130).
+    const branchLimit = scope.branchIds
+      ? sql<boolean>`COALESCE(tw.branch_id, ${scope.mainBranchId}::uuid) = ANY(${scope.branchIds}::uuid[])`
+      : sql<boolean>`TRUE`;
+    const result = await sql<{ waiting: string; late: string }>`
+      SELECT count(*) AS waiting, count(*) FILTER (WHERE ${lateSince(lateAfterDays)}) AS late
+      FROM stock_transfers d JOIN warehouses tw ON tw.id = d.to_warehouse_id
+      WHERE d.status = 'in_transit' AND tw.kind <> 'van' AND ${branchLimit}
+    `.execute(db);
+    const row = result.rows[0];
+    return { waiting: Number(row?.waiting ?? 0), late: Number(row?.late ?? 0) };
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<StockTransfer | null> {

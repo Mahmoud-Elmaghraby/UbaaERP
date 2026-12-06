@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, Plus } from 'lucide-react';
+import { ArrowLeftRight, Clock, Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { StockTransferDto, StockTransferStatusDto } from '@erp-platform/contracts';
 import { Badge, Button, Can } from '@erp-platform/ui';
@@ -15,7 +15,7 @@ import { TRANSFER_STATUS_VARIANT, TRANSFERS_PATH } from '../../lib/document-stat
 
 type TransferTab = 'all' | StockTransferStatusDto;
 const TABS: readonly TransferTab[] = ['all', 'draft', 'in_transit', 'received', 'cancelled'];
-const FILTER_KEYS = ['fromWh', 'toWh'] as const;
+const FILTER_KEYS = ['fromWh', 'toWh', 'late'] as const;
 
 /**
  * التحويلات بين المخازن — server-paged (gap #59): status tabs with counts (in transit included), from / to warehouse,
@@ -45,9 +45,13 @@ export function StockTransfersPage() {
         id: 'status',
         header: t('inventory.transfers.status'),
         cell: ({ row }) => (
-          <Badge variant={TRANSFER_STATUS_VARIANT[row.original.status]} dot>
-            {t(`inventory.transfers.statuses.${row.original.status}`)}
-          </Badge>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={TRANSFER_STATUS_VARIANT[row.original.status]} dot>
+              {t(`inventory.transfers.statuses.${row.original.status}`)}
+            </Badge>
+            {/* W7: in transit longer than the inventory setting allows — the receiving side should look. */}
+            {row.original.late ? <Badge variant="danger">{t('inventory.transfers.late')}</Badge> : null}
+          </span>
         ),
       },
       {
@@ -79,7 +83,11 @@ export function StockTransfersPage() {
       tabLabel={(tab) => (tab === 'all' ? t('common.all') : t(`inventory.transfers.statuses.${tab}`))}
       branchColumn={false}
       extraFilterKeys={FILTER_KEYS}
-      extraQuery={(params) => ({ fromWarehouseId: params.get('fromWh') ?? undefined, toWarehouseId: params.get('toWh') ?? undefined })}
+      extraQuery={(params) => ({
+        fromWarehouseId: params.get('fromWh') ?? undefined,
+        toWarehouseId: params.get('toWh') ?? undefined,
+        late: params.get('late') === '1' ? 'true' : undefined,
+      })}
       toolbarExtra={({ params, update }) => (
         <>
           <SelectFilter
@@ -96,6 +104,15 @@ export function StockTransfersPage() {
             allLabel={t('inventory.transfers.allTo')}
             label={t('inventory.transfers.to')}
           />
+          <Button
+            variant={params.get('late') === '1' ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={params.get('late') === '1'}
+            onClick={() => update({ late: params.get('late') === '1' ? null : '1' })}
+          >
+            <Clock />
+            {t('inventory.transfers.lateOnly')}
+          </Button>
         </>
       )}
       columns={columns}
@@ -117,7 +134,7 @@ export function StockTransfersPage() {
           transfer.fromWarehouseName ?? '',
           transfer.toWarehouseName ?? '',
           transfer.transferDate,
-          t(`inventory.transfers.statuses.${transfer.status}`),
+          t(`inventory.transfers.statuses.${transfer.status}`) + (transfer.late ? ` — ${t('inventory.transfers.late')}` : ''),
           transfer.notes ?? '',
         ],
       }}

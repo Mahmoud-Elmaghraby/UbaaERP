@@ -8,6 +8,7 @@ import type {
   StockAdjustmentReasonDto,
   StockAdjustmentWithLinesDto,
   StockTransferWithLinesDto,
+  TransfersAwaitingReceiptDto,
   UpdateStockAdjustmentDto,
   UpdateStockAdjustmentReasonDto,
   UpdateStockTransferDto,
@@ -44,6 +45,15 @@ export function useStockTransfer(id: string | undefined) {
     queryKey: [...TRANSFERS, 'detail', id ?? ''],
     queryFn: () => apiGet<StockTransferWithLinesDto>(`/stock-transfers/${id}`),
     enabled: Boolean(id),
+  });
+}
+
+/** W7: transfers waiting to be received into the user's warehouses, and the late ones (home «needs attention»). */
+export function useTransfersAwaitingReceipt() {
+  return useQuery({
+    queryKey: [...TRANSFERS, 'awaiting-receipt'],
+    queryFn: () => apiGet<TransfersAwaitingReceiptDto>('/stock-transfers/awaiting-receipt'),
+    refetchInterval: 120_000,
   });
 }
 

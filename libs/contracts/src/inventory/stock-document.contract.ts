@@ -31,6 +31,8 @@ export const stockTransferSchema = z.object({
   /** Filled on the paged list (gap #59). */
   fromWarehouseName: z.string().optional(),
   toWarehouseName: z.string().optional(),
+  /** Paged list: still in transit longer than the inventory setting allows (W7). */
+  late: z.boolean().optional(),
 });
 export type StockTransferDto = z.infer<typeof stockTransferSchema>;
 
@@ -47,8 +49,18 @@ export const stockTransferQuerySchema = documentPageQuerySchema.extend({
   toWarehouseId: z.string().uuid().optional(),
   /** /van-loads (staff): one van's loads. */
   vanWarehouseId: z.string().uuid().optional(),
+  /** 'true': only transfers in transit longer than the inventory setting allows (W7). */
+  late: z.enum(['true', 'false']).optional(),
 });
 export type StockTransferQueryDto = z.infer<typeof stockTransferQuerySchema>;
+
+/** GET /stock-transfers/awaiting-receipt (W7): in transit into the user's warehouses (vans aside), and the late ones. */
+export const transfersAwaitingReceiptSchema = z.object({
+  waiting: z.number().int(),
+  late: z.number().int(),
+  lateAfterDays: z.number().int(),
+});
+export type TransfersAwaitingReceiptDto = z.infer<typeof transfersAwaitingReceiptSchema>;
 
 export const transferLotSchema = z.object({
   lotNumber: z.string().trim().min(1).max(100),

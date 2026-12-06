@@ -30,6 +30,8 @@ export interface StockTransferListFilter {
 /** The paged list's own filters (gap #59), besides status / date / branch / search. */
 export interface StockTransferPageFilter extends StockTransferListFilter {
   fromWarehouseId?: string;
+  /** Only transfers still in transit this many days after their dispatch (W7: «late only»). */
+  lateAfterDays?: number;
 }
 
 export type StockTransferListRow = StockTransfer & { fromWarehouseName: string; toWarehouseName: string };
@@ -96,6 +98,11 @@ export interface StockTransferRepository {
   inTransitValue(
     db: Kysely<TenantDatabase>,
   ): Promise<{ toWarehouseId: string; currency: string; valueMinorUnits: string; transfers: number }[]>;
+  /**
+   * W7: dispatched transfers waiting for the receiving warehouse — into the scope's branches, vans left out (the rep
+   * receives his own loads) — and how many of them are still in transit `lateAfterDays` after their dispatch.
+   */
+  awaitingReceipt(db: Kysely<TenantDatabase>, scope: ListScope, lateAfterDays: number): Promise<{ waiting: number; late: number }>;
 }
 
 export const STOCK_TRANSFER_REPOSITORY = Symbol('STOCK_TRANSFER_REPOSITORY');

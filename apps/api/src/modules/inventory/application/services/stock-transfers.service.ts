@@ -242,6 +242,11 @@ export class StockTransfersService {
     return this.transfers.inTransitValue(db);
   }
 
+  /** W7: what the user's warehouses still have to receive, and how much of it is late. */
+  awaitingReceipt(db: Kysely<TenantDatabase>, scope: ListScope, lateAfterDays: number) {
+    return this.transfers.awaitingReceipt(db, scope, lateAfterDays);
+  }
+
   private async dispatchLines(
     trx: Kysely<TenantDatabase>,
     transfer: StockTransfer,

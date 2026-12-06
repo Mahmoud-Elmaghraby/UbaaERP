@@ -10,6 +10,7 @@ import { useSalesInvoiceRegisterPage } from '../../features/sales/api/sales-invo
 import { usePurchaseInvoiceRegisterPage } from '../../features/purchases/api/purchase-invoices/queries';
 import { useJournalEntriesPage } from '../../features/accounting/api/journal-entries/queries';
 import { useStockLevels } from '../../features/inventory/api/stock/queries';
+import { useTransfersAwaitingReceipt } from '../../features/inventory/api/stock-documents/queries';
 import { apiGet } from '../../lib/api-client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { INV, PURCH, SALES } from '../../lib/permissions';
@@ -25,12 +26,15 @@ function AttentionRow({
   count,
   isLoading,
   tone,
+  detail,
 }: {
   to: string;
   title: ReactNode;
   count: number;
   isLoading: boolean;
   tone: Tone;
+  /** Replaces the «needs action» line when there is something more precise to say. */
+  detail?: ReactNode;
 }) {
   const { t } = useTranslation();
   const clear = !isLoading && count === 0;
@@ -57,7 +61,7 @@ function AttentionRow({
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
         <span className="truncate text-sm font-medium">{title}</span>
         <span className="text-xs text-muted-foreground">
-          {clear ? t('home.attention.allClear') : t('home.attention.needsAction')}
+          {clear ? t('home.attention.allClear') : (detail ?? t('home.attention.needsAction'))}
         </span>
       </span>
       <ChevronLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -127,6 +131,30 @@ function LowStock() {
 }
 
 /**
+ * W7: transfers dispatched into the user's warehouses (vans aside) that nobody received yet — red when some are late
+ * per the inventory setting. Opens the in-transit tab, late ones only when there are any.
+ */
+function TransfersToReceive() {
+  const { t } = useTranslation();
+  const { data, isLoading } = useTransfersAwaitingReceipt();
+  const late = data?.late ?? 0;
+  return (
+    <AttentionRow
+      to={`/inventory/transfers?status=in_transit${late > 0 ? '&late=1' : ''}`}
+      title={t('home.attention.transfersToReceive')}
+      count={data?.waiting ?? 0}
+      isLoading={isLoading}
+      tone={late > 0 ? 'danger' : 'warning'}
+      detail={
+        late > 0 ? (
+          <span className="text-danger">{t('home.attention.transfersLate', { count: late, days: data?.lateAfterDays })}</span>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/**
  * Background work (stock movement, journal entry) a confirmed document left behind that failed after every retry
  * (W5). Shown only when there is some: unlike drafts it is not routine, and "all clear" here would just be noise.
  */
@@ -176,6 +204,9 @@ export function HomeAttention() {
         ) : null}
         <Can permission={INV.reportsView}>
           <LowStock />
+        </Can>
+        <Can permission={INV.transfersApprove}>
+          <TransfersToReceive />
         </Can>
         <Can permission="settings.manage">
           <FailedBackgroundOperations />

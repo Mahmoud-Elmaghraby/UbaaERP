@@ -46,6 +46,7 @@ export function InventorySettingsSection() {
         scaleValueType: settings.scaleValueType,
         scaleValueDecimals: settings.scaleValueDecimals,
         defaultUnitOfMeasureId: settings.defaultUnitOfMeasureId,
+        transferLateAfterDays: settings.transferLateAfterDays,
       });
     }
   }, [settings]);
@@ -55,9 +56,12 @@ export function InventorySettingsSection() {
   const scaleValid = draft
     ? /^[0-9]{1,3}$/.test(draft.scaleBarcodePrefix) && 12 - draft.scaleBarcodePrefix.length - draft.scaleItemCodeLength >= 3
     : true;
+  const lateValid = draft
+    ? Number.isInteger(draft.transferLateAfterDays) && draft.transferLateAfterDays >= 1 && draft.transferLateAfterDays <= 60
+    : true;
 
   async function save() {
-    if (!draft || !prefixValid || !scaleValid) return;
+    if (!draft || !prefixValid || !scaleValid || !lateValid) return;
     try {
       await update.mutateAsync(draft);
       toast.success(t('settings.inventory.saved'));
@@ -117,6 +121,24 @@ export function InventorySettingsSection() {
                   onChange={(value) => setDraft({ ...draft, defaultUnitOfMeasureId: value || null })}
                 />
                 <p className="text-xs text-muted-foreground">{t('settings.inventory.defaultUnitHint')}</p>
+              </div>
+              <div className="grid gap-1.5">
+                <label className="text-sm font-medium" htmlFor="transfer-late-after-days">
+                  {t('settings.inventory.transferLateAfterDays')}
+                </label>
+                <Input
+                  id="transfer-late-after-days"
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={60}
+                  className="max-w-32"
+                  value={draft.transferLateAfterDays}
+                  onChange={(e) => setDraft({ ...draft, transferLateAfterDays: Number(e.target.value) || 0 })}
+                />
+                <p className={lateValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                  {t('settings.inventory.transferLateAfterDaysHint')}
+                </p>
               </div>
             </div>
             {draft.barcodeMode === 'auto' ? (
@@ -203,7 +225,7 @@ export function InventorySettingsSection() {
               ) : null}
             </div>
             <div>
-              <Button onClick={save} disabled={update.isPending || !prefixValid || !scaleValid}>
+              <Button onClick={save} disabled={update.isPending || !prefixValid || !scaleValid || !lateValid}>
                 {t('common.save')}
               </Button>
             </div>
