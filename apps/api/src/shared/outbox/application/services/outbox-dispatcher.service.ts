@@ -80,6 +80,13 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
    * closes the race regardless of timing.
    */
   private tickPromise: Promise<void> | null = null;
+  /**
+   * A tick that left a tenant still backed up (its budget ran out on a full batch) starts the next round right away
+   * instead of idling until the next poll: with 2 s of work per 5 s interval a busy morning drained at 40% speed — the
+   * 2026-12-01 simulation's ~27 s of listener work took ~70 s (W4). Every tenant still gets its turn each round.
+   */
+  private followUp: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
 
   constructor(
     @Inject(OUTBOX_EVENT_REPOSITORY) private readonly repository: OutboxEventRepository,
@@ -89,13 +96,18 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => {
-      this.tickPromise = this.tick();
-    }, POLL_INTERVAL_MS);
+    this.timer = setInterval(() => this.startTick(), POLL_INTERVAL_MS);
+  }
+
+  /** Keeps tickPromise pointing at the round actually running (a poll landing mid-round must not replace it). */
+  private startTick(): void {
+    if (!this.ticking) this.tickPromise = this.tick();
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.followUp) clearTimeout(this.followUp);
     if (this.tickPromise) await this.tickPromise;
   }
 
@@ -105,11 +117,12 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     // sequentially, never overlapping.
     if (this.ticking) return;
     this.ticking = true;
+    let backlog = false;
     try {
       const tenants = await this.prisma.tenant.findMany({ select: { schemaName: true } });
       for (const tenant of tenants) {
         try {
-          await this.processTenant(tenant.schemaName);
+          if (await this.processTenant(tenant.schemaName)) backlog = true;
         } catch (err) {
           this.logger.error(
             `Outbox dispatch failed for tenant schema "${tenant.schemaName}": ` +
@@ -124,15 +137,24 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.ticking = false;
     }
+    // Only while polling (onModuleInit ran) — a tick called on its own (tests) does one round.
+    if (backlog && this.timer && !this.stopped) {
+      this.followUp = setTimeout(() => {
+        this.followUp = null;
+        this.startTick();
+      }, 0);
+    }
   }
 
-  private async processTenant(schemaName: string): Promise<void> {
+  /** Dispatches the tenant's due events within its budget; true when it stopped with events still waiting. */
+  private async processTenant(schemaName: string): Promise<boolean> {
     const db = this.connections.getClient(schemaName);
     const started = Date.now();
     for (;;) {
       const claimed = await this.repository.claimPending(db, BATCH_SIZE);
       await this.dispatchBatch(db, schemaName, claimed);
-      if (claimed.length < BATCH_SIZE || Date.now() - started >= TENANT_BUDGET_MS) return;
+      if (claimed.length < BATCH_SIZE) return false;
+      if (Date.now() - started >= TENANT_BUDGET_MS) return true;
     }
   }
 

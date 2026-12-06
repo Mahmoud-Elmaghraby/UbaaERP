@@ -23,7 +23,7 @@ describe('OutboxDispatcherService', () => {
     const emitter = { emitAsync: jest.fn(async () => []) } as unknown as EventEmitter2;
     const service = new OutboxDispatcherService(repository, connections, prisma, emitter);
     const tick = () => (service as unknown as { tick: () => Promise<void> }).tick();
-    return { tick, claimPending, markProcessed };
+    return { service, tick, claimPending, markProcessed };
   }
 
   afterEach(() => jest.restoreAllMocks());
@@ -42,5 +42,22 @@ describe('OutboxDispatcherService', () => {
     await tick();
     // 700 ms a round: the budget (2 s) is passed after the third batch.
     expect(claimPending).toHaveBeenCalledTimes(3);
+  });
+
+  it('starts the next round at once while a tenant is still backed up, not after the poll interval (W4)', async () => {
+    let now = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => (now += 700));
+    const { service, tick, claimPending, markProcessed } = build(Array.from({ length: 7 }, (_, k) => batch(k * 20, 20)));
+    service.onModuleInit();
+    try {
+      await tick();
+      // Follow-up rounds (3 batches each within the budget) run without waiting the 5 s poll.
+      for (let i = 0; i < 50 && claimPending.mock.calls.length < 8; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(markProcessed).toHaveBeenCalledTimes(140);
+      // 3 + 3 + 1 full + the empty claim that ends the backlog.
+      expect(claimPending).toHaveBeenCalledTimes(8);
+    } finally {
+      await service.onModuleDestroy();
+    }
   });
 });

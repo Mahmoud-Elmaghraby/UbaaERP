@@ -79,6 +79,11 @@ export interface TransferLegInput {
   createdBy?: string | null;
   /** YYYY-MM-DD; defaults to today. */
   movementDate?: string | null;
+  /**
+   * 'out' legs only: record a plain 'out' (a delivery leaving the company) instead of 'transfer_out'. Same costing —
+   * applyOutgoing() treats both alike; only the movement type differs (W4: deliveries ride this batched path).
+   */
+  outgoingType?: 'out';
 }
 
 interface OutgoingParams {
@@ -188,8 +193,9 @@ export class StockMovementsService {
    */
   async stockItemVariantIds(db: Kysely<TenantDatabase>, productVariantIds: readonly string[]): Promise<Set<string>> {
     const result = new Set<string>();
-    for (const id of new Set(productVariantIds)) {
-      const product = await this.resolveProduct(db, id);
+    if (productVariantIds.length === 0) return result;
+    // One query for every product (W4), not one per line.
+    for (const [id, product] of await this.resolveProducts(db, [...new Set(productVariantIds)])) {
       if (product.itemType !== 'service') result.add(id);
     }
     return result;
@@ -573,7 +579,7 @@ export class StockMovementsService {
         createdBy: input.createdBy,
         movementDate: input.movementDate,
       };
-      if (input.direction === 'out') return this.applyOutgoing(trx, { ...common, movementType: 'transfer_out' });
+      if (input.direction === 'out') return this.applyOutgoing(trx, { ...common, movementType: input.outgoingType ?? 'transfer_out' });
       if (!input.totalCost) {
         throw new BusinessRuleError('An incoming transfer leg needs the value that left the source.', {
           code: 'STOCK_MOVEMENT.INCOMING_REQUIRES_UNIT_COST',
@@ -801,7 +807,7 @@ export class StockMovementsService {
           });
           rows.push({
             ...common,
-            movementType: 'transfer_out',
+            movementType: leg.outgoingType ?? 'transfer_out',
             unitCost: outgoingValue.divideByQuantity(leg.quantity),
             totalCost: outgoingValue,
             resultingAverageCost: averageCost,

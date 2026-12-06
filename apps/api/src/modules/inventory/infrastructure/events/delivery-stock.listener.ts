@@ -120,39 +120,44 @@ export class DeliveryStockListener {
           return;
         }
 
-        const movements = [];
         // Service items appear on documents but never move stock.
         const stockItems = await this.stockMovements.stockItemVariantIds(
           trx,
           metadata.lines.map((line) => line.productVariantId),
         );
         const stockLines = metadata.lines.filter((line) => stockItems.has(line.productVariantId));
-        for (const line of stockLines) {
-          // Tracked items leave lot by lot: the lots picked on the line, or
-          // FEFO — never an expired lot (selling expired medicine/feed is
-          // what lot tracking exists to prevent).
-          const pieces = await this.stockMovements.planOutgoingLots(trx, {
+        // Tracked items leave lot by lot: the lots picked on the line, or
+        // FEFO — never an expired lot (selling expired medicine/feed is
+        // what lot tracking exists to prevent). All lines are planned and
+        // recorded in one pass (W4, the same batched path as transfers since
+        // W3): a later line sees the lots an earlier one took, and the
+        // costing is the one recordMovement() would apply line by line.
+        const plans = await this.stockMovements.planOutgoingLotsMany(
+          trx,
+          stockLines.map((line) => ({
             productVariantId: line.productVariantId,
             locationId: defaultLocation.id,
             quantity: line.quantity,
             requested: line.lots,
             blockExpired: true,
-          });
-          for (const piece of pieces ?? [{ lotId: undefined, quantity: line.quantity }]) {
-            movements.push(
-              await this.stockMovements.recordMovement(trx, {
-                productVariantId: line.productVariantId,
-                locationId: defaultLocation.id,
-                movementType: 'out',
-                quantity: piece.quantity,
-                lotId: piece.lotId,
-                referenceType: 'delivery',
-                referenceId: payload.entityId,
-                movementDate: metadata.deliveryDate ?? null,
-              }),
-            );
-          }
-        }
+          })),
+        );
+        const movements = await this.stockMovements.recordTransferLegs(
+          trx,
+          stockLines.flatMap((line, index) =>
+            (plans[index] ?? [{ lotId: null, quantity: line.quantity }]).map((piece) => ({
+              direction: 'out' as const,
+              outgoingType: 'out' as const,
+              productVariantId: line.productVariantId,
+              locationId: defaultLocation.id,
+              quantity: piece.quantity,
+              lotId: piece.lotId,
+              referenceType: 'delivery',
+              referenceId: payload.entityId,
+              movementDate: metadata.deliveryDate ?? null,
+            })),
+          ),
+        );
 
         const currency = movements.find((m) => m.unitCost)?.unitCost?.currency;
         if (!currency) {
