@@ -777,6 +777,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'DOCUMENT_DATE.TOO_OLD': 'التاريخ {date} أقدم من المسموح ({maxDays} يوم). محتاج صلاحية تسجيل مستندات بتاريخ قديم.',
   'AUTH.ACCOUNT_LOCKED': 'الحساب اتقفل مؤقتًا بعد محاولات دخول غلط كتير. جرّب تاني بعد {minutes} دقيقة، أو اطلب من المدير يفتحه.',
   'AUTH.INVALID_CREDENTIALS': 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+  'AUTH.UNKNOWN_TENANT': 'الشركة دي مش مسجّلة عندنا — راجع رابط الدخول.',
   'AUTH.INVALID_MFA_SESSION': 'جلسة التحقق غير صالحة أو منتهية الصلاحية — يرجى تسجيل الدخول مرة أخرى.',
   'AUTH.INVALID_VERIFICATION_CODE': 'رمز التحقق غير صحيح.',
   'AUTH.INVALID_REFRESH_TOKEN': 'رمز تجديد الجلسة غير صالح أو منتهي الصلاحية.',

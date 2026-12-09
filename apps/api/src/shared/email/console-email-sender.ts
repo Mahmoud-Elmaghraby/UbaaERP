@@ -19,8 +19,9 @@ export class ConsoleEmailSender implements EmailSenderPort {
   private readonly logger = new Logger(ConsoleEmailSender.name);
 
   async send(message: EmailMessage): Promise<void> {
-    this.logger.warn(
-      `[email:not-actually-sent] to=${message.to} subject="${message.subject}"\n${message.body}`,
-    );
+    // In production the body (a password-reset / invite link) never goes to the log: whoever reads the logs could
+    // take over the account (security review 2026-12-09). Local dev keeps it, to follow the link.
+    const body = process.env.NODE_ENV === 'production' ? '(body not logged in production: no email provider is set up yet)' : message.body;
+    this.logger.warn(`[email:not-actually-sent] to=${message.to} subject="${message.subject}"\n${body}`);
   }
 }

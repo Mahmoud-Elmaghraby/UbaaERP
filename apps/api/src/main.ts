@@ -113,6 +113,11 @@ async function bootstrap() {
   // drops Set-Cookie on the response and never attaches the cookie on
   // the next request, regardless of the cookie's own SameSite setting.
   app.enableCors({ origin: corsOrigin ?? true, credentials: true });
+  // Behind a reverse proxy every request comes from the proxy's address, so the login rate limits would count all
+  // users as one. TRUST_PROXY = the number of proxies in front (e.g. 1), set with the hosting (security review
+  // 2026-12-09); unset = no proxy trusted, as before.
+  const trustProxy = process.env.TRUST_PROXY?.trim();
+  if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   // Required for TenantConnectionManager.onApplicationShutdown to actually
   // run (NestJS lifecycle shutdown hooks are opt-in) — without this, every
   // per-tenant pg.Pool leaks connections on process exit instead of

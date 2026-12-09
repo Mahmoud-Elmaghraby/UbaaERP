@@ -30,7 +30,9 @@
 6. **Go-live gate** (below), the production server at Tcronix, the client's data import, training.
 
 ## Go-live gate (mandatory before the client's real use)
-1. A security review: permissions on every endpoint, server-side module gating, branch isolation, tenant isolation, auth, uploads, no secrets in responses or logs.
+1. A security review: permissions on every endpoint, server-side module gating, branch isolation, tenant isolation, auth, uploads, no secrets in responses or logs. **Done 2026-12-09** ([11-security-review.md](11-security-review.md)): findings fixed; five owner decisions open (HR branch scope, email provider, lockout policy, token lifetime, reps on attachments).
+   - Before go-live from it: the NestJS 11 upgrade (closes the critical / high `pnpm audit` items), then zod 4, react-router 7, i18next.
+   - Accounting before go-live ([12-accounting-review.md](12-accounting-review.md)): an account per non-stock purchase line, void for channel settlements and landed costs, more integrity checks.
 2. Automated scans: `pnpm audit` / Dependabot, Semgrep or CodeQL, and permanent CI isolation tests (company vs company, branch vs branch, a user without permission calling the API directly).
 3. OWASP ZAP against staging.
 4. k6 load, stress and soak tests on a separate staging server (never the shared Makki server). Find the concurrency limit, the first bottleneck, and whether PgBouncer is needed.

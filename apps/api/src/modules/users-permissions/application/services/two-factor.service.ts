@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { verifySecret } from '../../../../shared/auth/password-hash';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
 import { BACKUP_CODE_REPOSITORY, type BackupCodeRepository } from '../ports/backup-code.repository';
 import { AUDIT_LOG_REPOSITORY, type AuditLogRepository } from '../ports/audit-log.repository';
+import { REFRESH_TOKEN_REPOSITORY, type RefreshTokenRepository } from '../ports/refresh-token.repository';
 import { SecretsEncryptionService } from '../../../../shared/crypto/secrets-encryption.service';
 import { TotpService } from './totp.service';
 import { AuthenticationError, ConflictError } from '../errors';
@@ -55,6 +56,8 @@ export class TwoFactorService {
     @Inject(AUDIT_LOG_REPOSITORY) private readonly auditLogs: AuditLogRepository,
     private readonly secrets: SecretsEncryptionService,
     private readonly totp: TotpService,
+    // Optional so hand-built unit tests keep working; Nest always provides it.
+    @Optional() @Inject(REFRESH_TOKEN_REPOSITORY) private readonly refreshTokens?: RefreshTokenRepository,
   ) {}
 
   /** Whether 2FA is currently enabled for this user — the only TOTP
@@ -165,6 +168,8 @@ export class TwoFactorService {
 
     await this.users.disableTotp(db, userId);
     await this.backupCodes.deleteAllForUser(db, userId);
+    // Every session ends with the second factor (security review 2026-12-09).
+    await this.refreshTokens?.revokeAllForUser(db, userId);
 
     await this.auditLogs.record(db, {
       userId,
@@ -188,7 +193,9 @@ export class TwoFactorService {
     if (!state.enabled || !state.secretEncrypted) return false;
 
     const secret = this.secrets.decrypt(state.secretEncrypted);
-    if (this.totp.verifyCode(secret, code)) return true;
+    // A code works once: its step must be newer than the last one signed in with (security review 2026-12-09).
+    const step = this.totp.matchStep(secret, code);
+    if (step !== null) return this.users.recordTotpStep(db, userId, step);
 
     const normalized = normalizeBackupCode(code);
     if (normalized.length !== 8) return false;

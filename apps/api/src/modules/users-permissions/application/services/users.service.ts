@@ -289,6 +289,8 @@ export class UsersService {
 
     const passwordHash = await hashSecret(newPassword);
     await this.repository.updatePasswordHash(db, userId, passwordHash);
+    // A stolen session must not outlive the password it was opened with (security review 2026-12-09).
+    await this.refreshTokens.revokeAllForUser(db, userId);
     await this.auditLogs.record(db, {
       userId,
       action: 'user.password_changed',

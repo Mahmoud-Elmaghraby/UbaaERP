@@ -16,6 +16,7 @@ import {
   type ResetPasswordDto,
   type VerifyTwoFactorDto,
 } from '@erp-platform/contracts';
+import { TenantRegistryService } from '../../../shared/tenancy/tenant-registry.service';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { TenantSchema } from '../../../shared/tenancy/tenant-schema.decorator';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
@@ -87,6 +88,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly accountAccess: AccountAccessService,
     private readonly connections: TenantConnectionManager,
+    private readonly tenants: TenantRegistryService,
   ) {}
 
   @Post('login')
@@ -96,6 +98,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(loginRequestSchema)) body: LoginRequestDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<LoginResponseDto> {
+    await this.tenants.assertRegistered(schema);
     const db = this.connections.getClient(schema);
     const result = await this.authService.login(db, schema, body.email, body.password);
 
@@ -118,6 +121,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(verifyTwoFactorSchema)) body: VerifyTwoFactorDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthTokensDto> {
+    await this.tenants.assertRegistered(schema);
     const db = this.connections.getClient(schema);
     const tokens = await this.authService.verifyTwoFactor(db, schema, body.challengeToken, body.code);
     this.setRefreshCookie(res, tokens.refreshToken);
@@ -131,6 +135,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthTokensDto> {
     const refreshToken = this.readRefreshCookie(req);
+    await this.tenants.assertRegistered(schema);
     const db = this.connections.getClient(schema);
     const tokens = await this.authService.refresh(db, schema, refreshToken);
     this.setRefreshCookie(res, tokens.refreshToken);
@@ -146,7 +151,8 @@ export class AuthController {
   ): Promise<void> {
     const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE];
     if (refreshToken) {
-      const db = this.connections.getClient(schema);
+      await this.tenants.assertRegistered(schema);
+    const db = this.connections.getClient(schema);
       await this.authService.logout(db, refreshToken);
     }
     res.clearCookie(REFRESH_TOKEN_COOKIE, { path: '/auth' });
@@ -163,6 +169,7 @@ export class AuthController {
     @TenantSchema() schema: string,
     @Body(new ZodValidationPipe(requestPasswordResetSchema)) body: RequestPasswordResetDto,
   ): Promise<void> {
+    await this.tenants.assertRegistered(schema);
     const db = this.connections.getClient(schema);
     // Always 204, whether or not the email matched anything — see
     // AccountAccessService.requestPasswordReset()'s own comment on why.
@@ -178,6 +185,7 @@ export class AuthController {
     @TenantSchema() schema: string,
     @Body(new ZodValidationPipe(resetPasswordSchema)) body: ResetPasswordDto,
   ): Promise<void> {
+    await this.tenants.assertRegistered(schema);
     const db = this.connections.getClient(schema);
     await this.accountAccess.consumeToken(db, body.token, body.newPassword);
   }

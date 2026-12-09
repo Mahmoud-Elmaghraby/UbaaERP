@@ -126,7 +126,7 @@ export class KyselyUserRepository implements UserRepository {
   async enableTotp(db: Kysely<TenantDatabase>, userId: string): Promise<void> {
     await db
       .updateTable('users')
-      .set({ totp_enabled: true, updated_at: new Date() })
+      .set({ totp_enabled: true, totp_last_step: null, updated_at: new Date() })
       .where('id', '=', userId)
       .execute();
   }
@@ -134,8 +134,18 @@ export class KyselyUserRepository implements UserRepository {
   async disableTotp(db: Kysely<TenantDatabase>, userId: string): Promise<void> {
     await db
       .updateTable('users')
-      .set({ totp_secret_encrypted: null, totp_enabled: false, updated_at: new Date() })
+      .set({ totp_secret_encrypted: null, totp_enabled: false, totp_last_step: null, updated_at: new Date() })
       .where('id', '=', userId)
       .execute();
+  }
+
+  async recordTotpStep(db: Kysely<TenantDatabase>, userId: string, step: number): Promise<boolean> {
+    const result = await db
+      .updateTable('users')
+      .set({ totp_last_step: String(step) })
+      .where('id', '=', userId)
+      .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
   }
 }

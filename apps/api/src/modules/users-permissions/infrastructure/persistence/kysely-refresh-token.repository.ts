@@ -32,6 +32,16 @@ export class KyselyRefreshTokenRepository implements RefreshTokenRepository {
       .execute();
   }
 
+  async claim(db: Kysely<TenantDatabase>, tokenHash: string): Promise<boolean> {
+    const result = await db
+      .updateTable('refresh_tokens')
+      .set({ revoked_at: new Date() })
+      .where('token_hash', '=', tokenHash)
+      .where('revoked_at', 'is', null)
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
+  }
+
   async revokeAllForUser(db: Kysely<TenantDatabase>, userId: string): Promise<void> {
     await db
       .updateTable('refresh_tokens')

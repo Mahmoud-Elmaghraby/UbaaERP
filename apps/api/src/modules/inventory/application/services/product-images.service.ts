@@ -1,3 +1,4 @@
+import { contentMatchesType } from '../../../../shared/storage/file-signature';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
@@ -80,7 +81,7 @@ export class ProductImagesService {
       }
     }
     for (const file of [input.image, input.thumbnail].filter((value): value is UploadedImageFile => Boolean(value))) {
-      if (!(PRODUCT_IMAGE_MIME_TYPES as readonly string[]).includes(file.mimeType)) {
+      if (!(PRODUCT_IMAGE_MIME_TYPES as readonly string[]).includes(file.mimeType) || !contentMatchesType(file.buffer, file.mimeType)) {
         throw new BusinessRuleError(`Image type "${file.mimeType}" is not supported.`, {
           code: 'PRODUCT_IMAGE.TYPE_NOT_ALLOWED',
         });

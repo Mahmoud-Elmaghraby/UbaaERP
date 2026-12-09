@@ -101,6 +101,7 @@ function RevokeSessionsAction() {
 function ChangePasswordForm() {
   const { t } = useTranslation();
   const changePassword = useChangeOwnPassword();
+  const clearSession = useAuthStore((state) => state.clearSession);
 
   const form = useForm<ChangePasswordDto>({
     resolver: zodResolver(changePasswordSchema),
@@ -114,7 +115,10 @@ function ChangePasswordForm() {
       form.reset();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t('profile.changeError'));
+      return;
     }
+    // The server ended every session, this one included (security review 2026-12-09).
+    clearSession();
   }
 
   return (

@@ -25,6 +25,7 @@ import {
 } from '@erp-platform/ui';
 
 import { ApiError } from '../../lib/api-client';
+import { useAuthStore } from '../../lib/auth-store';
 import {
   useConfirmTwoFactor,
   useDisableTwoFactor,
@@ -172,6 +173,7 @@ function DisableTwoFactorFlow() {
   const { t } = useTranslation();
   const [showForm, setShowForm] = useState(false);
   const disable = useDisableTwoFactor();
+  const clearSession = useAuthStore((state) => state.clearSession);
 
   const form = useForm<DisableTotpDto>({
     resolver: zodResolver(disableTotpSchema),
@@ -186,7 +188,10 @@ function DisableTwoFactorFlow() {
       form.reset();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t('profile.twoFactor.disableError'));
+      return;
     }
+    // The server ended every session, this one included (security review 2026-12-09).
+    clearSession();
   }
 
   if (!showForm) {

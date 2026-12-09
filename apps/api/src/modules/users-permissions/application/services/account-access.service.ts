@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
@@ -47,6 +47,8 @@ function buildTokenEmailBody(purpose: AccountActionTokenPurpose, token: string):
  */
 @Injectable()
 export class AccountAccessService {
+  private readonly logger = new Logger(AccountAccessService.name);
+
   constructor(
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(ACCOUNT_ACTION_TOKEN_REPOSITORY) private readonly tokens: AccountActionTokenRepository,
@@ -72,11 +74,10 @@ export class AccountAccessService {
     const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_HOURS * 60 * 60 * 1000);
     await this.tokens.create(db, user.id, hashToken(token), 'password_reset', expiresAt);
 
-    await this.emailSender.send({
-      to: user.email,
-      subject: 'إعادة تعيين كلمة المرور',
-      body: buildTokenEmailBody('password_reset', token),
-    });
+    // Not awaited: the answer must take as long for an unknown email as for a real one (security review 2026-12-09).
+    void this.emailSender
+      .send({ to: user.email, subject: 'إعادة تعيين كلمة المرور', body: buildTokenEmailBody('password_reset', token) })
+      .catch((err: unknown) => this.logger.error(`Password-reset email to user ${user.id} failed: ${String(err)}`));
 
     await this.auditLogs.record(db, {
       userId: user.id,
@@ -134,9 +135,12 @@ export class AccountAccessService {
       throw new AuthenticationError('Invalid or expired token.', { code: 'AUTH.INVALID_ACTION_TOKEN' });
     }
 
+    // Claimed before the password changes, in one statement: a token redeemed twice at once works only once.
+    if (!(await this.tokens.markUsed(db, record.id))) {
+      throw new AuthenticationError('Invalid or expired token.', { code: 'AUTH.INVALID_ACTION_TOKEN' });
+    }
     const passwordHash = await hashSecret(newPassword);
     await this.users.updatePasswordHash(db, record.userId, passwordHash);
-    await this.tokens.markUsed(db, record.id);
     // Force re-login everywhere with the new password — mirrors
     // UsersService.update()'s deactivation behavior: a session using the
     // OLD password (or, for an invite, the admin-set temporary one)

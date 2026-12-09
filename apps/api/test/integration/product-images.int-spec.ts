@@ -26,7 +26,12 @@ describe('Product images (integration, real Postgres + fake storage)', () => {
   let db: Kysely<TenantDatabase>;
   let storage: FakeStorage;
   let images: ProductImagesService;
-  const png = (size = 10) => ({ buffer: Buffer.alloc(size, 1), mimeType: 'image/png', sizeBytes: size });
+  // A real PNG signature: uploads must start with the bytes of the type they claim.
+  const png = (size = 16) => ({
+    buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(Math.max(size - 8, 8), 1)]),
+    mimeType: 'image/png',
+    sizeBytes: size,
+  });
 
   async function createProduct(): Promise<string> {
     const suffix = uniqueSuffix();

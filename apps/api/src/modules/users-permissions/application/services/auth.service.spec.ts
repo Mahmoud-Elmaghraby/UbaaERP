@@ -83,12 +83,12 @@ describe('AuthService', () => {
       setPendingTotpSecret: jest.fn(),
       enableTotp: jest.fn(),
       disableTotp: jest.fn(),
-      countActiveWithRole: jest.fn().mockResolvedValue(1),
+      countActiveWithRole: jest.fn(), recordTotpStep: jest.fn().mockResolvedValue(true).mockResolvedValue(1),
     };
     roles = { list: jest.fn(), findById: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() };
-    refreshTokens = { create: jest.fn(), findByHash: jest.fn(), revoke: jest.fn(), revokeAllForUser: jest.fn() };
+    refreshTokens = { create: jest.fn(), findByHash: jest.fn(), revoke: jest.fn(), claim: jest.fn().mockResolvedValue(true), revokeAllForUser: jest.fn() };
     auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
-    actionTokens = { create: jest.fn(), findValidByHash: jest.fn(), markUsed: jest.fn() };
+    actionTokens = { create: jest.fn(), findValidByHash: jest.fn(), markUsed: jest.fn().mockResolvedValue(true) };
     twoFactor = { verifyLoginCode: jest.fn() } as unknown as jest.Mocked<TwoFactorService>;
     plans = {
       resolveFeatureKeysForSchema: jest.fn().mockResolvedValue(ALL_FEATURE_KEYS),
@@ -115,13 +115,13 @@ describe('AuthService', () => {
   });
 
   describe('login()', () => {
-    it('rejects when no user exists for the email, without checking the password', async () => {
+    it('rejects when no user exists for the email, after the same hashing work as a real account', async () => {
       users.findByEmailForAuth.mockResolvedValue(null);
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'whatever')).rejects.toThrow(
         AuthenticationError,
       );
-      expect(verifySecret).not.toHaveBeenCalled();
+      expect(verifySecret).toHaveBeenCalledWith('whatever', expect.anything());
     });
 
     it('audits an "auth.login_failed" entry (userId null, reason not_found) for an unknown email', async () => {
@@ -140,13 +140,13 @@ describe('AuthService', () => {
       );
     });
 
-    it('rejects an inactive user without checking the password', async () => {
+    it('rejects an inactive user, after the same hashing work as a real account', async () => {
       users.findByEmailForAuth.mockResolvedValue(makeAuthUser({ isActive: false }));
 
       await expect(service.login(FAKE_DB, 'acme', 'owner@example.com', 'whatever')).rejects.toThrow(
         AuthenticationError,
       );
-      expect(verifySecret).not.toHaveBeenCalled();
+      expect(verifySecret).toHaveBeenCalledWith('whatever', expect.anything());
     });
 
     it('audits an "auth.login_failed" entry (reason inactive) for a deactivated user', async () => {
@@ -455,7 +455,29 @@ describe('AuthService', () => {
       users.findById.mockResolvedValue(null);
 
       await expect(service.refresh(FAKE_DB, 'acme', 'some-token')).rejects.toThrow(AuthenticationError);
-      expect(refreshTokens.revoke).toHaveBeenCalledWith(FAKE_DB, hashToken('some-token'));
+      expect(refreshTokens.claim).toHaveBeenCalledWith(FAKE_DB, hashToken('some-token'));
+    });
+
+    it('rejects the loser of two requests racing with one token (claimed atomically)', async () => {
+      refreshTokens.findByHash.mockResolvedValue(activeTokenRecord());
+      refreshTokens.claim.mockResolvedValue(false);
+
+      await expect(service.refresh(FAKE_DB, 'acme', 'some-token')).rejects.toThrow(AuthenticationError);
+      expect(refreshTokens.create).not.toHaveBeenCalled();
+    });
+
+    it('a token rotated away over a minute ago is a stolen copy: every session of the user ends', async () => {
+      refreshTokens.findByHash.mockResolvedValue({ ...activeTokenRecord(), revokedAt: new Date(Date.now() - 5 * 60_000) });
+
+      await expect(service.refresh(FAKE_DB, 'acme', 'some-token')).rejects.toThrow(AuthenticationError);
+      expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith(FAKE_DB, 'user-1');
+    });
+
+    it('a token rotated seconds ago (two tabs refreshing together) is only refused', async () => {
+      refreshTokens.findByHash.mockResolvedValue({ ...activeTokenRecord(), revokedAt: new Date(Date.now() - 5_000) });
+
+      await expect(service.refresh(FAKE_DB, 'acme', 'some-token')).rejects.toThrow(AuthenticationError);
+      expect(refreshTokens.revokeAllForUser).not.toHaveBeenCalled();
     });
 
     it('rejects when the user has since been deactivated', async () => {
@@ -472,7 +494,7 @@ describe('AuthService', () => {
 
       const result = await service.refresh(FAKE_DB, 'acme', 'old-token');
 
-      expect(refreshTokens.revoke).toHaveBeenCalledWith(FAKE_DB, hashToken('old-token'));
+      expect(refreshTokens.claim).toHaveBeenCalledWith(FAKE_DB, hashToken('old-token'));
       expect(refreshTokens.create).toHaveBeenCalledWith(
         FAKE_DB,
         'user-1',

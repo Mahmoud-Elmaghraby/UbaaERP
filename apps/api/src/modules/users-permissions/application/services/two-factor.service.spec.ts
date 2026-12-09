@@ -51,12 +51,12 @@ describe('TwoFactorService', () => {
       setPendingTotpSecret: jest.fn(),
       enableTotp: jest.fn(),
       disableTotp: jest.fn(),
-      countActiveWithRole: jest.fn().mockResolvedValue(1),
+      countActiveWithRole: jest.fn(), recordTotpStep: jest.fn().mockResolvedValue(true).mockResolvedValue(1),
     };
     backupCodes = { replaceAll: jest.fn(), consume: jest.fn(), deleteAllForUser: jest.fn() };
     auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
     secrets = { encrypt: jest.fn(), decrypt: jest.fn() } as unknown as jest.Mocked<SecretsEncryptionService>;
-    totp = { generateSecret: jest.fn(), buildOtpauthUri: jest.fn(), verifyCode: jest.fn() } as unknown as jest.Mocked<TotpService>;
+    totp = { generateSecret: jest.fn(), buildOtpauthUri: jest.fn(), verifyCode: jest.fn(), matchStep: jest.fn() } as unknown as jest.Mocked<TotpService>;
 
     service = new TwoFactorService(users, backupCodes, auditLogs, secrets, totp);
   });
@@ -197,18 +197,32 @@ describe('TwoFactorService', () => {
     it('returns true on a valid live TOTP code, without touching backup codes', async () => {
       users.getTotpState.mockResolvedValue({ enabled: true, secretEncrypted: 'encrypted-blob' });
       secrets.decrypt.mockReturnValue('PLAINSECRET');
-      totp.verifyCode.mockReturnValue(true);
+      totp.matchStep.mockReturnValue(59_000_000);
+      users.recordTotpStep.mockResolvedValue(true);
 
       const result = await service.verifyLoginCode(FAKE_DB, 'user-1', '123456');
 
       expect(result).toBe(true);
+      expect(users.recordTotpStep).toHaveBeenCalledWith(FAKE_DB, 'user-1', 59_000_000);
+      expect(backupCodes.consume).not.toHaveBeenCalled();
+    });
+
+    it('refuses a TOTP code whose step was already used to sign in (replay)', async () => {
+      users.getTotpState.mockResolvedValue({ enabled: true, secretEncrypted: 'encrypted-blob' });
+      secrets.decrypt.mockReturnValue('PLAINSECRET');
+      totp.matchStep.mockReturnValue(59_000_000);
+      users.recordTotpStep.mockResolvedValue(false);
+
+      const result = await service.verifyLoginCode(FAKE_DB, 'user-1', '123456');
+
+      expect(result).toBe(false);
       expect(backupCodes.consume).not.toHaveBeenCalled();
     });
 
     it('falls back to a backup code when the TOTP code is wrong, and consumes it', async () => {
       users.getTotpState.mockResolvedValue({ enabled: true, secretEncrypted: 'encrypted-blob' });
       secrets.decrypt.mockReturnValue('PLAINSECRET');
-      totp.verifyCode.mockReturnValue(false);
+      totp.matchStep.mockReturnValue(null);
       backupCodes.consume.mockResolvedValue(true);
 
       const result = await service.verifyLoginCode(FAKE_DB, 'user-1', 'ab12-cd34');
@@ -220,7 +234,7 @@ describe('TwoFactorService', () => {
     it('returns false when neither the TOTP code nor any backup code matches', async () => {
       users.getTotpState.mockResolvedValue({ enabled: true, secretEncrypted: 'encrypted-blob' });
       secrets.decrypt.mockReturnValue('PLAINSECRET');
-      totp.verifyCode.mockReturnValue(false);
+      totp.matchStep.mockReturnValue(null);
       backupCodes.consume.mockResolvedValue(false);
 
       const result = await service.verifyLoginCode(FAKE_DB, 'user-1', '000000');

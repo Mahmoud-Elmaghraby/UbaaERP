@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -104,15 +104,21 @@ export class TotpService {
    * drift on either side — the same tolerance every mainstream
    * authenticator app's own server-side counterpart already applies. */
   verifyCode(secret: string, code: string, window = DEFAULT_WINDOW): boolean {
+    return this.matchStep(secret, code, window) !== null;
+  }
+
+  /** The time step the code belongs to (so a sign-in can refuse a step already used), or null. */
+  matchStep(secret: string, code: string, window = DEFAULT_WINDOW): number | null {
     const trimmed = code.trim();
-    if (!/^\d{6}$/.test(trimmed)) return false;
+    if (!/^\d{6}$/.test(trimmed)) return null;
 
     const secretBytes = base32Decode(secret);
     const counter = Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS);
 
     for (let drift = -window; drift <= window; drift++) {
-      if (hotp(secretBytes, counter + drift) === trimmed) return true;
+      const candidate = Buffer.from(hotp(secretBytes, counter + drift));
+      if (candidate.length === trimmed.length && timingSafeEqual(candidate, Buffer.from(trimmed))) return counter + drift;
     }
-    return false;
+    return null;
   }
 }

@@ -48,6 +48,8 @@ export interface UserRepository {
   setPendingTotpSecret(db: Kysely<TenantDatabase>, userId: string, secretEncrypted: string): Promise<void>;
   enableTotp(db: Kysely<TenantDatabase>, userId: string): Promise<void>;
   disableTotp(db: Kysely<TenantDatabase>, userId: string): Promise<void>;
+  /** Records a TOTP step used to sign in; false when it is not newer than the last one (a replayed code). */
+  recordTotpStep(db: Kysely<TenantDatabase>, userId: string, step: number): Promise<boolean>;
 }
 
 export const USER_REPOSITORY = Symbol('USER_REPOSITORY');

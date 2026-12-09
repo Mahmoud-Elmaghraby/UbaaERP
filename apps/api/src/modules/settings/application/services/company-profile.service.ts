@@ -1,3 +1,4 @@
+import { contentMatchesType } from '../../../../shared/storage/file-signature';
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
@@ -48,7 +49,7 @@ export class CompanyProfileService {
     file: { buffer: Buffer; mimetype: string; size: number },
   ): Promise<CompanyProfile> {
     const extension = LOGO_TYPES[file.mimetype];
-    if (!extension) {
+    if (!extension || !contentMatchesType(file.buffer, file.mimetype)) {
       throw new BusinessRuleError('The logo must be a PNG, JPEG or WebP image.', { code: 'COMPANY_LOGO.TYPE' });
     }
     if (file.size > COMPANY_LOGO_MAX_BYTES) {

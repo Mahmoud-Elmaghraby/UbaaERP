@@ -1,0 +1,69 @@
+# 12: Accounting module review, 2026-12-09
+
+The owner asked (2026-12-09): is Accounting integrated with the other modules, what is missing, and is it flexible
+enough (default accounts, room for more account slots)? A read-only review compared every outbox event with every
+accounting listener, checked competitors' public docs, and listed the account mappings. The main claims (no void
+for channel settlements / landed costs, one expense account for non-stock purchase lines, integrity checks) were
+re-checked in the code. Nothing here is built yet: these are proposals for the owner.
+
+## 1. Integration
+**Verdict: integrated.** Every event that moves money or stock value has an accounting listener (50 handlers in
+10 listener files), and almost every void / reversal is mirrored. Events with no listener don't need one (their
+value is posted through `inventory.valuation.posted`, or they only feed HR).
+
+Gaps:
+| # | Gap | Effect |
+|---|---|---|
+| A1 | A posted **channel settlement** can't be voided (`channel-settlements.service.ts` has save / delete / post only) | A wrong marketplace settlement is fixed only by a manual entry |
+| A2 | **Landed costs** can't be voided and aren't linked to the freight / customs bill (gap #78). The clearing account defaults to none, so it falls back to purchase expense 55 | The bill nets out only if the user books it to the same account; nothing checks it |
+| A3 | Every **non-stock purchase-invoice line** goes to one account, purchase expense (55) | Services, utilities and a fixed asset bought on credit all land in 55; an asset needs a manual reclass |
+| A4 | A posted **sales invoice** can't be cancelled (credit note only); purchases have the full-return + void pattern (backlog #69) | Inconsistent between sales and purchases |
+| A5 | **Inter-branch** movements (stock / treasury transfers) post no due-to / due-from and no in-transit step (#109) | Company totals right; branch balance sheets not |
+| A6 | No **unrealised FX revaluation** (deliberately deferred); realised FX is posted | Open foreign balances not revalued at period end |
+| A7 | The **integrity page** checks 8 sub-ledgers (customers, notes receivable, suppliers, notes payable, treasury, inventory, employee advances, salaries payable) | Not covered: GRNI vs receipts not invoiced, commissions payable vs unpaid sheets, fixed-asset register vs asset / depreciation accounts, landed-cost clearing, VAT / withholding vs documents; no "posted document without an entry" check (closing a period does refuse pending / failed outbox events) |
+
+## 2. Against competitors (Daftra, Qoyod, Wafeq, Odoo 18, Zoho Books — public docs)
+Already there: recurring entries, budgets vs actual, bank statement import and reconciliation, prepaid / deferred
+schedules, year-end closing, general ledger and party statements, comparative periods, entry approval (Daftra has
+none), audit trail, attachments on entries, Excel export.
+
+| Feature | Ubaa | Who has it |
+|---|---|---|
+| Cost centres in levels / projects / analytic tags | Partial: one flat list | Daftra (tree with % split), Qoyod (project + department), Odoo (analytic plans) |
+| Fixed assets | Partial: straight-line only; the purchase itself isn't posted to the asset | Daftra (3 methods), Zoho (declining balance) |
+| Opening balances | Partial: per customer / supplier / treasury / stock; no general-ledger opening wizard or import | Zoho, Wafeq |
+| Withholding tax return (form 41) | Partial: totals in the VAT return report | not verified for competitors |
+| FX revaluation | Missing | Odoo, Zoho, Qoyod |
+| Inter-branch accounts | Missing | Odoo (inter-company) |
+| Cash flow statement | Partial: operating activities only | — |
+| Bank feeds | Missing (statement import exists) | Odoo, Zoho |
+
+## 3. Flexibility of default accounts
+- **Global slots:** 33 account columns in `accounting_settings`; every automatic posting reads its account from
+  there or from an override below. No posting account is hard-coded by code.
+- **Overrides that exist:** product category (revenue, COGS, inventory, inherited down the tree), customer group
+  (receivables), each treasury / custody, each treasury expense / income item (fleet reuses these), each stock
+  adjustment reason, each salary deduction, each fixed asset, each amortisation schedule.
+- **No override for:** branch, single item, supplier or supplier group (payables always one account), warehouse,
+  tax rate, the expense account of a non-stock purchase line, sales returns / discounts per category.
+- **Adding a slot today** needs a migration (a new column) plus entity, DTO, settings page and listener changes.
+
+**Proposal (forward-compatible, not built):** one account-determination table
+`posting_account_rules(purpose, dimension_type, dimension_id, account_id, priority)` with one resolver,
+`resolveAccount(purpose, context)`, walking a fallback chain per purpose (item → category tree → party → party group
+→ branch) and ending at today's `accounting_settings` column — so nothing existing moves and no data migration is
+needed. New purposes then cost code only. Medium effort (one migration, one resolver, listeners moved to it one at a
+time); no §2 architecture change.
+
+**Smallest step with the most value now:** an expense / asset account on product categories plus an optional
+account (or treasury expense item) per non-stock purchase line (fixes A3), and supplier groups with their own
+payables account (mirrors customer groups) — both built on the resolver so it can grow later.
+
+## 4. Suggested order
+**Before go-live:** A3 (account per non-stock purchase line), A1 (void a channel settlement), A2 (landed cost void
++ bill link + a warning when the clearing account is empty), A7 (integrity checks for GRNI, commissions payable,
+fixed assets, and "posted without an entry").
+**Soon after:** A4 (void a sales invoice like purchases), supplier-group payables, the resolver, cost-centre levels /
+projects, FX revaluation, the withholding return, a general-ledger opening-balances import.
+**Later:** A5 inter-branch accounts and in-transit (#109), declining-balance depreciation, a full cash-flow
+statement, bank feeds, analytic tags.

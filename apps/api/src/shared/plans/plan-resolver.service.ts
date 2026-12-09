@@ -30,7 +30,10 @@ export class PlanResolverService {
       select: { planId: true },
     });
 
-    if (!tenant?.planId) {
+    // No company row at all: nothing (security review 2026-12-09) — a leftover schema must not get every module.
+    // A company with no plan yet keeps the documented full access.
+    if (!tenant) return [];
+    if (!tenant.planId) {
       return ALL_FEATURE_KEYS;
     }
 

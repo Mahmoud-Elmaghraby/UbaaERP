@@ -43,7 +43,7 @@ describe('ApprovalChainsService', () => {
       setPendingTotpSecret: jest.fn(),
       enableTotp: jest.fn(),
       disableTotp: jest.fn(),
-      countActiveWithRole: jest.fn().mockResolvedValue(1),
+      countActiveWithRole: jest.fn(), recordTotpStep: jest.fn().mockResolvedValue(true).mockResolvedValue(1),
     };
     auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
     service = new ApprovalChainsService(repository, users, auditLogs);

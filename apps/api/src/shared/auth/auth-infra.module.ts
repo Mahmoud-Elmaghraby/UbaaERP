@@ -29,7 +29,7 @@ function mustGetAccessSecret(): string {
     PassportModule,
     JwtModule.register({
       secret: mustGetAccessSecret(),
-      signOptions: { expiresIn: process.env.JWT_ACCESS_TTL ?? '15m' },
+      signOptions: { expiresIn: process.env.JWT_ACCESS_TTL ?? '15m', algorithm: 'HS256' },
     }),
   ],
   providers: [JwtStrategy, PermissionsGuard],

@@ -26,6 +26,15 @@ const REFRESH_TOKEN_TTL_DAYS = Number(process.env.JWT_REFRESH_TTL_DAYS ?? 30);
 const REFRESH_TOKEN_BYTES = 48;
 const MFA_CHALLENGE_BYTES = 32;
 const MFA_CHALLENGE_TTL_MINUTES = 5;
+let dummyHash: Promise<string> | null = null;
+/** A real hash of a random password, made once: what an unknown email is checked against. */
+function dummyPasswordHash(): Promise<string> {
+  dummyHash ??= hashSecret(randomBytes(16).toString('hex'));
+  return dummyHash;
+}
+
+/** A rotated refresh token seen again after this long is a stolen copy, not two tabs refreshing together. */
+const REFRESH_REUSE_GRACE_MS = 60_000;
 
 export interface AuthTokens {
   accessToken: string;
@@ -96,6 +105,9 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.users.findByEmailForAuth(db, normalizedEmail);
     if (!user || !user.isActive) {
+      // The same hashing work as a real account, so the response time doesn't tell which emails exist
+      // (security review 2026-12-09).
+      await verifySecret(password, await dummyPasswordHash());
       // Audited even though the user may not exist / may be inactive —
       // this is exactly the signal a brute-force or credential-stuffing
       // attempt would otherwise leave zero trace of (previously only
@@ -197,7 +209,12 @@ export class AuthService {
     // login() (with the password again) for a fresh one. This bounds
     // how many codes an attacker who somehow obtained a challenge token
     // (without the password) can try against it to exactly one.
-    await this.actionTokens.markUsed(db, record.id);
+    // Claimed in one statement: two requests racing with one challenge can't both try a code.
+    if (!(await this.actionTokens.markUsed(db, record.id))) {
+      throw new AuthenticationError('Invalid or expired verification session — please log in again.', {
+        code: 'AUTH.INVALID_MFA_SESSION',
+      });
+    }
 
     const user = await this.users.findById(db, record.userId);
     if (!user || !user.isActive) {
@@ -235,12 +252,26 @@ export class AuthService {
   async refresh(db: Kysely<TenantDatabase>, schema: string, refreshToken: string): Promise<AuthTokens> {
     const tokenHash = hashToken(refreshToken);
     const record = await this.refreshTokens.findByHash(db, tokenHash);
+    if (record?.revokedAt && Date.now() - record.revokedAt.getTime() > REFRESH_REUSE_GRACE_MS) {
+      // A token rotated away a while ago came back: someone holds a copy. End every session of the user
+      // (security review 2026-12-09). Within the grace period it is two tabs refreshing at once, not theft.
+      await this.refreshTokens.revokeAllForUser(db, record.userId);
+      await this.auditLogs.record(db, {
+        userId: record.userId,
+        action: 'auth.refresh_token_reused',
+        entityType: 'user',
+        entityId: record.userId,
+        metadata: {},
+      });
+    }
     if (!record || record.revokedAt || record.expiresAt < new Date()) {
       throw new AuthenticationError('Invalid or expired refresh token.', { code: 'AUTH.INVALID_REFRESH_TOKEN' });
     }
-    // Rotation: each refresh token is single-use. Revoke it before
-    // issuing a new pair, so a leaked/replayed token can't be reused.
-    await this.refreshTokens.revoke(db, tokenHash);
+    // Rotation: each refresh token is single-use, claimed in one statement so two requests racing with the same
+    // token can't both get a new pair.
+    if (!(await this.refreshTokens.claim(db, tokenHash))) {
+      throw new AuthenticationError('Invalid or expired refresh token.', { code: 'AUTH.INVALID_REFRESH_TOKEN' });
+    }
 
     const user = await this.users.findById(db, record.userId);
     if (!user || !user.isActive) {

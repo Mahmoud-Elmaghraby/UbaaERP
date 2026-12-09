@@ -1,3 +1,4 @@
+import { contentMatchesType } from '../../../../shared/storage/file-signature';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
@@ -72,7 +73,7 @@ export class AttachmentsService {
         { code: 'ATTACHMENT.FILE_TOO_LARGE', params: { maxSizeBytes: ATTACHMENT_MAX_SIZE_BYTES } },
       );
     }
-    if (!isAttachmentAllowedMimeType(input.mimeType)) {
+    if (!isAttachmentAllowedMimeType(input.mimeType) || !contentMatchesType(input.buffer, input.mimeType)) {
       throw new BusinessRuleError(`MIME type "${input.mimeType}" is not allowed for attachments.`, {
         code: 'ATTACHMENT.MIME_TYPE_NOT_ALLOWED',
         params: { mimeType: input.mimeType },

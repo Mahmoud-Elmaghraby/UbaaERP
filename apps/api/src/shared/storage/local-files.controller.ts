@@ -25,7 +25,12 @@ export class LocalFilesController {
 
     const prefix = `/${LOCAL_FILES_ROUTE}/`;
     const rawKey = req.path.startsWith(prefix) ? req.path.slice(prefix.length) : '';
-    const key = rawKey.split('/').map(decodeURIComponent).join('/');
+    let key: string;
+    try {
+      key = rawKey.split('/').map(decodeURIComponent).join('/');
+    } catch {
+      throw new NotFoundException(); // a malformed %-sequence is a bad link, not a server error
+    }
 
     const file = await this.storage.open(key, Number(expires), signature);
     if (!file) throw new NotFoundException();

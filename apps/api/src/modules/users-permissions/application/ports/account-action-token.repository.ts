@@ -16,7 +16,8 @@ export interface AccountActionTokenRepository {
     tokenHash: string,
     purpose: AccountActionTokenPurpose,
   ): Promise<AccountActionToken | null>;
-  markUsed(db: Kysely<TenantDatabase>, id: string): Promise<void>;
+  /** Marks the token used only if it is still unused, in one statement; true when this call used it. */
+  markUsed(db: Kysely<TenantDatabase>, id: string): Promise<boolean>;
 }
 
 export const ACCOUNT_ACTION_TOKEN_REPOSITORY = Symbol('ACCOUNT_ACTION_TOKEN_REPOSITORY');

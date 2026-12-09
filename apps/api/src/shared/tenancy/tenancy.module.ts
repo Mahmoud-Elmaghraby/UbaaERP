@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { TenantConnectionManager } from './tenant-connection-manager';
+import { TenantRegistryService } from './tenant-registry.service';
 
 function mustGetDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -24,7 +25,8 @@ function mustGetDatabaseUrl(): string {
       provide: TenantConnectionManager,
       useFactory: () => new TenantConnectionManager(mustGetDatabaseUrl()),
     },
+    TenantRegistryService,
   ],
-  exports: [TenantConnectionManager],
+  exports: [TenantConnectionManager, TenantRegistryService],
 })
 export class TenancyModule {}

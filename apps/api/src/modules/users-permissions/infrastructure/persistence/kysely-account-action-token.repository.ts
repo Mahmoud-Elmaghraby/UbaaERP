@@ -45,11 +45,13 @@ export class KyselyAccountActionTokenRepository implements AccountActionTokenRep
     return toDomain(row);
   }
 
-  async markUsed(db: Kysely<TenantDatabase>, id: string): Promise<void> {
-    await db
+  async markUsed(db: Kysely<TenantDatabase>, id: string): Promise<boolean> {
+    const result = await db
       .updateTable('account_action_tokens')
       .set({ used_at: new Date() })
       .where('id', '=', id)
-      .execute();
+      .where('used_at', 'is', null)
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
   }
 }

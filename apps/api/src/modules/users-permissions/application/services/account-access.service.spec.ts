@@ -68,12 +68,12 @@ describe('AccountAccessService', () => {
       setPendingTotpSecret: jest.fn(),
       enableTotp: jest.fn(),
       disableTotp: jest.fn(),
-      countActiveWithRole: jest.fn().mockResolvedValue(1),
+      countActiveWithRole: jest.fn(), recordTotpStep: jest.fn().mockResolvedValue(true).mockResolvedValue(1),
     };
-    tokens = { create: jest.fn(), findValidByHash: jest.fn(), markUsed: jest.fn() };
-    refreshTokens = { create: jest.fn(), findByHash: jest.fn(), revoke: jest.fn(), revokeAllForUser: jest.fn() };
+    tokens = { create: jest.fn(), findValidByHash: jest.fn(), markUsed: jest.fn().mockResolvedValue(true) };
+    refreshTokens = { create: jest.fn(), findByHash: jest.fn(), revoke: jest.fn(), claim: jest.fn().mockResolvedValue(true), revokeAllForUser: jest.fn() };
     auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
-    emailSender = { send: jest.fn() };
+    emailSender = { send: jest.fn().mockResolvedValue(undefined) };
     service = new AccountAccessService(users, tokens, refreshTokens, auditLogs, emailSender);
   });
 

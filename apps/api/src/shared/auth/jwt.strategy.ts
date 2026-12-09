@@ -17,6 +17,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
+      // Only the algorithm the API signs with (security review 2026-12-09).
+      algorithms: ['HS256'],
       secretOrKey: mustGetAccessSecret(),
     });
   }
