@@ -25,6 +25,9 @@ import {
   type CreateAttachmentDto,
   type ListAttachmentsQueryDto,
 } from '@erp-platform/contracts';
+import type { Kysely } from 'kysely';
+import type { TenantDatabase } from '../../../database/tenant/kysely-client';
+import { assertDocumentBranch } from '../../../shared/branches/branch-access.interceptor';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -59,6 +62,21 @@ function toDto(attachment: Attachment): AttachmentDto {
  * be), not one of the optional/gated modules — the user's confirmed
  * design (claude/attachments-strategy.md).
  */
+/**
+ * Attachment entity → the branch-access document whose branch decides (BranchAccessInterceptor's DOCUMENTS).
+ * Customers, suppliers and products are shared master data; employees wait on the HR branch decision.
+ */
+const ATTACHMENT_BRANCH_DOCUMENTS: Partial<Record<AttachmentEntityType, string>> = {
+  sales_invoice: 'sales-invoices',
+  sales_order: 'sales-orders',
+  purchase_invoice: 'purchase-invoices',
+  purchase_order: 'purchase-orders',
+  journal_entry: 'journal-entries',
+  vehicle: 'vehicles',
+  vehicle_document: 'vehicle-documents',
+  vehicle_service: 'vehicle-services',
+};
+
 @UseGuards(JwtAuthGuard)
 @AuditChanges('attachments', 'attachment', { table: 'attachments' })
 @Controller('attachments')
@@ -75,6 +93,12 @@ export class AttachmentsController {
     }
   }
 
+  /** The record's branch, like the record itself (security review 2026-12-09); shared master data has none. */
+  private async assertBranch(db: Kysely<TenantDatabase>, user: JwtAccessPayload, entityType: AttachmentEntityType, entityId: string): Promise<void> {
+    const docKey = ATTACHMENT_BRANCH_DOCUMENTS[entityType];
+    if (docKey) await assertDocumentBranch(db, user, docKey, entityId);
+  }
+
   @Get()
   async list(
     @CurrentTenantSchema() schema: string,
@@ -83,6 +107,7 @@ export class AttachmentsController {
   ): Promise<AttachmentDto[]> {
     this.assertPermission(user, query.entityType);
     const db = this.connections.getClient(schema);
+    await this.assertBranch(db, user, query.entityType, query.entityId);
     const attachments = await this.service.list(db, query.entityType, query.entityId);
     return attachments.map(toDto);
   }
@@ -100,6 +125,7 @@ export class AttachmentsController {
       throw new BadRequestException('A file is required.');
     }
     const db = this.connections.getClient(schema);
+    await this.assertBranch(db, user, body.entityType, body.entityId);
     const attachment = await this.service.upload(db, schema, {
       entityType: body.entityType,
       entityId: body.entityId,
@@ -121,6 +147,7 @@ export class AttachmentsController {
     const db = this.connections.getClient(schema);
     const attachment = await this.service.getById(db, id);
     this.assertPermission(user, attachment.entityType);
+    await this.assertBranch(db, user, attachment.entityType, attachment.entityId);
     const result = await this.service.getDownloadUrl(attachment);
     return attachmentDownloadUrlSchema.parse(result);
   }
@@ -135,6 +162,7 @@ export class AttachmentsController {
     const db = this.connections.getClient(schema);
     const attachment = await this.service.getById(db, id);
     this.assertPermission(user, attachment.entityType);
+    await this.assertBranch(db, user, attachment.entityType, attachment.entityId);
     await this.service.delete(db, attachment);
   }
 }

@@ -2,17 +2,20 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { ROLE_REPOSITORY, type RoleRepository } from '../ports/role.repository';
+import { USER_REPOSITORY, type UserRepository } from '../ports/user.repository';
 import { AUDIT_LOG_REPOSITORY, type AuditLogRepository } from '../ports/audit-log.repository';
 import type { CreateRoleInput, Role, UpdateRoleInput } from '../../domain/role.entity';
 import { ConflictError, isPostgresForeignKeyViolation, isPostgresUniqueViolation } from '../errors';
 import { entityNotFound } from '../../../../shared/errors/entity-errors';
 import { BusinessRuleError } from '../../../../shared/errors/domain-errors';
+import { assertMayGrant } from './grant-limit';
 
 @Injectable()
 export class RolesService {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly repository: RoleRepository,
     @Inject(AUDIT_LOG_REPOSITORY) private readonly auditLogs: AuditLogRepository,
+    @Inject(USER_REPOSITORY) private readonly users: UserRepository,
   ) {}
 
   list(db: Kysely<TenantDatabase>): Promise<Role[]> {
@@ -26,6 +29,7 @@ export class RolesService {
   }
 
   async create(db: Kysely<TenantDatabase>, input: CreateRoleInput, actingUserId: string): Promise<Role> {
+    await assertMayGrant(db, { roles: this.repository, users: this.users }, actingUserId, input.permissionKeys);
     try {
       const role = await this.repository.create(db, input);
       await this.auditLogs.record(db, {
@@ -62,6 +66,11 @@ export class RolesService {
         code: 'ROLE.SYSTEM_LOCKED',
         params: { name: current.name },
       });
+    }
+    // Only what is added has to be the actor's own: a role may already hold more, and removing is always allowed.
+    if (input.permissionKeys !== undefined) {
+      const had = new Set(current.permissionKeys);
+      await assertMayGrant(db, { roles: this.repository, users: this.users }, actingUserId, input.permissionKeys.filter((key) => !had.has(key)));
     }
     try {
       const role = await this.repository.update(db, id, input);

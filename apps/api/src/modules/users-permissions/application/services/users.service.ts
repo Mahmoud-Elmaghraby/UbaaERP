@@ -11,6 +11,7 @@ import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entit
 import { BusinessRuleError } from '../../../../shared/errors/domain-errors';
 import { OWNER_ROLE_ID } from '../../../../database/tenant/well-known-ids';
 import { hashSecret, verifySecret } from '../../../../shared/auth/password-hash';
+import { assertMayGrant } from './grant-limit';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -85,6 +86,7 @@ export class UsersService {
         throw new BusinessRuleError('Only an Owner can grant the Owner role.', { code: 'USER.OWNER_ONLY' });
       }
     }
+    await assertMayGrant(db, { roles: this.roles, users: this.repository }, actingUserId, role.permissionKeys);
 
     const email = input.email.trim().toLowerCase();
     const passwordHash = await hashSecret(input.password);
@@ -132,10 +134,8 @@ export class UsersService {
     input: UpdateUserInput,
     actingUserId: string,
   ): Promise<User> {
-    if (input.roleId !== undefined) {
-      const role = await this.roles.findById(db, input.roleId);
-      if (!role) throw entityNotFound('ROLE', input.roleId);
-    }
+    const newRole = input.roleId !== undefined ? await this.roles.findById(db, input.roleId) : null;
+    if (input.roleId !== undefined && !newRole) throw entityNotFound('ROLE', input.roleId);
     if (input.isActive === false && id === actingUserId) {
       throw new ConflictError('You cannot deactivate your own account.', {
         code: 'USER.CANNOT_DEACTIVATE_SELF',
@@ -147,6 +147,13 @@ export class UsersService {
       newRoleId: input.roleId,
       deactivate: input.isActive === false && existing.isActive,
     });
+    if (newRole && newRole.id !== existing.roleId) {
+      // Your own role is changed by someone else (an Owner may still step down; the last-Owner rule above holds).
+      if (id === actingUserId && existing.roleId !== OWNER_ROLE_ID) {
+        throw new BusinessRuleError('You cannot change your own role.', { code: 'USER.CANNOT_CHANGE_OWN_ROLE' });
+      }
+      await assertMayGrant(db, { roles: this.roles, users: this.repository }, actingUserId, newRole.permissionKeys);
+    }
 
     const user = await this.repository.update(db, id, input);
     if (!user) throw entityNotFound('USER', id);

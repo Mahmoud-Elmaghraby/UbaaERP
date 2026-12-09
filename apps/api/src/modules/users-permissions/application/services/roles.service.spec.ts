@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { RoleRepository } from '../ports/role.repository';
+import type { UserRepository } from '../ports/user.repository';
+import { OWNER_ROLE_ID } from '../../../../database/tenant/well-known-ids';
 import type { AuditLogRepository } from '../ports/audit-log.repository';
 import type { Role } from '../../domain/role.entity';
 import { ConflictError, NotFoundError } from '../errors';
@@ -37,7 +39,8 @@ describe('RolesService', () => {
   beforeEach(() => {
     roles = { list: jest.fn(), findById: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() };
     auditLogs = { record: jest.fn(), existsForEvent: jest.fn(), recentLoginFailures: jest.fn().mockResolvedValue([]), list: jest.fn(), count: jest.fn() };
-    service = new RolesService(roles, auditLogs);
+    // The actor is an Owner here, so the grant limit (grant-limit.ts) lets everything through.
+    service = new RolesService(roles, auditLogs, { findById: jest.fn().mockResolvedValue({ roleId: OWNER_ROLE_ID }) } as unknown as UserRepository);
   });
 
   it('list() delegates to the repository', async () => {

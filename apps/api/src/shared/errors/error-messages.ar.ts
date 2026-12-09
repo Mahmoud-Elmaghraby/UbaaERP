@@ -46,6 +46,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'COST_CENTER.NOT_FOUND': 'لم يتم العثور على مركز التكلفة المطلوب.',
   'ACCOUNTING_PERIOD.FISCAL_YEAR_CLOSED': 'الفترة "{name}" تابعة للسنة المالية المقفولة "{fiscalYear}". افتح السنة الأول.',
   'BRANCH.ACCESS_DENIED': 'ده تابع لفرع مش من فروعك، فمش متاح لك.',
+  'BRANCH.WAREHOUSE_REQUIRED': 'اختار مخزن من مخازن فرعك عشان التقرير يطلع.',
   'SALES.SCOPE_DENIED': 'ده مش من عملاء أو مستندات المندوب بتاعك، فمش متاح لك.',
   'SALES.SCOPE_NO_REP': 'حسابك مش مربوط بمندوب مبيعات، فمينفعش تسجّل عملاء أو مستندات مبيعات. اطلب من المدير يربطك بمندوب أو يديك صلاحية «كل مستندات المبيعات».',
   'BRANCH.MAIN_PROTECTED': 'الفرع الرئيسي مينفعش يتمسح أو يتقفل، لأن كل حاجة مش متسجلة على فرع تاني بتتسجل عليه.',
@@ -81,6 +82,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'BUDGET.NOT_FOUND': 'لم يتم العثور على الموازنة المطلوبة.',
   'BANK_STATEMENT_LINE.NOT_FOUND': 'لم يتم العثور على سطر كشف البنك المطلوب.',
   'ROLE.NOT_FOUND': 'لم يتم العثور على الدور (Role) المطلوب.',
+  'ROLE.GRANT_EXCEEDS_OWN': 'مينفعش تدّي صلاحيات انت نفسك ماعندكش: {permissions}.',
 
   // ---- Settings module ----
   'BRANCH.DUPLICATE_CODE': 'يوجد فرع آخر بنفس الرمز "{value}" بالفعل.',
@@ -724,6 +726,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'POS_APPROVAL.LOCKED': 'محاولات غلط كتير — جرّب تاني بعد 5 دقايق.',
   'POS_APPROVAL.PIN_FORMAT': 'الرقم السري من 4 لـ 6 أرقام.',
   'POS_APPROVAL.PIN_TAKEN': 'الرقم السري ده مستخدم لمشرف تاني — اختار رقم مختلف.',
+  'POS_APPROVAL.PIN_SET_LOCKED': 'جرّبت أرقام سرية مستخدمة كتير — جرّب تاني بكرة أو كلّم المسؤول.',
   'POS_RETURN.NOT_DELIVERED': 'البيعة دي متسلّمتش، فمفيش حاجة ترجع.',
   'TREASURY_VOUCHER.POS_SESSION_CLOSED': 'الحركة دي تبع وردية اتقفلت، ومينفعش تتلغي.',
   'TREASURY_VOUCHER.POS_SOURCE_OTHER_BRANCH': 'الخزينة "{name}" تبع فرع تاني — الفكة تيجي من خزينة في فرع الوردية بس.',
@@ -747,6 +750,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'USER.DUPLICATE_EMAIL': 'يوجد مستخدم آخر بنفس البريد الإلكتروني "{value}" بالفعل.',
   'USER.PASSWORD_TOO_SHORT': 'يجب أن تتكون كلمة المرور من {minLength} أحرف على الأقل.',
   'USER.CANNOT_DEACTIVATE_SELF': 'لا يمكنك إلغاء تفعيل حسابك الخاص.',
+  'USER.CANNOT_CHANGE_OWN_ROLE': 'مينفعش تغيّر الدور بتاعك بنفسك — لازم مستخدم تاني يغيّره.',
   'USER.CURRENT_PASSWORD_INCORRECT': 'كلمة المرور الحالية غير صحيحة.',
   'USER.CANNOT_BE_OWN_MANAGER': 'لا يمكن أن يكون المستخدم مديرًا لنفسه.',
   'ROLE.DUPLICATE_NAME': 'يوجد دور آخر بنفس الاسم "{name}" بالفعل.',

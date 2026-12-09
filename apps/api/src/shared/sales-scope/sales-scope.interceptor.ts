@@ -84,7 +84,8 @@ export class SalesScopeInterceptor implements NestInterceptor {
 
   private async guarded(request: ScopedRequest, scope: SalesScope, next: CallHandler): Promise<unknown> {
     const db = this.connections.getClient(request.user!.schema);
-    const segments = request.path.split('/').filter(Boolean);
+    // Lower-cased: Express matches routes regardless of case, so /Sales-Invoices/<id> reaches the same handler.
+    const segments = request.path.toLowerCase().split('/').filter(Boolean);
     const route = segments.slice(0, 2).join('/');
     const { repId } = scope;
 

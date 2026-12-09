@@ -19,7 +19,7 @@ import { mainBranchId } from './branch-resolver';
  * balances stay visible (user decision 2026-11-18). An unrestricted user is never touched.
  */
 
-type Scope = 'branch' | 'warehouse' | 'transfer';
+type Scope = 'branch' | 'warehouse' | 'transfer' | 'vehicle';
 interface DocTable {
   table: keyof TenantDatabase;
   scope: Scope;
@@ -65,6 +65,11 @@ const DOCUMENTS: Record<string, DocTable> = {
   'vehicle-rent-charges': { table: 'vehicle_rent_charges', scope: 'branch' },
   // Migration 0163: a trip belongs to its vehicle's branch.
   'vehicle-trips': { table: 'vehicle_trips', scope: 'branch' },
+  // Security review 2026-12-09: these were reachable by id from any branch.
+  'channel-settlements': { table: 'channel_settlements', scope: 'branch' },
+  'van-settlements': { table: 'van_settlements', scope: 'branch' },
+  'vehicle-documents': { table: 'vehicle_documents', scope: 'vehicle' },
+  'vehicle-service-plans': { table: 'vehicle_service_plans', scope: 'vehicle' },
 };
 
 const PRINT_TYPES: Record<string, string> = {
@@ -83,7 +88,20 @@ const PRINT_TYPES: Record<string, string> = {
   treasury_voucher: 'treasury-vouchers',
   journal_entry: 'journal-entries',
   vehicle_trip: 'vehicle-trips',
+  stock_count: 'stock-counts',
+  stock_adjustment: 'stock-adjustments',
+  stock_transfer: 'stock-transfers',
+  // A treasury's statement is printed by the treasury's id.
+  treasury_statement: 'treasuries',
+  van_settlement: 'van-settlements',
 };
+
+/**
+ * Print types a branch-limited user may print whatever the branch; any other type not in PRINT_TYPES is refused,
+ * so a new print provider is closed until it is mapped. Customer / supplier statements: shared master data (user
+ * decision 2026-11-18). Payroll run / payslip: HR has no branch rule yet (open question, security review 2026-12-09).
+ */
+const UNSCOPED_PRINT_TYPES = new Set(['customer_statement', 'supplier_statement', 'payroll_run', 'payslip']);
 
 /** Whole-company balance reports a branch-limited user can't open. */
 const COMPANY_WIDE = new Set([
@@ -92,7 +110,11 @@ const COMPANY_WIDE = new Set([
   'accounting-reports/cash-flow-statement',
   'accounting-reports/vat-return',
   'ledger-integrity',
+  // The stock value of every warehouse, like the balance sheet.
+  'inventory-reports/valuation-summary',
 ]);
+/** Stock reports that read every warehouse unless one is named: a branch-limited user must name one of theirs. */
+const WAREHOUSE_REPORTS = new Set(['inventory-reports/item-card', 'inventory-reports/movement-analysis']);
 /** Reports that take a `branchId` and must be given one of the user's branches. */
 const BRANCH_REPORTS = new Set(['accounting-reports/income-statement', 'accounting-reports/general-ledger', 'sales-reports/analysis', 'purchase-reports/analysis']);
 
@@ -112,6 +134,23 @@ const PLACE_KEYS: Record<string, PlaceTable> = {
   branchId: 'branches',
   posSessionId: 'pos_sessions',
   vehicleId: 'vehicles',
+  vanWarehouseId: 'warehouses',
+};
+
+/**
+ * Request fields naming a source document a new one is made from (an invoice from an order, a return from a
+ * delivery…): the new document takes the source's branch, so the source must be one of the user's (security review
+ * 2026-12-09).
+ */
+const SOURCE_DOCUMENT_KEYS: Record<string, string> = {
+  quotationId: 'quotations',
+  salesOrderId: 'sales-orders',
+  deliveryId: 'deliveries',
+  salesInvoiceId: 'sales-invoices',
+  salesReturnId: 'sales-returns',
+  purchaseOrderId: 'purchase-orders',
+  goodsReceiptId: 'goods-receipts',
+  purchaseInvoiceId: 'purchase-invoices',
 };
 
 /** Side lists whose rows point at a document by another field: route → (field, table). */
@@ -141,6 +180,109 @@ function denied(): ForbiddenException {
   });
 }
 
+/** The branch a place belongs to; null when not found (the handler answers 404). */
+async function branchOf(db: Kysely<TenantDatabase>, table: Exclude<PlaceTable, 'branches'>, id: string): Promise<string | null> {
+  if (table === 'warehouse_locations' || table === 'stock_levels') {
+    const located = await db
+      .selectFrom(`${table} as p` as 'warehouse_locations as p')
+      .innerJoin('warehouses as w', 'w.id', 'p.warehouse_id')
+      .select('w.branch_id')
+      .where('p.id', '=', id)
+      .executeTakeFirst();
+    return located?.branch_id ?? null;
+  }
+  const row = await db.selectFrom(table).select('branch_id').where('id', '=', id).executeTakeFirst();
+  return (row?.branch_id as string | null | undefined) ?? null;
+}
+
+async function documentAllowed(
+  db: Kysely<TenantDatabase>,
+  doc: DocTable,
+  id: string,
+  allowed: string[],
+  action: string | undefined,
+  method: string,
+): Promise<boolean> {
+  if (doc.scope === 'transfer') {
+    const row = await db
+      .selectFrom('stock_transfers as t')
+      .innerJoin('warehouses as f', 'f.id', 't.from_warehouse_id')
+      .innerJoin('warehouses as d', 'd.id', 't.to_warehouse_id')
+      .select(['f.branch_id as from_branch', 'd.branch_id as to_branch'])
+      .where('t.id', '=', id)
+      .executeTakeFirst();
+    if (!row) return true; // the handler answers 404
+    if (action === 'receive') return allowed.includes(row.to_branch);
+    if (action === 'van') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
+    if (method === 'GET') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
+    return allowed.includes(row.from_branch);
+  }
+  if (doc.scope === 'vehicle') {
+    const row = (await db
+      .selectFrom(doc.table as 'vehicle_documents')
+      .select('vehicle_id')
+      .where('id', '=', id)
+      .executeTakeFirst()) as { vehicle_id: string | null } | undefined;
+    if (!row) return true; // the handler answers 404
+    if (row.vehicle_id === null) return allowed.includes(await mainBranchId(db));
+    return allowed.includes((await branchOf(db, 'vehicles', row.vehicle_id)) ?? (await mainBranchId(db)));
+  }
+  const branch =
+    doc.scope === 'warehouse'
+      ? (
+          await db
+            .selectFrom(`${doc.table} as d` as 'deliveries as d')
+            .innerJoin('warehouses as w', 'w.id', 'd.warehouse_id')
+            .select('w.branch_id')
+            .where('d.id', '=', id)
+            .executeTakeFirst()
+        )?.branch_id
+      : (
+          (await db
+            .selectFrom(doc.table as 'sales_invoices')
+            .select('branch_id')
+            .where('id', '=', id)
+            .executeTakeFirst()) as { branch_id: string | null } | undefined
+        )?.branch_id;
+  if (branch === undefined) return true; // not found → the handler answers 404
+  if (allowed.includes(branch ?? (await mainBranchId(db)))) return true;
+  // A transfer sent into one of the user's treasuries may be opened / printed there too (gap #102).
+  if (doc.table === 'treasury_vouchers' && method === 'GET') {
+    const target = await db
+      .selectFrom('treasury_vouchers as v')
+      .innerJoin('treasuries as t', 't.id', 'v.to_treasury_id')
+      .select('t.branch_id')
+      .where('v.id', '=', id)
+      .executeTakeFirst();
+    return target !== undefined && allowed.includes(target.branch_id);
+  }
+  return false;
+}
+
+/**
+ * For checks the interceptor can't make from the URL (an attachment names its document in a multipart body parsed
+ * after interceptors run): refuses a branch-limited user a document of another branch. docKey: a DOCUMENTS key.
+ */
+export async function assertDocumentBranch(
+  db: Kysely<TenantDatabase>,
+  user: Pick<JwtAccessPayload, 'branchIds'> | undefined,
+  docKey: string,
+  id: string,
+): Promise<void> {
+  const allowed = allowedBranchIds(user);
+  const doc = DOCUMENTS[docKey];
+  if (!allowed || !doc || !UUID.test(id)) return;
+  if (!(await documentAllowed(db, doc, id, allowed, undefined, 'GET'))) throw denied();
+}
+
+function warehouseRequired(): ForbiddenException {
+  return new ForbiddenException({
+    statusCode: 403,
+    code: 'BRANCH.WAREHOUSE_REQUIRED',
+    message: formatArMessage('BRANCH.WAREHOUSE_REQUIRED'),
+  });
+}
+
 @Injectable()
 export class BranchAccessInterceptor implements NestInterceptor {
   constructor(private readonly connections: TenantConnectionManager) {}
@@ -165,10 +307,12 @@ export class BranchAccessInterceptor implements NestInterceptor {
     next: CallHandler,
   ): Promise<unknown> {
     const db = this.connections.getClient(request.user!.schema);
-    const segments = request.path.split('/').filter(Boolean);
+    // Lower-cased: Express matches routes regardless of case, so /Sales-Invoices/<id> reaches the same handler.
+    const segments = request.path.toLowerCase().split('/').filter(Boolean);
     const route = segments.slice(0, 2).join('/');
 
     if (COMPANY_WIDE.has(route)) throw denied();
+    if (WAREHOUSE_REPORTS.has(route) && !request.query?.warehouseId) throw warehouseRequired();
     if (BRANCH_REPORTS.has(route)) {
       const query = request.query ?? {};
       // No branch picked → all of the user's branches together; branchIds is set by the API only.
@@ -178,10 +322,15 @@ export class BranchAccessInterceptor implements NestInterceptor {
 
     await this.checkPlaces(db, allowed, request.body);
     await this.checkPlaces(db, allowed, request.query);
+    // Line-level places: a journal line's treasury, an invoice line's warehouse.
+    const lines = (request.body as { lines?: unknown } | undefined)?.lines;
+    if (Array.isArray(lines)) for (const line of lines) await this.checkPlaces(db, allowed, line);
+    await this.checkSources(db, allowed, request.body);
+    await this.checkSources(db, allowed, request.query);
     const placeTable = PLACE_ROUTES[route];
     const placeId = segments[2];
     if (placeTable && placeId && UUID.test(placeId)) {
-      const branch = await this.branchOf(db, placeTable, placeId);
+      const branch = await branchOf(db, placeTable, placeId);
       if (branch && !allowed.includes(branch)) throw denied();
     }
 
@@ -190,6 +339,11 @@ export class BranchAccessInterceptor implements NestInterceptor {
     let docId = segments[1];
     if (segments[0] === 'print') {
       docKey = PRINT_TYPES[segments[1] ?? ''];
+      docId = segments[2];
+      if (!docKey && docId && !UNSCOPED_PRINT_TYPES.has(segments[1] ?? '')) throw denied();
+    } else if (segments[0] === 'sales-invoices' && segments[1] === 'invoiceable') {
+      // What is left to invoice on an order.
+      docKey = 'sales-orders';
       docId = segments[2];
     } else if (segments[0] === 'pos' && segments[1] === 'sessions') {
       docKey = 'pos-sessions';
@@ -204,7 +358,7 @@ export class BranchAccessInterceptor implements NestInterceptor {
     const doc = docKey ? DOCUMENTS[docKey] : undefined;
     if (doc && docId && UUID.test(docId)) {
       const action = segments[0] === 'stock-transfers' ? segments[2] : segments[0] === 'van-loads' ? 'van' : undefined;
-      if (!(await this.documentAllowed(db, doc, docId, allowed, action, request.method))) throw denied();
+      if (!(await documentAllowed(db, doc, docId, allowed, action, request.method))) throw denied();
     }
 
     const result = await lastValueFrom(next.handle(), { defaultValue: undefined });
@@ -212,7 +366,7 @@ export class BranchAccessInterceptor implements NestInterceptor {
     // A POS sale looked up by number (for a return) — from another branch's delivery: refused.
     if (request.method === 'GET' && route === 'pos/sales' && result && typeof result === 'object') {
       const deliveryId = (result as { deliveryId?: unknown }).deliveryId;
-      if (typeof deliveryId === 'string' && !(await this.documentAllowed(db, DOCUMENTS.deliveries!, deliveryId, allowed, undefined, 'GET'))) {
+      if (typeof deliveryId === 'string' && !(await documentAllowed(db, DOCUMENTS.deliveries!, deliveryId, allowed, undefined, 'GET'))) {
         throw denied();
       }
     }
@@ -224,78 +378,18 @@ export class BranchAccessInterceptor implements NestInterceptor {
     for (const [key, table] of Object.entries(PLACE_KEYS)) {
       const value = (source as Record<string, unknown>)[key];
       if (typeof value !== 'string' || !UUID.test(value)) continue;
-      const branch = table === 'branches' ? value : await this.branchOf(db, table, value);
+      const branch = table === 'branches' ? value : await branchOf(db, table, value);
       if (branch && !allowed.includes(branch)) throw denied();
     }
   }
 
-  /** The branch a place belongs to; null when not found (the handler answers 404). */
-  private async branchOf(db: Kysely<TenantDatabase>, table: Exclude<PlaceTable, 'branches'>, id: string): Promise<string | null> {
-    if (table === 'warehouse_locations' || table === 'stock_levels') {
-      const located = await db
-        .selectFrom(`${table} as p` as 'warehouse_locations as p')
-        .innerJoin('warehouses as w', 'w.id', 'p.warehouse_id')
-        .select('w.branch_id')
-        .where('p.id', '=', id)
-        .executeTakeFirst();
-      return located?.branch_id ?? null;
+  private async checkSources(db: Kysely<TenantDatabase>, allowed: string[], source: unknown): Promise<void> {
+    if (!source || typeof source !== 'object') return;
+    for (const [key, docKey] of Object.entries(SOURCE_DOCUMENT_KEYS)) {
+      const value = (source as Record<string, unknown>)[key];
+      if (typeof value !== 'string' || !UUID.test(value)) continue;
+      if (!(await documentAllowed(db, DOCUMENTS[docKey]!, value, allowed, undefined, 'GET'))) throw denied();
     }
-    const row = await db.selectFrom(table).select('branch_id').where('id', '=', id).executeTakeFirst();
-    return (row?.branch_id as string | null | undefined) ?? null;
-  }
-
-  private async documentAllowed(
-    db: Kysely<TenantDatabase>,
-    doc: DocTable,
-    id: string,
-    allowed: string[],
-    action: string | undefined,
-    method: string,
-  ): Promise<boolean> {
-    if (doc.scope === 'transfer') {
-      const row = await db
-        .selectFrom('stock_transfers as t')
-        .innerJoin('warehouses as f', 'f.id', 't.from_warehouse_id')
-        .innerJoin('warehouses as d', 'd.id', 't.to_warehouse_id')
-        .select(['f.branch_id as from_branch', 'd.branch_id as to_branch'])
-        .where('t.id', '=', id)
-        .executeTakeFirst();
-      if (!row) return true; // the handler answers 404
-      if (action === 'receive') return allowed.includes(row.to_branch);
-      if (action === 'van') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
-      if (method === 'GET') return allowed.includes(row.from_branch) || allowed.includes(row.to_branch);
-      return allowed.includes(row.from_branch);
-    }
-    const branch =
-      doc.scope === 'warehouse'
-        ? (
-            await db
-              .selectFrom(`${doc.table} as d` as 'deliveries as d')
-              .innerJoin('warehouses as w', 'w.id', 'd.warehouse_id')
-              .select('w.branch_id')
-              .where('d.id', '=', id)
-              .executeTakeFirst()
-          )?.branch_id
-        : (
-            (await db
-              .selectFrom(doc.table as 'sales_invoices')
-              .select('branch_id')
-              .where('id', '=', id)
-              .executeTakeFirst()) as { branch_id: string | null } | undefined
-          )?.branch_id;
-    if (branch === undefined) return true; // not found → the handler answers 404
-    if (allowed.includes(branch ?? (await mainBranchId(db)))) return true;
-    // A transfer sent into one of the user's treasuries may be opened / printed there too (gap #102).
-    if (doc.table === 'treasury_vouchers' && method === 'GET') {
-      const target = await db
-        .selectFrom('treasury_vouchers as v')
-        .innerJoin('treasuries as t', 't.id', 'v.to_treasury_id')
-        .select('t.branch_id')
-        .where('v.id', '=', id)
-        .executeTakeFirst();
-      return target !== undefined && allowed.includes(target.branch_id);
-    }
-    return false;
   }
 
   /** Drops rows of other branches from a list: by the row's own branchId / warehouseId / treasuryId, else its document table. */
@@ -325,15 +419,18 @@ export class BranchAccessInterceptor implements NestInterceptor {
       const keep = new Set(visible.map((row) => row.id));
       return rows.filter((row) => keep.has((row as Record<string, unknown>)[side.field] as string));
     }
+    const has = (key: string) => rows.some((row) => row !== null && typeof row === 'object' && key in (row as object));
     if (typeof sample.toWarehouseId === 'string') {
       const places = await db.selectFrom('warehouses').select('id').where('branch_id', 'in', allowed).execute();
       const keep = new Set(places.map((row) => row.id));
       return rows.filter((row) => keep.has((row as { toWarehouseId: string }).toWarehouseId));
     }
-    if (typeof sample.branchId === 'string') {
-      return rows.filter((row) => allowed.includes((row as { branchId: string }).branchId));
+    // Each row on its own (the first row used to decide for all): no branch means the main branch.
+    if (has('branchId')) {
+      const main = await mainBranchId(db);
+      return rows.filter((row) => allowed.includes(((row as { branchId?: string | null }).branchId ?? main) as string));
     }
-    if (typeof sample.warehouseId === 'string' || typeof sample.treasuryId === 'string') {
+    if (has('warehouseId') || has('treasuryId')) {
       const [warehouses, treasuries] = await Promise.all([
         db.selectFrom('warehouses').select('id').where('branch_id', 'in', allowed).execute(),
         db.selectFrom('treasuries').select('id').where('branch_id', 'in', allowed).execute(),
@@ -343,6 +440,14 @@ export class BranchAccessInterceptor implements NestInterceptor {
         const r = row as { warehouseId?: unknown; treasuryId?: unknown };
         const place = typeof r.warehouseId === 'string' ? r.warehouseId : r.treasuryId;
         return typeof place !== 'string' || places.has(place);
+      });
+    }
+    if (has('vehicleId')) {
+      const [vehicles, main] = await Promise.all([db.selectFrom('vehicles').select('id').where('branch_id', 'in', allowed).execute(), mainBranchId(db)]);
+      const keep = new Set(vehicles.map((row) => row.id));
+      return rows.filter((row) => {
+        const vehicleId = (row as { vehicleId?: unknown }).vehicleId;
+        return typeof vehicleId === 'string' ? keep.has(vehicleId) : allowed.includes(main);
       });
     }
     // The plain list or its register view; other sub-lists (lines, allocations…) aren't documents.

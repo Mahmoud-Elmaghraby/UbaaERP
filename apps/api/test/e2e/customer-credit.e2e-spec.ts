@@ -6,6 +6,7 @@ import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
 import { mustGetTestDatabaseUrl } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * Customer credit (W1, docs/handover/10-simulation-report.md): the exposure counts confirmed orders not invoiced yet;
@@ -17,6 +18,7 @@ describe('Customer credit limit and overdue invoices (e2e)', () => {
   let owner: LoggedInSession;
   let clerk: LoggedInSession;
   let db: Kysely<TenantDatabase>;
+  let clerkEmail = '';
   const schema = () => process.env.TEST_E2E_TENANT_SCHEMA as string;
   const egp = (minor: string) => ({ amountMinorUnits: minor, currency: 'EGP' });
   const status = (code: number) => (r: request.Response) => {
@@ -38,12 +40,25 @@ describe('Customer credit limit and overdue invoices (e2e)', () => {
         .expect(status(201))
     ).body.id as string;
     const email = `credit-clerk-${s}@e2e.test`;
+    clerkEmail = email;
     await request(server)
       .post('/users')
       .set(...authHeader(owner))
       .send({ email, password: 'Password12345', fullName: `clerk ${s}`, roleId: role })
       .expect(status(201));
     clerk = await loginAs(app, schema(), email, 'Password12345');
+  });
+
+  // Sales orders must be on (other files switch them off): hold the shared module-toggle lock while each test runs.
+  serializeModuleToggles(() => db, ['sales.sales_orders']);
+  beforeEach(async () => {
+    await db
+      .insertInto('tenant_feature_toggles')
+      .values({ feature_key: 'sales.sales_orders', enabled: true })
+      .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled: true }))
+      .execute();
+    owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
+    clerk = await loginAs(app, schema(), clerkEmail, 'Password12345');
   });
 
   afterAll(async () => {
