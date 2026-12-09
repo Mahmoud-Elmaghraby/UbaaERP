@@ -38,6 +38,7 @@
 6. A real HR month: attendance → leaves → loans → payroll → payment → reverse / void → the integrity page matches.
 7. An upgrade rehearsal on a copy of the data, backups plus a restore drill, error monitoring (Sentry) and alerts.
 8. Ideally, an external penetration test.
+9. **Mandatory two-factor login for Alomda** (gap #68; owner 2026-12-02: needed at Alomda, recorded, not scheduled yet). TOTP 2FA exists but is opt-in per user. Decisions still open: (a) who must use it — every user, the financial roles only, or chosen per role by the admin (Claude's suggestion: per role, financial roles by default); (b) first login of a required user: set it up before continuing, or a grace period; (c) who unlocks the owner if the phone and the backup codes are both lost (suggestion: platform support after identity checks); (d) reps included or not. About 1-2 days with tests once decided.
 
 ## Stage B (about 3–4 weeks after go-live)
 1. **The mobile-readiness API:**
@@ -57,6 +58,9 @@
 4. A field test with real reps.
 
 ## Backlog (agreed, not scheduled)
+- **Performance, from the simulation (2026-12-02, report 10, owner: recorded, not now):**
+  - Big stock documents: each line runs ~25 queries one by one inside one transaction that holds the item locks (400-line transfer 48 s, van load ~2 s). Option B first (load product / location / warehouse once per document, ~30-40%, ~1 day), then option A as its own task (batch reads / writes per document for transfers, loads, purchases and stocktakes, ~1-2 s for 400 lines, 3-4 days, careful cost / lot tests, measured with the simulation).
+  - Password hashing: `bcryptjs` (pure JS, 12 rounds) runs on the event loop. Real impact is small (refresh tokens last 30 days), matters for many tenants at 9 a.m. or password guessing. Suggested: Node's built-in `crypto.scrypt` on the thread pool, verify old bcrypt hashes and re-hash at login (no new dependency).
 - **Accounting and finance:**
   - Print templates and ETA submission for financial credit / debit notes.
   - A customer refund linked to a financial credit note's unallocated balance.
