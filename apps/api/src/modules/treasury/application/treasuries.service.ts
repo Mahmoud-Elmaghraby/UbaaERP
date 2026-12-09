@@ -131,6 +131,9 @@ export class TreasuriesService {
     const id = randomUUID();
     if (input.kind === 'custody') {
       await this.assertCustodyFields(db, input.employeeId ?? null, input.costCenterId ?? null);
+      if (!input.chartOfAccountId && (await this.features.isEnabled(db, context.schema, FEATURE_KEYS.ACCOUNTING))) {
+        input = { ...input, chartOfAccountId: await this.defaultCustodyAccount(db) };
+      }
       await this.assertCustodyAccount(db, context.schema, input.chartOfAccountId ?? null);
     }
     try {
@@ -277,6 +280,30 @@ export class TreasuriesService {
       const center = await db.selectFrom('cost_centers').select('id').where('id', '=', costCenterId).executeTakeFirst();
       if (!center) throw entityNotFound('COST_CENTER', costCenterId);
     }
+  }
+
+  /**
+   * The account a new custody takes when none is chosen (also for a user who can't see the chart): the one the
+   * existing custodies use, else the template's «عهد الموظفين» (1110, migration 0166); null if neither exists.
+   */
+  private async defaultCustodyAccount(db: Kysely<TenantDatabase>): Promise<string | null> {
+    const used = await db
+      .selectFrom('treasuries')
+      .select('chart_of_account_id')
+      .where('kind', '=', 'custody')
+      .where('chart_of_account_id', 'is not', null)
+      .groupBy('chart_of_account_id')
+      .orderBy((eb) => eb.fn.countAll(), 'desc')
+      .executeTakeFirst();
+    if (used?.chart_of_account_id) return used.chart_of_account_id;
+    const template = await db
+      .selectFrom('chart_of_accounts')
+      .select('id')
+      .where('code', '=', '1110')
+      .where('is_group', '=', false)
+      .where('is_active', '=', true)
+      .executeTakeFirst();
+    return template?.id ?? null;
   }
 
   /**

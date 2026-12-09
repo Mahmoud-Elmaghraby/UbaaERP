@@ -817,7 +817,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'TREASURY.CUSTODY_LIMIT_EXCEEDED': 'المبلغ ده هيعدّي الحد الأقصى لعهدة "{name}" ({limit} {currency}).',
   'TREASURY.CUSTODY_EMPLOYEE_REQUIRED': 'العهدة لازم تكون باسم موظف.',
   'TREASURY.CUSTODY_ACCOUNT_SHARED': 'حساب العهدة لازم يكون حساب مستقل (زي "عهد الموظفين")، مش حساب مربوط في إعدادات المحاسبة زي السلف أو حساب خزينة تانية.',
-  'TREASURY.CUSTODY_ACCOUNT_REQUIRED': 'العهدة محتاجة حساب في دليل الحسابات (زي "عهد الموظفين") طالما المحاسبة شغالة.',
+  'TREASURY.CUSTODY_ACCOUNT_REQUIRED': 'العهدة محتاجة حساب في دليل الحسابات طالما المحاسبة شغالة، وحساب "عهد الموظفين" (1110) مش موجود أو متوقف. ضيفه أو اختار حساب أصول مستقل.',
   'TREASURY.DEPOSIT_DENIED': 'مش مسموح لك تستلم فلوس في "{name}" — اطلب من المدير يضيفها لخزائنك (إيداع).',
   'TREASURY.WITHDRAW_DENIED': 'مش مسموح لك تصرف من "{name}" — اطلب من المدير يديك صلاحية الصرف منها.',
   'TREASURY.ACCESS_DENIED': 'الخزينة "{name}" مش ضمن الخزائن المسموح لك بيها.',

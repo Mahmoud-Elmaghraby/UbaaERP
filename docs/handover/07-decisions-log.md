@@ -2,6 +2,10 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-12-09: A dedicated «عهد الموظفين» account in the default chart — owner's yes
+- **Problem (found while fixing the fleet-costs e2e test):** a custody must post to its own account (`TREASURY.CUSTODY_ACCOUNT_SHARED`), but the default chart's only candidate was 117 «عهد وسلف موظفين», the employee-advances mapping, so every new tenant's first custody was refused until an account was added by hand.
+- **Decision:** migration 0166 adds 1110 «عهد الموظفين» under 11 and renames 117 to «سلف الموظفين» (only while it still has the template name). A new custody with no account chosen takes the account the existing custodies share, else 1110 — server-side, so it works for a user who can't see the chart too. No accounting-settings mapping (a mapped account is what a custody may not use). The simulation uses 1110 instead of adding its own account.
+
 ## 2026-12-06: A voided or skipped rent month is made again by hand (W8) — owner's pick
 - **Decision:** option A of three — a «أعد إنشاء إيجار الشهر» button on a voided or skipped rent month makes a new draft month (new RT- number) at the contract's amount for that month, naming the month it replaces; the reviewer edits and posts it as usual. Not B (the schedule regenerating a voided month by itself) and not C (leave it to a manual journal entry, which would miss the vehicle's cost centre and the cost-per-vehicle report).
 - **Benchmark:** none of Odoo, Zoho, QuickBooks or Oracle regenerates a cancelled recurring charge automatically (Oracle Lease Accounting says so explicitly: a cancelled recurring transaction is replaced only by a new manual one; Zoho does not make bills for past dates). The ones that cover it do it by hand: QuickBooks «Use template», Zoho ERP's manual child bill from the recurring profile, CourtReserve's «Regenerate» on a voided invoice.

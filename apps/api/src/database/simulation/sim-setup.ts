@@ -270,10 +270,8 @@ export async function setUpCompany(api: SimApiClient, cat: SimCatalog, schema: s
     ids.employees.push(created.id);
   }
 
-  // A custody needs its own asset account while Accounting is on (0138): «عهد الموظفين» under current assets.
-  const current = accounts.find((a) => a.code === '11')!.id;
-  const freeCode = ['118', '119', '1180'].find((c) => !accounts.some((a) => a.code === c))!;
-  const custodyAccount = (await api.post<{ id: string }>('/chart-of-accounts', { code: freeCode, name: 'عهد الموظفين', accountType: 'asset', normalBalance: 'debit', parentId: current })).id;
+  // A custody posts to its own asset account while Accounting is on (0138): the template's «عهد الموظفين» (1110, 0166).
+  const custodyAccount = accounts.find((a) => a.code === '1110')!.id;
   ids.drivers = [];
   for (const [i, d] of driverUsers.entries()) {
     const employeeId = ids.employees[d.index]!;
