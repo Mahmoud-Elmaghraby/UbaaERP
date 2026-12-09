@@ -98,8 +98,16 @@ describe('Fleet: fuel, station bills and paid maintenance (e2e)', () => {
         .send({ fullName: `سواق تفويل ${s}`, hireDate: '2020-01-01', departmentId: department, attendanceTracked: false })
         .expect(status(201))
     ).body.id as string;
-    // Every custody sits on the employees' custody / advances account (117) while Accounting is on.
-    const custodyAccount = (await db.selectFrom('chart_of_accounts').select('id').where('code', '=', '117').executeTakeFirstOrThrow()).id;
+    // A custody needs its own asset account while Accounting is on — not 117, which is the employee-advances
+    // mapping once accounting settings exist (TREASURY.CUSTODY_ACCOUNT_SHARED), as the simulation's setup does.
+    const current = (await db.selectFrom('chart_of_accounts').select('id').where('code', '=', '11').executeTakeFirstOrThrow()).id;
+    const custodyAccount = (
+      await request(server)
+        .post('/chart-of-accounts')
+        .set(...auth)
+        .send({ code: `11C${s}`, name: `عهد السواقين ${s}`, accountType: 'asset', normalBalance: 'debit', parentId: current })
+        .expect(status(201))
+    ).body.id as string;
     const custody = (
       await request(server)
         .post('/treasuries')

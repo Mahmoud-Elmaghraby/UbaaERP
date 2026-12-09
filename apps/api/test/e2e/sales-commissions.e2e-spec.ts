@@ -102,6 +102,17 @@ describe('Sales commissions (e2e)', () => {
       await db.deleteFrom('commission_payments').where('sheet_id', 'in', ids).execute();
       await db.deleteFrom('commission_sheets').where('id', 'in', ids).execute();
     }
+    // The month's fiscal year: postings only auto-create the first year or roll forward, so a past year
+    // is missing once another suite has posted today (ACCOUNTING_PERIOD.NO_PERIOD_FOR_DATE).
+    const year = month.slice(0, 4);
+    const covered = await db.selectFrom('fiscal_years').select('id').where('start_date', '<=', `${month}-01`).where('end_date', '>=', lastDay).executeTakeFirst();
+    if (!covered) {
+      await request(server)
+        .post('/fiscal-years')
+        .set(...auth)
+        .send({ name: `السنة المالية ${year}`, startDate: `${year}-01-01`, endDate: `${year}-12-31` })
+        .expect(status(201));
+    }
 
     // Plans: tiered on invoiced (0 → 0%, 80% → 1.5%, 100% → 2.5%) and 2% fixed on collections.
     const badTiers = await request(server)
