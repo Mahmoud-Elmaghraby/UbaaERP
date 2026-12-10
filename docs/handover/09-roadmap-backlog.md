@@ -27,7 +27,7 @@
    - An owned vehicle is a fixed asset; a rented one is a recurring expense.
 4a. **Precious metals** (a gold / silver and accessories shop prospect; design agreed 2026-12-01, see 07): pieces priced by their own weight × the day's karat price + workmanship, a daily price table entered by hand, old gold / silver bought in POS into a scrap stock. An activity switch; after Alomda's work.
 5. **A whole-program simulation of the client's workflow:** order → warehouse delivery with FEFO → invoice → collection. It needs the sales-orders and deliveries switches on in the demo. Then a stress test on a separate staging server. **Simulation done 2026-12-02** (two months, local tenant `alomda_sim4`): 3 defects fixed, weak points W1-W10 waiting for decisions — see [10-simulation-report.md](10-simulation-report.md). The staging stress test is still to do.
-6. **Go-live gate** (below), the production server at Tcronix, the client's data import, training.
+6. **Go-live gate** (below), the production server at Tcronix, and an Arabic user guide. Owner 2026-12-10: we hand over the complete system plus the guide; the client sets up its own data (master data, opening balances, branches vs separate companies) — no data import or hands-on setup by us.
 
 ## Go-live gate (mandatory before the client's real use)
 1. A security review: permissions on every endpoint, server-side module gating, branch isolation, tenant isolation, auth, uploads, no secrets in responses or logs. **Done 2026-12-09** ([11-security-review.md](11-security-review.md)): findings fixed; five owner decisions open (HR branch scope, email provider, lockout policy, token lifetime, reps on attachments).
@@ -101,7 +101,7 @@
 | For | Question |
 |---|---|
 | Alomda | Are shops with different partners separate legal entities (their own registration, how stock is charged, profit split, expenses)? If yes, a separate tenant with inter-company invoices |
-| Alomda | A real fingerprint export; counts of reps, shops and vehicles; the real master data; quote / contract approval. Owner 2026-12-10: Alomda will never hand over real opening balances, so plan go-live without an opening-balance import |
+| Alomda | A real fingerprint export; counts of reps, shops and vehicles; the real master data; quote / contract approval. Owner 2026-12-10: Alomda will never hand over real opening balances, and the client does its own setup from the user guide |
 | Clothing customer | **Parked entirely by the owner 2026-12-10** — no work on the Jumia import or the next release until the owner reopens it |
 | Owner | Hosting for other clients; bank overdraft; ETA signing strategy; desktop folder rename |
 | Musab | Hosting Ubaa on his server long term; demo DB backups |
