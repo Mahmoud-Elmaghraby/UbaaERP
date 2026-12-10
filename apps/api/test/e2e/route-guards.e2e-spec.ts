@@ -97,7 +97,7 @@ describe('Route guards (every endpoint, read from the running app)', () => {
 /** No login: health, the desktop first run, sign-in itself, share links and stored files (signed / token checked inside). */
 const PUBLIC_ROUTES = [
   'GET /health/',
-  'GET /files/*',
+  'GET /files/*path',
   'GET /public/documents/:token',
   'GET /runtime',
   'POST /desktop/setup',

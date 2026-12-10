@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from './jwt.strategy';
 import { PermissionsGuard } from './permissions.guard';
@@ -29,7 +29,11 @@ function mustGetAccessSecret(): string {
     PassportModule,
     JwtModule.register({
       secret: mustGetAccessSecret(),
-      signOptions: { expiresIn: process.env.JWT_ACCESS_TTL ?? '15m', algorithm: 'HS256' },
+      signOptions: {
+        // An ms-style duration ('15m'); jsonwebtoken 9's types want ms's literal type.
+        expiresIn: (process.env.JWT_ACCESS_TTL ?? '15m') as JwtSignOptions['expiresIn'],
+        algorithm: 'HS256',
+      },
     }),
   ],
   providers: [JwtStrategy, PermissionsGuard],

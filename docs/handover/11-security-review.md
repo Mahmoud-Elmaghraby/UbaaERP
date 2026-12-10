@@ -77,4 +77,4 @@ behind. None can be closed by an in-range update; each needs a planned upgrade w
 | react-router 6 → 7, i18next 23 → 26 (web) | react-router (high), i18next | Small to medium |
 | minio 8 latest, prisma 6 latest / 7 | decode-uri-component, stream-json, fast-xml-parser, deepmerge-ts, effect | Small |
 Exposure today: multer / body-parser / qs are reachable before login (any request body); the rest needs a login or
-is build-time only. **Recommendation:** NestJS 11 first, as its own task, before go-live (gate item 2).
+is build-time only. **Recommendation:** NestJS 11 first, as its own task, before go-live (gate item 2). **Done 2026-12-10** (Nest 11.2.12, Express 5.2: the `/files` wildcard renamed `*path`, Express 5's simple query parser kept since no endpoint reads nested query objects; unit, integration and e2e all pass).

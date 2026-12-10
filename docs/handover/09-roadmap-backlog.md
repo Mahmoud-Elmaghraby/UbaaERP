@@ -31,7 +31,7 @@
 
 ## Go-live gate (mandatory before the client's real use)
 1. A security review: permissions on every endpoint, server-side module gating, branch isolation, tenant isolation, auth, uploads, no secrets in responses or logs. **Done 2026-12-09** ([11-security-review.md](11-security-review.md)): findings fixed; five owner decisions open (HR branch scope, email provider, lockout policy, token lifetime, reps on attachments).
-   - Before go-live from it: the NestJS 11 upgrade (closes the critical / high `pnpm audit` items), then zod 4, react-router 7, i18next.
+   - Before go-live from it: ~~the NestJS 11 upgrade~~ (done 2026-12-10: Nest 11.2 / Express 5, throttler 6, event-emitter 3; closes proxy-addr (critical), multer, body-parser, qs, file-type, @nestjs/core; Nest 12 exists but 11 is still patched), then zod 4, react-router 7, i18next, minio / prisma updates.
    - Accounting before go-live ([12-accounting-review.md](12-accounting-review.md)): an account per non-stock purchase line, void for channel settlements and landed costs, more integrity checks.
 2. Automated scans: `pnpm audit` / Dependabot, Semgrep or CodeQL, and permanent CI isolation tests (company vs company, branch vs branch, a user without permission calling the API directly).
 3. OWASP ZAP against staging.

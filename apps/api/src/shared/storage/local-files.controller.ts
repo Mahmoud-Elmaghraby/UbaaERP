@@ -14,7 +14,7 @@ import { OBJECT_STORAGE, type ObjectStorage } from './object-storage';
 export class LocalFilesController {
   constructor(@Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage) {}
 
-  @Get('*')
+  @Get('*path') // Express 5 (path-to-regexp 8): a wildcard must be named
   async download(
     @Req() req: Request,
     @Res() res: Response,
