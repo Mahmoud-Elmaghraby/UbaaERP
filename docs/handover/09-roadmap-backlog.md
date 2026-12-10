@@ -101,7 +101,7 @@
 | For | Question |
 |---|---|
 | Alomda | Are shops with different partners separate legal entities (their own registration, how stock is charged, profit split, expenses)? If yes, a separate tenant with inter-company invoices |
-| Alomda | A real fingerprint export; counts of reps, shops and vehicles; the real master data and opening balances; quote / contract approval |
-| Clothing customer | The Jumia Orders export for the daily import; scheduling the next release (0129+) after an upgrade rehearsal |
+| Alomda | A real fingerprint export; counts of reps, shops and vehicles; the real master data; quote / contract approval. Owner 2026-12-10: Alomda will never hand over real opening balances, so plan go-live without an opening-balance import |
+| Clothing customer | **Parked entirely by the owner 2026-12-10** — no work on the Jumia import or the next release until the owner reopens it |
 | Owner | Hosting for other clients; bank overdraft; ETA signing strategy; desktop folder rename |
 | Musab | Hosting Ubaa on his server long term; demo DB backups |
