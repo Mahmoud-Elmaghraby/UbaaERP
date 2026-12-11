@@ -66,7 +66,7 @@ function toDto(attachment: Attachment): AttachmentDto {
  */
 /**
  * Attachment entity → the branch-access document whose branch decides (BranchAccessInterceptor's DOCUMENTS).
- * Customers, suppliers and products are shared master data; employees wait on the HR branch decision.
+ * Customers, suppliers and products are shared master data; HR is company-wide (owner decision 2026-12-11).
  */
 const ATTACHMENT_BRANCH_DOCUMENTS: Partial<Record<AttachmentEntityType, string>> = {
   sales_invoice: 'sales-invoices',

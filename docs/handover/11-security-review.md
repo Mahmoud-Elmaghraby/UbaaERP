@@ -57,12 +57,19 @@ against reviewed allow-lists) and `apps/api/test/e2e/security-review.e2e-spec.ts
 | D4 | Low | A malformed `%` in a `/files/*` link was a 500 | **fixed**: 404 |
 | D5 | Medium (behind a proxy) | No `trust proxy`: behind a reverse proxy every user shares one address, so the login rate limits count everyone together | **fixed** as an option: `TRUST_PROXY` env (number of proxies); set it with the hosting decision |
 
-## Decisions for the owner
-1. **HR branch scope (B6):** HR company-wide, or limited to the user's branches like sales?
-2. **Email provider (D1):** password resets and invites can't reach anyone until one is chosen.
-3. **Lockout policy:** today login is rate-limited per address / email; lock the account after N failures (risk: anyone can lock the Owner out) or keep per-address limits only?
-4. **Access token lifetime:** a deactivated user or changed role keeps working until the 15-minute token expires; shorter tokens, or a per-request check (one lookup per request)?
-5. **Reps' own-records scope on attachments:** today a rep with branch access sees every attachment of that branch's documents.
+## Decisions for the owner — decided 2026-12-11 (owner approved Claude's recommendations, after a competitor check)
+1. **HR branch scope (B6):** HR stays company-wide (Odoo's core keeps employees per company, not per branch); a
+   branch-limited user still sees only their branch's employees in the plain lists (B7). No change.
+2. **Email provider (D1):** postponed until after go-live. The client's admin creates users with a password and sets
+   / resets passwords from the users screen; email is only needed for self-service "forgot password" and invites.
+3. **Lockout policy:** temporary lockout, never permanent: it was already built — 5 wrong passwords within 15
+   minutes lock the account for 15 minutes (both in the settings hub, `security.lockout*`), the admin can unlock,
+   on top of the per-address limits. No change.
+4. **Access token lifetime:** keep 15 minutes plus refresh. Already in place: deactivating a user, setting their
+   password or force-logout revokes every refresh token, and a refresh re-reads role, permissions and branches, so
+   any change reaches the user within 15 minutes. No change.
+5. **Reps on attachments:** an attachment follows its document (as in Odoo). **Fixed** 2026-12-11: attachments of
+   sales invoices, orders and customers check the rep's own-records scope; covered by the isolation e2e spec.
 
 ## Later (not needed for go-live)
 - Per-request user / role check (see decision 4); antivirus scan of uploads; audit-log export signing.
