@@ -1,0 +1,25 @@
+# Go-live gate item 2 (docs/handover/09-roadmap-backlog.md): weekly dependency
+# and GitHub Actions updates. Security updates are raised as soon as an
+# advisory appears (enable "Dependabot security updates" in the repository
+# settings). One npm entry at the root covers the whole pnpm workspace.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+    open-pull-requests-limit: 10
+    groups:
+      # Patch and minor bumps come as one PR per week; majors stay separate,
+      # since each is a migration (react-router, prisma, nest...).
+      minor-and-patch:
+        update-types: [minor, patch]
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+    labels: [dependencies]
