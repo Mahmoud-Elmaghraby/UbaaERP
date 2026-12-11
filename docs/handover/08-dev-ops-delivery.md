@@ -60,7 +60,7 @@ git push
   - 60 lot-tracked items (piece / box / carton, retail and wholesale prices);
   - 5 suppliers, 3 reps, 25 customers, 14 employees;
   - about 92 days of activity, 2 payroll runs, a loan, a near-expiry lot, POS sessions.
-- **Open:** an off-server backup of the `ubaa-demo_db_data` volume (pg_dump cron); agreeing hosting with Musab; changing the demo password before the client gets it.
+- **Open:** an off-server backup of the `ubaa-demo_db_data` volume (the nightly backup + restore drill is `scripts/ops/backup-restore-drill.sh`, cron line in [docs/ops/backup-restore-and-upgrade.md](../ops/backup-restore-and-upgrade.md); the cron and the off-server copy are not set up); agreeing hosting with Musab; changing the demo password before the client gets it.
 - **Not deployed yet:** everything after 2026-11-18 (0129+). The owner wants one update once the batch is done.
 
 ## 3. Desktop installer (owner's PC)
