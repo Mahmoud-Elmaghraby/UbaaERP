@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -84,7 +85,7 @@ export function CommissionSetupPage() {
 
 // ── plans ─────────────────────────────────────────────────────────────────
 
-function describePlan(plan: CommissionPlanDto, t: (key: string, opts?: Record<string, unknown>) => string): string {
+function describePlan(plan: CommissionPlanDto, t: TFunction): string {
   if (plan.kind === 'fixed') return t('commissions.plans.fixedSummary', { rate: plan.rate });
   return plan.tiers.map((tier) => t('commissions.plans.tierSummary', { from: tier.fromPercent, rate: tier.rate })).join(' · ');
 }

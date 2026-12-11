@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -23,7 +24,7 @@ export const settingI18nKey = (key: string) => `settings.hub.items.${key.replace
 /** A pending change: a new value, or back to the default. */
 type DraftEntry = { value: AppSettingValue } | { reset: true };
 type Draft = Partial<Record<AppSettingKey, DraftEntry>>;
-type T = (key: string, opts?: Record<string, unknown>) => string;
+type T = TFunction;
 
 /**
  * Renders every APP_SETTINGS entry of one hub section from its definition, grouped under the

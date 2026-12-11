@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -202,11 +203,11 @@ export function ReportFrame({
   );
 }
 
-export function periodText(t: (key: string, options?: Record<string, unknown>) => string, from: string, to: string) {
+export function periodText(t: TFunction, from: string, to: string) {
   return t('reports.periodText', { from: formatDate(from), to: formatDate(to) });
 }
 
-export function asOfText(t: (key: string, options?: Record<string, unknown>) => string, asOf: string) {
+export function asOfText(t: TFunction, asOf: string) {
   return t('reports.asOfText', { date: formatDate(asOf) });
 }
 

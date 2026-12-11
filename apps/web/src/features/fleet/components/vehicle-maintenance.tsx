@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -168,7 +169,7 @@ export function ServicePlansSection({ vehicleId }: { vehicleId?: string }) {
   );
 }
 
-function intervalText(t: (key: string, o?: Record<string, unknown>) => string, km: number | null, months: number | null): string {
+function intervalText(t: TFunction, km: number | null, months: number | null): string {
   return [km ? t('fleet.plans.everyKm', { km: formatKm(km) }) : null, months ? t('fleet.plans.everyMonths', { count: months }) : null].filter(Boolean).join(' / ');
 }
 
