@@ -4,6 +4,8 @@ Status: **approved to start, 2026-12-11** (owner): built now in parallel with Al
 delays nothing there. The open questions in §9 are postponed; the build keeps room for each answer. The owner's decisions so far are in
 [07-decisions-log.md](../handover/07-decisions-log.md) (2026-12-11) and
 [09-roadmap-backlog.md](../handover/09-roadmap-backlog.md) (stage B item 3).
+**Later on 2026-12-11 the owner moved Alomda's wholesale version first** (café pilot after it); the phase-1 plan is
+[storefront-phase1-plan.md](storefront-phase1-plan.md).
 
 ## 1. The product and the decisions taken
 
