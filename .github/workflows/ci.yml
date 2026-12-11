@@ -36,6 +36,9 @@ jobs:
       JWT_ACCESS_SECRET: "ci-only-test-secret-not-for-any-real-environment"
       JWT_ACCESS_TTL: "15m"
       JWT_REFRESH_TTL_DAYS: "30"
+      # apps/storefront-api: its own database on the same server; its integration global-setup creates it and
+      # applies its Prisma migrations (docs/product/storefront-phase1-plan.md).
+      STOREFRONT_DATABASE_URL: "postgresql://erp:erp_dev_password@localhost:5434/storefront?schema=public"
 
     steps:
       - uses: actions/checkout@v4

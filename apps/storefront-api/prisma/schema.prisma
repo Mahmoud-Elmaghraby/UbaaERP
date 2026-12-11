@@ -1,0 +1,49 @@
+// Storefront platform data (docs/product/storefront-phase1-plan.md §2.1): the clients (storefront tenants) and their
+// connector settings. Prisma for this public schema, Kysely for each client's own schema — the same split as the ERP
+// (CLAUDE.md §2.2). A separate database from the ERP's; nothing here is ERP data.
+//
+// The client is generated into ../generated/prisma-client (not node_modules/@prisma/client): apps/api already
+// generates its own client there, and pnpm shares that folder between both apps, so one would overwrite the other.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma-client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("STOREFRONT_DATABASE_URL")
+}
+
+model StorefrontTenant {
+  id              String   @id @default(uuid())
+  /// Short code used in the app's build config and the API host (e.g. "alomda").
+  slug            String   @unique
+  name            String
+  schemaName      String   @unique @map("schema_name")
+  /// active | suspended
+  status          String   @default("active")
+  /// ubaa (phase 1); sheet later.
+  connectorType   String   @map("connector_type")
+  /// Connector settings (ERP base URL, integration key, webhook secret), AES-256-GCM encrypted as one JSON blob.
+  /// Null until the client's staff connect it in the panel.
+  connectorConfig String?  @map("connector_config_encrypted")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  migrationFailures StorefrontMigrationFailure[]
+
+  @@map("sf_tenants")
+}
+
+/// Same partial-failure record as the ERP's (CLAUDE.md §3): one tenant failing never stops the batch.
+model StorefrontMigrationFailure {
+  id            String           @id @default(uuid())
+  tenantId      String           @map("tenant_id")
+  tenant        StorefrontTenant @relation(fields: [tenantId], references: [id])
+  migrationFile String           @map("migration_file")
+  error         String
+  timestamp     DateTime         @default(now())
+
+  @@map("sf_migration_failures")
+}

@@ -71,6 +71,7 @@ module.exports = {
       { type: 'accounting-cost-centers', pattern: 'apps/web/src/features/accounting/components/cost-centers/**' },
       { type: 'accounting-bank-accounts', pattern: 'apps/web/src/features/accounting/components/bank-accounts/**' },
       { type: 'app-api', pattern: 'apps/api/**' },
+      { type: 'app-storefront-api', pattern: 'apps/storefront-api/**' },
       { type: 'app-web', pattern: 'apps/web/**' },
       { type: 'app-desktop', pattern: 'apps/desktop/**' },
       { type: 'lib-contracts', pattern: 'libs/contracts/**' },
@@ -88,6 +89,7 @@ module.exports = {
             from: ['lib-contracts', 'lib-shared-kernel', 'lib-ui'],
             disallow: [
               'app-api',
+              'app-storefront-api',
               'app-web',
               'app-desktop',
               'inventory-products',
@@ -123,8 +125,14 @@ module.exports = {
           },
           {
             from: ['app-api'],
-            disallow: ['app-web', 'app-desktop'],
+            disallow: ['app-web', 'app-desktop', 'app-storefront-api'],
             message: 'apps must not import each other directly.',
+          },
+          {
+            // The storefront is a separate service: it reaches the ERP only over HTTP (storefront-phase1-plan.md §1).
+            from: ['app-storefront-api'],
+            disallow: ['app-api', 'app-web', 'app-desktop'],
+            message: 'storefront-api must not import the ERP apps; use the integration API.',
           },
           {
             from: [
@@ -524,5 +532,7 @@ module.exports = {
     '**/release/**',
     '*.config.js',
     '*.config.cjs',
+    // The storefront's own generated Prisma client (apps/storefront-api/prisma/schema.prisma).
+    'apps/storefront-api/generated/**',
   ],
 };
