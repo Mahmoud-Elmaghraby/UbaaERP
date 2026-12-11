@@ -6,6 +6,12 @@ overrides:
   # minio 8.0.7 (latest) still pins fast-xml-parser ^5.3.4; 5.12.1 is in
   # range and closes GHSA-7cfw-w2rf-f3jc / GHSA-474x-hrwr-fgx4.
   fast-xml-parser: ^5.12.1
+  # prisma 6.19.3 is the latest 6.x and no 7.x release clears these either
+  # (@prisma/config 7.10.1 still pins effect 3.20.0). Only prisma's config
+  # loader uses them; effect 3.22.1 is a minor bump, deepmerge-ts 8 keeps
+  # the deepmerge() API @prisma/config calls.
+  '@prisma/config>effect': ^3.22.1
+  '@prisma/config>deepmerge-ts': ^8.0.0
 
 auditConfig:
   ignoreGhsas:
