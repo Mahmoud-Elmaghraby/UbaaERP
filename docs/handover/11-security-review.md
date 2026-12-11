@@ -78,3 +78,32 @@ behind. None can be closed by an in-range update; each needs a planned upgrade w
 | minio 8 latest, prisma 6 latest / 7 | decode-uri-component, stream-json, fast-xml-parser, deepmerge-ts, effect | Small |
 Exposure today: multer / body-parser / qs are reachable before login (any request body); the rest needs a login or
 is build-time only. **Recommendation:** NestJS 11 first, as its own task, before go-live (gate item 2). **Done 2026-12-10** (Nest 11.2.12, Express 5.2: the `/files` wildcard renamed `*path`, Express 5's simple query parser kept since no endpoint reads nested query objects; unit, integration and e2e all pass).
+
+**Rest done 2026-12-11:** zod 4; react-router 7.18 (`react-router-dom` replaced by `react-router`); i18next 27 with
+react-i18next 18; minio 8.0.7 with `fast-xml-parser` forced to 5.12.1; `effect` 3.22 and `deepmerge-ts` 8 forced
+under `@prisma/config` (prisma 6.19.3 is the latest 6.x, and no 7.x release clears them either). Overrides live in
+`pnpm-workspace.yaml`. `pnpm audit --prod` now reports nothing open. **Five advisories are ignored there on
+purpose**, with the reason beside them: stream-json (3) and decode-uri-component (2), both only through minio's
+latest release, both fixed only in ESM majors minio can't load, both in code this app never calls (minio uses
+stream-json only for `listenBucketNotification` and query-string only to stringify). Re-check them on every
+minio release; the lasting fix would be replacing the minio SDK with the AWS S3 one (a new dependency, so not done
+without the owner).
+
+## Automated scans and CI isolation (gate item 2), 2026-12-11
+- **Dependabot** (`.github/dependabot.yml`): weekly npm and GitHub Actions updates, minor / patch grouped. Turn on
+  "Dependabot security updates" in the GitHub repository settings (owner).
+- **CodeQL** (`.github/workflows/codeql.yml`): `security-extended` queries on every PR, master push and weekly.
+  Not run yet: it runs on GitHub only once pushed.
+- **Isolation tests** (`apps/api/test/e2e/isolation.e2e-spec.ts`, part of `pnpm test`, so CI on every PR):
+  company vs company (a second tenant: its password doesn't sign in to the first; a token reads and edits only its own
+  company whatever `x-tenant-schema` says; an edited, foreign-key or unsigned token is refused), branch vs branch (a
+  branch-limited treasurer neither lists, opens nor creates another branch's treasury), and a user with no
+  permissions calling every guarded route of the running app directly (all 403).
+
+## Monitoring (gate item 7), 2026-12-11
+Sentry (`@sentry/node` in the API, `@sentry/react` in the web build), both **off until a DSN is set** and never in
+the desktop build. Sent: unexpected 5xx errors, outbox events that give up, failed tenant migrations (the alert
+CLAUDE.md §3 asked for), unhandled rejections, and pages that crash. Not sent: bodies, cookies, headers, query
+strings, IP addresses, user details (the user is an id, the company its schema name). The owner opens the Sentry
+account (or a self-hosted, Sentry-compatible one) and sets `SENTRY_DSN` on the API and `VITE_SENTRY_DSN` when building
+the web image.
