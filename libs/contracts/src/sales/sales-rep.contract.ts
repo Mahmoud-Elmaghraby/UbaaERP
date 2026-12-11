@@ -2,21 +2,21 @@ import { z } from 'zod';
 
 /** Sales representative (مندوب مبيعات). */
 export const salesRepSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   name: z.string(),
   phone: z.string().nullable(),
   /** The system user this rep logs in as (optional). */
-  userId: z.string().uuid().nullable(),
+  userId: z.guid().nullable(),
   userName: z.string().nullable(),
   /** The HR employee this rep is (optional). */
-  employeeId: z.string().uuid().nullable().default(null),
+  employeeId: z.guid().nullable().default(null),
   employeeName: z.string().nullable().default(null),
   /** Migration 0157: the rep's commission plan (one at a time). */
-  commissionPlanId: z.string().uuid().nullable().default(null),
+  commissionPlanId: z.guid().nullable().default(null),
   commissionPlanName: z.string().nullable().default(null),
   /** Migration 0158: the rep's van (a warehouse of kind 'van'). */
-  vanWarehouseId: z.string().uuid().nullable().default(null),
+  vanWarehouseId: z.guid().nullable().default(null),
   vanWarehouseName: z.string().nullable().default(null),
   isActive: z.boolean(),
 });
@@ -26,12 +26,12 @@ export const saveSalesRepSchema = z.object({
   code: z.string().trim().min(1).max(30),
   name: z.string().trim().min(1).max(80),
   phone: z.string().trim().max(30).nullable().optional(),
-  userId: z.string().uuid().nullable().optional(),
-  employeeId: z.string().uuid().nullable().optional(),
+  userId: z.guid().nullable().optional(),
+  employeeId: z.guid().nullable().optional(),
   /** Left out → unchanged. */
-  commissionPlanId: z.string().uuid().nullable().optional(),
+  commissionPlanId: z.guid().nullable().optional(),
   /** Left out → unchanged. */
-  vanWarehouseId: z.string().uuid().nullable().optional(),
+  vanWarehouseId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type SaveSalesRepDto = z.infer<typeof saveSalesRepSchema>;
@@ -46,13 +46,13 @@ export const salesAnalysisQuerySchema = z.object({
   groupBy: salesAnalysisGroupBySchema.default('rep'),
   fromDate: isoDate.optional(),
   toDate: isoDate.optional(),
-  salesRepId: z.string().uuid().optional(),
-  customerId: z.string().uuid().optional(),
+  salesRepId: z.guid().optional(),
+  customerId: z.guid().optional(),
   /** groupBy 'option': the option to group by ("المقاس", "اللون"…). */
   optionName: z.string().trim().min(1).max(60).optional(),
-  salesChannelId: z.string().uuid().optional(),
+  salesChannelId: z.guid().optional(),
   /** Only this branch's invoices and credit notes (migration 0130). */
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   /** Comma-separated: a user limited to several branches (set by the API). */
   branchIds: z.string().optional(),
 });

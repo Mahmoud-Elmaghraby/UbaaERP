@@ -16,7 +16,7 @@ export const loanStatusSchema = z.enum(['pending', 'approved', 'active', 'closed
 export type LoanStatusDto = z.infer<typeof loanStatusSchema>;
 
 export const loanInstallmentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   sequence: z.number().int(),
   /** The pay month it is deducted in. */
   month: payMonthSchema,
@@ -27,7 +27,7 @@ export const loanInstallmentSchema = z.object({
 export type LoanInstallmentDto = z.infer<typeof loanInstallmentSchema>;
 
 export const loanRepaymentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   date: isoDate,
   treasuryName: z.string(),
@@ -40,9 +40,9 @@ export const loanRepaymentSchema = z.object({
 export type LoanRepaymentDto = z.infer<typeof loanRepaymentSchema>;
 
 export const loanSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   amountMinorUnits: minorUnits,
@@ -59,7 +59,7 @@ export type LoanSummaryDto = z.infer<typeof loanSummarySchema>;
 
 export const loanSchema = loanSummarySchema.extend({
   reason: z.string().nullable(),
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   treasuryName: z.string().nullable(),
   decidedByName: z.string().nullable(),
   decisionNote: z.string().nullable(),
@@ -73,7 +73,7 @@ export type LoanDto = z.infer<typeof loanSchema>;
 
 export const createLoanSchema = z
   .object({
-    employeeId: z.string().uuid(),
+    employeeId: z.guid(),
     amountMinorUnits: minorUnits.refine((v) => BigInt(v) > 0n, 'must be positive'),
     /** Either how many installments… */
     installmentCount: z.number().int().min(1).max(120).optional(),
@@ -97,7 +97,7 @@ export type LoanDecisionDto = z.infer<typeof loanDecisionSchema>;
  * so the custody balance drops and employee advances rise — Dr advances / Cr custody.
  */
 export const loanFromCustodySchema = z.object({
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   date: isoDate,
   /** Defaults to the whole balance still held. */
   amountMinorUnits: minorUnits.refine((v) => BigInt(v) > 0n, 'must be positive').optional(),
@@ -107,12 +107,12 @@ export const loanFromCustodySchema = z.object({
 });
 export type LoanFromCustodyDto = z.infer<typeof loanFromCustodySchema>;
 
-export const disburseLoanSchema = z.object({ treasuryId: z.string().uuid(), date: isoDate });
+export const disburseLoanSchema = z.object({ treasuryId: z.guid(), date: isoDate });
 export type DisburseLoanDto = z.infer<typeof disburseLoanSchema>;
 
 /** Cash paid back by the employee: covers the oldest open installments first. */
 export const repayLoanSchema = z.object({
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   date: isoDate,
   amountMinorUnits: minorUnits.refine((v) => BigInt(v) > 0n, 'must be positive'),
 });
@@ -128,8 +128,8 @@ export type PostponeLoanDto = z.infer<typeof postponeLoanSchema>;
  */
 export const loanQuerySchema = documentPageQuerySchema.extend({
   status: loanStatusSchema.optional(),
-  employeeId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
+  departmentId: z.guid().optional(),
   /** Only loans still being repaid. */
   open: z.enum(['true', 'false']).optional(),
 });
@@ -144,8 +144,8 @@ export type PayAdjustmentKindDto = z.infer<typeof payAdjustmentKindSchema>;
 export const manualPayAdjustmentKindSchema = z.enum(['bonus', 'penalty']);
 
 export const payAdjustmentSchema = z.object({
-  id: z.string().uuid(),
-  employeeId: z.string().uuid(),
+  id: z.guid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   kind: payAdjustmentKindSchema,
@@ -165,7 +165,7 @@ export type PayAdjustmentDto = z.infer<typeof payAdjustmentSchema>;
 export const createPayAdjustmentsSchema = z
   .object({
     /** One or many employees get the same line (a holiday bonus for a whole department). */
-    employeeIds: z.array(z.string().uuid()).min(1).max(5000),
+    employeeIds: z.array(z.guid()).min(1).max(5000),
     kind: manualPayAdjustmentKindSchema,
     month: payMonthSchema,
     amountMinorUnits: minorUnits.nullable().optional(),
@@ -177,7 +177,7 @@ export type CreatePayAdjustmentsDto = z.infer<typeof createPayAdjustmentsSchema>
 
 export const payAdjustmentQuerySchema = z.object({
   month: payMonthSchema.optional(),
-  employeeId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
   kind: payAdjustmentKindSchema.optional(),
 });
 export type PayAdjustmentQueryDto = z.infer<typeof payAdjustmentQuerySchema>;

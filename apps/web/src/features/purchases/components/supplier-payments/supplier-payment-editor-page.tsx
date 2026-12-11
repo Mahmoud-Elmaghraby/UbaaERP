@@ -123,7 +123,7 @@ function SupplierPaymentEditor() {
     const staticSchema = createSupplierPaymentSchema
       .pick({ paymentDate: true, referenceNumber: true, notes: true, paymentMethod: true })
       .extend({
-        supplierId: z.string().uuid({ message: t('purchases.supplierPayments.supplierRequired') }),
+        supplierId: z.guid({ message: t('purchases.supplierPayments.supplierRequired') }),
         amount: z.string().min(1, { message: t('purchases.supplierPayments.amountError') }),
         currency: z.string().length(3),
       });
@@ -132,7 +132,7 @@ function SupplierPaymentEditor() {
   }, [definitions, t]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       supplierId: params.get('supplierId') ?? '',
       amount: '',

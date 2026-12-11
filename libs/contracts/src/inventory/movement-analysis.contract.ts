@@ -5,13 +5,13 @@ import { z } from 'zod';
  * what is sitting on the shelf, and when each item last sold — best sellers and slow movers.
  */
 export const movementAnalysisRowSchema = z.object({
-  productVariantId: z.string().uuid(),
-  productId: z.string().uuid(),
+  productVariantId: z.guid(),
+  productId: z.guid(),
   productName: z.string(),
   productCode: z.string(),
   sku: z.string(),
   /** Option values (size, colour…). */
-  attributeValues: z.record(z.unknown()),
+  attributeValues: z.record(z.string(), z.unknown()),
   categoryName: z.string().nullable(),
   /** Now, in the chosen warehouse (or all). */
   onHand: z.number(),

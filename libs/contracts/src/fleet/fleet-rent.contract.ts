@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { moneySchema } from '../inventory/money.contract';
 import { documentPageQuerySchema } from '../common/paging.contract';
 
@@ -23,7 +24,7 @@ export type RentChargeStatusDto = z.infer<typeof rentChargeStatusSchema>;
 // ── contract (VR-) ──────────────────────────────────────────────────────────
 
 export const rentContractEventSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: rentContractEventKindSchema,
   effectiveDate: isoDate,
   amountMinorUnits: z.string().nullable(),
@@ -33,14 +34,14 @@ export const rentContractEventSchema = z.object({
 export type RentContractEventDto = z.infer<typeof rentContractEventSchema>;
 
 export const rentChargeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  contractId: z.string().uuid(),
+  contractId: z.guid(),
   contractNumber: z.string(),
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
-  branchId: z.string().uuid(),
-  supplierId: z.string().uuid(),
+  branchId: z.guid(),
+  supplierId: z.guid(),
   supplierName: z.string(),
   dueDate: isoDate,
   amount: moneySchema,
@@ -56,13 +57,13 @@ export const rentChargeSchema = z.object({
 export type RentChargeDto = z.infer<typeof rentChargeSchema>;
 
 export const rentContractSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   supplierName: z.string(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   startDate: isoDate,
   endDate: isoDate.nullable(),
   monthlyAmount: moneySchema,
@@ -70,7 +71,7 @@ export const rentContractSchema = z.object({
   status: rentContractStatusSchema,
   returnDate: isoDate.nullable(),
   lessorReference: z.string().nullable(),
-  categoryId: z.string().uuid().nullable(),
+  categoryId: z.guid().nullable(),
   categoryName: z.string().nullable(),
   notes: z.string().nullable(),
   /** The next month's due date while the contract is running (null when paused / ended / past its end). */
@@ -83,26 +84,26 @@ export const rentContractSchema = z.object({
 export type RentContractDto = z.infer<typeof rentContractSchema>;
 
 export const createRentContractSchema = z.object({
-  vehicleId: z.string().uuid(),
-  supplierId: z.string().uuid(),
+  vehicleId: z.guid(),
+  supplierId: z.guid(),
   startDate: isoDate,
   endDate: isoDate.nullable().optional(),
   monthlyAmountMinorUnits: positiveMinor,
   autoPost: z.boolean().optional(),
   lessorReference: optionalText(120),
-  categoryId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid().nullable().optional(),
   notes: optionalText(1000),
 });
 export type CreateRentContractDto = z.infer<typeof createRentContractSchema>;
 
 /** What may change without touching the schedule. */
-export const updateRentContractSchema = z
+export const updateRentContractSchema = updateOf(z
   .object({
     endDate: isoDate.nullable(),
     lessorReference: optionalText(120),
     notes: optionalText(1000),
   })
-  .partial();
+  .partial());
 export type UpdateRentContractDto = z.infer<typeof updateRentContractSchema>;
 
 /**
@@ -124,8 +125,8 @@ export type RentContractChangeDto = z.infer<typeof rentContractChangeSchema>;
  * Without: the plain list (a vehicle's contracts).
  */
 export const rentContractQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
-  supplierId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
+  supplierId: z.guid().optional(),
   status: rentContractStatusSchema.optional(),
 });
 export type RentContractQueryDto = z.infer<typeof rentContractQuerySchema>;
@@ -138,8 +139,8 @@ export type RentContractQueryDto = z.infer<typeof rentContractQuerySchema>;
  * the months' rent (voided and skipped count 0). Without: the plain list.
  */
 export const rentChargeQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
-  contractId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
+  contractId: z.guid().optional(),
   status: rentChargeStatusSchema.optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
@@ -147,16 +148,16 @@ export const rentChargeQuerySchema = documentPageQuerySchema.extend({
 export type RentChargeQueryDto = z.infer<typeof rentChargeQuerySchema>;
 
 /** A draft month before posting: the amount (e.g. a part month) and a note. */
-export const updateRentChargeSchema = z
+export const updateRentChargeSchema = updateOf(z
   .object({
     amountMinorUnits: positiveMinor,
     notes: optionalText(500),
   })
-  .partial();
+  .partial());
 export type UpdateRentChargeDto = z.infer<typeof updateRentChargeSchema>;
 
 export const postRentChargesSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(200),
+  ids: z.array(z.guid()).min(1).max(200),
 });
 export type PostRentChargesDto = z.infer<typeof postRentChargesSchema>;
 
@@ -174,17 +175,17 @@ export type VehicleCostKindDto = z.infer<typeof vehicleCostKindSchema>;
 export const vehicleCostReportQuerySchema = z.object({
   from: isoDate,
   to: isoDate,
-  vehicleId: z.string().uuid().optional(),
-  branchId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
+  branchId: z.guid().optional(),
 });
 export type VehicleCostReportQueryDto = z.infer<typeof vehicleCostReportQuerySchema>;
 
 export const vehicleCostRowSchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehicleCode: z.string(),
   vehiclePlate: z.string(),
   ownership: z.enum(['owned', 'rented']),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   /** Minor units per kind, from posted ledger lines on the vehicle's cost centre (expense accounts, net of reversals). */
   costs: z.record(vehicleCostKindSchema, z.string()),
   totalMinorUnits: z.string(),
@@ -196,7 +197,7 @@ export const vehicleCostRowSchema = z.object({
   /** Each account behind the figures, for the drill-down. */
   accounts: z.array(
     z.object({
-      accountId: z.string().uuid(),
+      accountId: z.guid(),
       accountCode: z.string(),
       accountName: z.string(),
       kind: vehicleCostKindSchema,

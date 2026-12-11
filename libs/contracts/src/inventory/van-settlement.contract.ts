@@ -18,13 +18,13 @@ export const vanShortageTreatmentSchema = z.enum(['rep', 'expense', 'paid']);
 export type VanShortageTreatmentDto = z.infer<typeof vanShortageTreatmentSchema>;
 
 export const vanSettlementSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   status: vanSettlementStatusSchema,
   settlementDate: z.string(),
-  vanWarehouseId: z.string().uuid(),
+  vanWarehouseId: z.guid(),
   vanName: z.string(),
-  salesRepId: z.string().uuid(),
+  salesRepId: z.guid(),
   salesRepName: z.string(),
   cashExpectedMinorUnits: minor,
   cashCountedMinorUnits: minor.nullable(),
@@ -36,9 +36,9 @@ export const vanSettlementSummarySchema = z.object({
 export type VanSettlementSummaryDto = z.infer<typeof vanSettlementSummarySchema>;
 
 export const vanSettlementLineSchema = z.object({
-  id: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  locationId: z.string().uuid(),
+  id: z.guid(),
+  productVariantId: z.guid(),
+  locationId: z.guid(),
   /** The van's damaged / expired location (gap #88). */
   isDamagedLocation: z.boolean(),
   lotNumber: z.string().nullable(),
@@ -61,7 +61,7 @@ export const vanSettlementLineSchema = z.object({
 export type VanSettlementLineDto = z.infer<typeof vanSettlementLineSchema>;
 
 export const vanSettlementChequeSchema = z.object({
-  paymentReceivedId: z.string().uuid(),
+  paymentReceivedId: z.guid(),
   paymentNumber: z.string(),
   customerName: z.string(),
   chequeNumber: z.string().nullable(),
@@ -77,7 +77,7 @@ export type VanSettlementChequeDto = z.infer<typeof vanSettlementChequeSchema>;
 export const vanSettlementReviewSchema = z.object({
   creditByCustomer: z.array(
     z.object({
-      customerId: z.string().uuid(),
+      customerId: z.guid(),
       customerName: z.string(),
       invoiceCount: z.number(),
       totalMinorUnits: minor,
@@ -85,21 +85,21 @@ export const vanSettlementReviewSchema = z.object({
     }),
   ),
   returns: z.array(
-    z.object({ id: z.string().uuid(), number: z.string(), date: z.string().nullable(), customerName: z.string() }),
+    z.object({ id: z.guid(), number: z.string(), date: z.string().nullable(), customerName: z.string() }),
   ),
 });
 export type VanSettlementReviewDto = z.infer<typeof vanSettlementReviewSchema>;
 
 export const vanSettlementSchema = vanSettlementSummarySchema.extend({
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   currency: z.string(),
   periodFrom: z.string().nullable(),
   countAt: z.string(),
   /** The rep's employee (null = an outside agent: a shortage can't become a loan). */
-  employeeId: z.string().uuid().nullable(),
+  employeeId: z.guid().nullable(),
   employeeName: z.string().nullable(),
   /** The rep's own box (his user's personal default treasury); null = no cash part. */
-  cashTreasuryId: z.string().uuid().nullable(),
+  cashTreasuryId: z.guid().nullable(),
   cashTreasuryName: z.string().nullable(),
   cashOpeningMinorUnits: minor,
   cashCollectionsMinorUnits: minor,
@@ -107,21 +107,21 @@ export const vanSettlementSchema = vanSettlementSummarySchema.extend({
   cashHandedOverMinorUnits: minor,
   cashOtherMinorUnits: minor,
   handOverMinorUnits: minor,
-  handOverTreasuryId: z.string().uuid().nullable(),
+  handOverTreasuryId: z.guid().nullable(),
   handOverTreasuryName: z.string().nullable(),
   /** Suggested for approval: the default cash box of the van's branch. */
-  suggestedHandOverTreasuryId: z.string().uuid().nullable(),
+  suggestedHandOverTreasuryId: z.guid().nullable(),
   cashTreatment: vanShortageTreatmentSchema.nullable(),
   stockTreatment: vanShortageTreatmentSchema.nullable(),
   stockPriceBasis: z.enum(['cost', 'selling']).nullable(),
   stockShortageChargeMinorUnits: minor,
-  loanId: z.string().uuid().nullable(),
+  loanId: z.guid().nullable(),
   loanNumber: z.string().nullable(),
   loanInstallments: z.number().nullable(),
   loanFirstMonth: z.string().nullable(),
-  unloadTransferId: z.string().uuid().nullable(),
+  unloadTransferId: z.guid().nullable(),
   unloadTransferNumber: z.string().nullable(),
-  unloadDamagedTransferId: z.string().uuid().nullable(),
+  unloadDamagedTransferId: z.guid().nullable(),
   unloadDamagedTransferNumber: z.string().nullable(),
   /** Company setting «unload every day»: everything counted is unloaded. */
   unloadDaily: z.boolean(),
@@ -142,14 +142,14 @@ export type VanSettlementDto = z.infer<typeof vanSettlementSchema>;
  */
 export const vanSettlementQuerySchema = documentPageQuerySchema.extend({
   status: vanSettlementStatusSchema.optional(),
-  vanWarehouseId: z.string().uuid().optional(),
-  salesRepId: z.string().uuid().optional(),
+  vanWarehouseId: z.guid().optional(),
+  salesRepId: z.guid().optional(),
 });
 export type VanSettlementQueryDto = z.infer<typeof vanSettlementQuerySchema>;
 
 export const createVanSettlementSchema = z.object({
   /** Staff only: the van to settle. A rep always settles his own van. */
-  vanWarehouseId: z.string().uuid().optional(),
+  vanWarehouseId: z.guid().optional(),
   notes: z.string().max(1000).nullable().optional(),
 });
 export type CreateVanSettlementDto = z.infer<typeof createVanSettlementSchema>;
@@ -159,7 +159,7 @@ export const updateVanSettlementCountSchema = z.object({
   lines: z
     .array(
       z.object({
-        id: z.string().uuid(),
+        id: z.guid(),
         counted: z.number().min(0).nullable().optional(),
         unload: z.number().min(0).optional(),
       }),
@@ -169,7 +169,7 @@ export const updateVanSettlementCountSchema = z.object({
   addLines: z
     .array(
       z.object({
-        productVariantId: z.string().uuid(),
+        productVariantId: z.guid(),
         damaged: z.boolean().optional(),
         lotNumber: z.string().max(100).nullable().optional(),
         expiryDate: isoDate.nullable().optional(),
@@ -178,17 +178,17 @@ export const updateVanSettlementCountSchema = z.object({
     )
     .max(500)
     .optional(),
-  removeLineIds: z.array(z.string().uuid()).max(500).optional(),
+  removeLineIds: z.array(z.guid()).max(500).optional(),
   cashCountedMinorUnits: nonNegativeMinor.nullable().optional(),
   handOverMinorUnits: nonNegativeMinor.optional(),
-  chequesHandedOver: z.array(z.object({ paymentReceivedId: z.string().uuid(), handedOver: z.boolean() })).max(500).optional(),
+  chequesHandedOver: z.array(z.object({ paymentReceivedId: z.guid(), handedOver: z.boolean() })).max(500).optional(),
   notes: z.string().max(1000).nullable().optional(),
 });
 export type UpdateVanSettlementCountDto = z.infer<typeof updateVanSettlementCountSchema>;
 
 export const approveVanSettlementSchema = z.object({
   /** Where the cash handed over goes; defaults to the van branch's default cash box. */
-  handOverTreasuryId: z.string().uuid().nullable().optional(),
+  handOverTreasuryId: z.guid().nullable().optional(),
   cashTreatment: vanShortageTreatmentSchema.optional(),
   stockTreatment: vanShortageTreatmentSchema.optional(),
   /** The loan for what the rep is charged: installments (default 1) from this month (default next month). */

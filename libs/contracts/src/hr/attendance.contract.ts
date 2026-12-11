@@ -9,7 +9,7 @@ const weekday = z.number().int().min(0).max(6);
 
 /** A work shift (وردية). An end at or before the start runs past midnight. */
 export const hrShiftSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   startMinute: minuteOfDay,
   endMinute: minuteOfDay,
@@ -38,7 +38,7 @@ export const saveHrShiftSchema = z.object({
 export type SaveHrShiftDto = z.infer<typeof saveHrShiftSchema>;
 
 /** A public holiday (إجازة رسمية). */
-export const hrHolidaySchema = z.object({ id: z.string().uuid(), date: isoDate, name: z.string() });
+export const hrHolidaySchema = z.object({ id: z.guid(), date: isoDate, name: z.string() });
 export type HrHolidayDto = z.infer<typeof hrHolidaySchema>;
 
 export const saveHrHolidaysSchema = z.object({
@@ -53,8 +53,8 @@ export type AttendanceStatusDto = z.infer<typeof attendanceStatusSchema>;
 
 /** One employee-day of the attendance sheet. Times are minutes after the work day's midnight (≥ 1440 = next day). */
 export const attendanceDaySchema = z.object({
-  id: z.string().uuid(),
-  employeeId: z.string().uuid(),
+  id: z.guid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   workDate: isoDate,
@@ -77,8 +77,8 @@ export type AttendanceDayDto = z.infer<typeof attendanceDaySchema>;
 export const attendanceQuerySchema = pageQuerySchema.extend({
   from: isoDate,
   to: isoDate,
-  employeeId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
+  departmentId: z.guid().optional(),
   status: attendanceStatusSchema.optional(),
   /** Only days with something to look at: absent, late, early leave, missing punch. */
   exceptionsOnly: z.enum(['true', 'false']).optional(),
@@ -97,7 +97,7 @@ export type UpdateAttendanceDayDto = z.infer<typeof updateAttendanceDaySchema>;
 export const rebuildAttendanceSchema = z.object({
   from: isoDate,
   to: isoDate,
-  employeeIds: z.array(z.string().uuid()).max(5000).optional(),
+  employeeIds: z.array(z.guid()).max(5000).optional(),
 });
 export type RebuildAttendanceDto = z.infer<typeof rebuildAttendanceSchema>;
 
@@ -106,7 +106,7 @@ export type RebuildAttendanceResultDto = z.infer<typeof rebuildAttendanceResultS
 
 /** Per-employee totals over a period — what payroll reads. */
 export const attendanceSummaryRowSchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   departmentName: z.string().nullable(),

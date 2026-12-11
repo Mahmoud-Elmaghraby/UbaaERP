@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { moneySchema } from './money.contract';
 
 export const stockLotLevelSchema = z.object({
-  id: z.string().uuid(),
-  stockLotId: z.string().uuid(),
-  locationId: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  id: z.guid(),
+  stockLotId: z.guid(),
+  locationId: z.guid(),
+  warehouseId: z.guid(),
   quantityOnHand: z.number(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
@@ -13,8 +13,8 @@ export const stockLotLevelSchema = z.object({
 export type StockLotLevelDto = z.infer<typeof stockLotLevelSchema>;
 
 export const stockLotSchema = z.object({
-  id: z.string().uuid(),
-  productVariantId: z.string().uuid(),
+  id: z.guid(),
+  productVariantId: z.guid(),
   lotNumber: z.string(),
   expiryDate: z.coerce.date().nullable(),
   unitCost: moneySchema.nullable(),
@@ -26,15 +26,15 @@ export type StockLotDto = z.infer<typeof stockLotSchema>;
 
 /** One row of the near-expiry report: a lot on hand in one warehouse, expiring soon (or already expired). */
 export const expiringLotSchema = z.object({
-  stockLotId: z.string().uuid(),
+  stockLotId: z.guid(),
   lotNumber: z.string(),
   expiryDate: z.coerce.date(),
   daysToExpiry: z.number().int(),
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   productName: z.string(),
   productCode: z.string(),
   sku: z.string(),
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   warehouseName: z.string(),
   quantityOnHand: z.number(),
   unitCost: moneySchema.nullable(),
@@ -43,14 +43,14 @@ export type ExpiringLotDto = z.infer<typeof expiringLotSchema>;
 
 /** One movement in a lot's life — where it came from and where it went. */
 export const lotTraceMovementSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   createdAt: z.coerce.date(),
   movementDate: z.string(),
   movementType: z.string(),
   /** Signed: + into stock, − out of stock. */
   quantity: z.number(),
-  warehouseId: z.string().uuid(),
-  locationId: z.string().uuid(),
+  warehouseId: z.guid(),
+  locationId: z.guid(),
   referenceType: z.string().nullable(),
   referenceId: z.string().nullable(),
   referenceNumber: z.string().nullable(),
@@ -63,10 +63,10 @@ export type LotTraceMovementDto = z.infer<typeof lotTraceMovementSchema>;
  * items — with its on-hand quantity and full movement history.
  */
 export const lotTraceSchema = z.object({
-  stockLotId: z.string().uuid(),
+  stockLotId: z.guid(),
   lotNumber: z.string(),
   expiryDate: z.coerce.date().nullable(),
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   productName: z.string(),
   productCode: z.string(),
   sku: z.string(),

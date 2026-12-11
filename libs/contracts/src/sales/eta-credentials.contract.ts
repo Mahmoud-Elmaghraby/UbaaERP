@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const etaEnvironmentSchema = z.enum(['preprod', 'production']);
 
 export const etaCredentialsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   clientId: z.string().nullable(),
   clientSecretConfigured: z.boolean(),
   taxRegistrationNumber: z.string().nullable(),

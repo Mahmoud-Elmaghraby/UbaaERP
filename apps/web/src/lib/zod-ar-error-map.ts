@@ -7,7 +7,7 @@ import i18next from 'i18next';
  * backend's own error-i18n foundation in
  * apps/api/src/shared/errors/error-messages.ar.ts / domain-errors.ts).
  *
- * Registered once via `z.setErrorMap()` (see `installArZodErrorMap` below),
+ * Registered once via `z.config({ customError })` (Zod 4) (see `installArZodErrorMap` below),
  * so every existing and future react-hook-form + zodResolver schema across
  * the whole app renders a friendly Arabic message automatically — zero
  * changes needed to any individual form or contract schema. An issue that
@@ -23,86 +23,77 @@ import i18next from 'i18next';
  * exact same i18next instance regardless of which import path is used,
  * since i18next itself is a module-level singleton.
  */
-export const arZodErrorMap: z.ZodErrorMap = (issue) => {
+export const arZodErrorMap: z.core.$ZodErrorMap = (issue) => {
   const t = i18next.t.bind(i18next);
 
   switch (issue.code) {
-    case z.ZodIssueCode.invalid_type:
+    case 'invalid_type':
       // A missing/undefined required field reads as "required", not as a
       // more technical "wrong type" message — this is by far the most
       // common case (an untouched, still-empty required field).
-      if (issue.received === 'undefined' || issue.received === 'null') {
-        return { message: t('validation.required') };
-      }
-      return { message: t('validation.invalidType') };
+      if (issue.input === undefined || issue.input === null) return t('validation.required');
+      return t('validation.invalidType');
 
-    case z.ZodIssueCode.invalid_string:
-      switch (issue.validation) {
+    case 'invalid_format':
+      switch (issue.format) {
         case 'email':
-          return { message: t('validation.invalidEmail') };
+          return t('validation.invalidEmail');
         case 'url':
-          return { message: t('validation.invalidUrl') };
+          return t('validation.invalidUrl');
         case 'uuid':
-          // Almost always an unselected <Select> bound to a
-          // z.string().uuid() field, not free text — "choose a valid
-          // value" reads correctly for that case.
-          return { message: t('validation.invalidUuid') };
+        case 'guid':
+          // Almost always an unselected <Select> bound to a z.guid() field,
+          // not free text — "choose a valid value" reads correctly for that case.
+          return t('validation.invalidUuid');
+        case 'date':
+        case 'datetime':
+          return t('validation.invalidDate');
         default:
-          return { message: t('validation.invalidString') };
+          return t('validation.invalidString');
       }
 
-    case z.ZodIssueCode.too_small:
-      if (issue.type === 'string') {
+    case 'too_small':
+      if (issue.origin === 'string') {
         // minimum === 1 on a string is really "required" in practice
         // (every empty-string-not-allowed field in this codebase), not a
         // meaningful length constraint worth stating as a number.
-        return issue.minimum === 1
-          ? { message: t('validation.required') }
-          : { message: t('validation.tooShort', { minLength: String(issue.minimum) }) };
+        return Number(issue.minimum) === 1
+          ? t('validation.required')
+          : t('validation.tooShort', { minLength: String(issue.minimum) });
       }
-      if (issue.type === 'array' || issue.type === 'set') {
-        return { message: t('validation.tooFewItems', { minItems: String(issue.minimum) }) };
+      if (issue.origin === 'array' || issue.origin === 'set') {
+        return t('validation.tooFewItems', { minItems: String(issue.minimum) });
       }
-      if (issue.type === 'number' || issue.type === 'bigint') {
-        return { message: t('validation.numberTooSmall', { min: String(issue.minimum) }) };
+      if (issue.origin === 'number' || issue.origin === 'bigint') {
+        return t('validation.numberTooSmall', { min: String(issue.minimum) });
       }
-      return { message: t('validation.default') };
+      return t('validation.default');
 
-    case z.ZodIssueCode.too_big:
-      if (issue.type === 'string') {
-        return { message: t('validation.tooLong', { maxLength: String(issue.maximum) }) };
+    case 'too_big':
+      if (issue.origin === 'string') return t('validation.tooLong', { maxLength: String(issue.maximum) });
+      if (issue.origin === 'array' || issue.origin === 'set') {
+        return t('validation.tooManyItems', { maxItems: String(issue.maximum) });
       }
-      if (issue.type === 'array' || issue.type === 'set') {
-        return { message: t('validation.tooManyItems', { maxItems: String(issue.maximum) }) };
+      if (issue.origin === 'number' || issue.origin === 'bigint') {
+        return t('validation.numberTooBig', { max: String(issue.maximum) });
       }
-      if (issue.type === 'number' || issue.type === 'bigint') {
-        return { message: t('validation.numberTooBig', { max: String(issue.maximum) }) };
-      }
-      return { message: t('validation.default') };
+      return t('validation.default');
 
-    case z.ZodIssueCode.invalid_enum_value:
-      return { message: t('validation.invalidEnum') };
+    case 'invalid_value':
+      return t('validation.invalidEnum');
 
-    case z.ZodIssueCode.invalid_date:
-      return { message: t('validation.invalidDate') };
-
-    case z.ZodIssueCode.not_multiple_of:
-      return { message: t('validation.notMultipleOf', { multipleOf: String(issue.multipleOf) }) };
-
-    case z.ZodIssueCode.custom:
-      // A .refine()/.superRefine() call with no explicit message of its
-      // own — there is no generic Arabic text that could describe an
-      // arbitrary custom rule, so this falls back to the same catch-all
-      // as anything unhandled below rather than ever surfacing Zod's
-      // English default ("Invalid input").
-      return { message: t('validation.default') };
+    case 'not_multiple_of':
+      return t('validation.notMultipleOf', { multipleOf: String(issue.divisor) });
 
     default:
-      return { message: t('validation.default') };
+      // Includes a .refine()/.superRefine() with no message of its own: no
+      // generic Arabic text can describe an arbitrary custom rule, so this
+      // never surfaces Zod's English default ("Invalid input").
+      return t('validation.default');
   }
 };
 
 /** Call once, at app startup, before any form can mount. */
 export function installArZodErrorMap(): void {
-  z.setErrorMap(arZodErrorMap);
+  z.config({ customError: arZodErrorMap });
 }

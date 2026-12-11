@@ -7,10 +7,10 @@ import { documentTotalsSchema, lineTaxSchema } from '../settings/tax-rule.contra
  * invoiced goods is confirmed (PurchaseDebitNotesService.issueForReturn). Read-only.
  */
 export const purchaseDebitNoteLineSchema = z.object({
-  id: z.string().uuid(),
-  purchaseReturnLineId: z.string().uuid(),
-  purchaseOrderLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
+  id: z.guid(),
+  purchaseReturnLineId: z.guid(),
+  purchaseOrderLineId: z.guid(),
+  productVariantId: z.guid(),
   /** Base units covered (the invoiced part of the returned quantity). */
   baseQuantity: z.number().positive(),
   netAmount: moneySchema,
@@ -19,11 +19,11 @@ export const purchaseDebitNoteLineSchema = z.object({
 export type PurchaseDebitNoteLineDto = z.infer<typeof purchaseDebitNoteLineSchema>;
 
 export const purchaseDebitNoteSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   debitNoteNumber: z.string().min(1),
-  purchaseReturnId: z.string().uuid(),
+  purchaseReturnId: z.guid(),
   returnNumber: z.string(),
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   debitNoteDate: z.string(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   /** net + table tax + VAT − withholding. */
@@ -39,8 +39,8 @@ export const purchaseDebitNoteWithLinesSchema = purchaseDebitNoteSchema.extend({
 export type PurchaseDebitNoteWithLinesDto = z.infer<typeof purchaseDebitNoteWithLinesSchema>;
 
 export const purchaseDebitNotesQuerySchema = z.object({
-  supplierId: z.string().uuid().optional(),
-  purchaseReturnId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
+  purchaseReturnId: z.guid().optional(),
 });
 export type PurchaseDebitNotesQueryDto = z.infer<typeof purchaseDebitNotesQuerySchema>;
 
@@ -50,11 +50,11 @@ export type PurchaseDebitNotesQueryDto = z.infer<typeof purchaseDebitNotesQueryS
  */
 export const purchaseDebitNoteRegisterRowSchema = z.object({
   kind: z.enum(['return', 'financial']),
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   date: z.string(),
-  branchId: z.string().uuid().nullable(),
-  supplierId: z.string().uuid(),
+  branchId: z.guid().nullable(),
+  supplierId: z.guid(),
   supplierName: z.string(),
   /** The return's number, or the financial note's reason key. */
   source: z.string(),

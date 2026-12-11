@@ -27,7 +27,7 @@ export const commissionTierSchema = z.object({
 export type CommissionTierDto = z.infer<typeof commissionTierSchema>;
 
 export const commissionPlanSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   basis: commissionBasisSchema,
   kind: commissionPlanKindSchema,
@@ -57,7 +57,7 @@ export type SaveCommissionPlanDto = z.infer<typeof saveCommissionPlanSchema>;
 // ── monthly targets ────────────────────────────────────────────────────────
 
 export const repTargetRowSchema = z.object({
-  salesRepId: z.string().uuid(),
+  salesRepId: z.guid(),
   salesRepCode: z.string(),
   salesRepName: z.string(),
   isActive: z.boolean(),
@@ -77,7 +77,7 @@ export type RepTargetsDto = z.infer<typeof repTargetsSchema>;
 export const saveRepTargetsSchema = z.object({
   month: commissionMonthSchema,
   /** Each rep's target; null removes it. Reps left out are unchanged. */
-  targets: z.array(z.object({ salesRepId: z.string().uuid(), targetMinorUnits: positiveMinorUnits.nullable() })).max(2000),
+  targets: z.array(z.object({ salesRepId: z.guid(), targetMinorUnits: positiveMinorUnits.nullable() })).max(2000),
 });
 export type SaveRepTargetsDto = z.infer<typeof saveRepTargetsSchema>;
 
@@ -94,11 +94,11 @@ export const commissionSettlementSchema = z.enum(['payroll', 'treasury']);
 export type CommissionSettlementDto = z.infer<typeof commissionSettlementSchema>;
 
 export const commissionSheetLineSchema = z.object({
-  id: z.string().uuid(),
-  salesRepId: z.string().uuid(),
+  id: z.guid(),
+  salesRepId: z.guid(),
   salesRepCode: z.string(),
   salesRepName: z.string(),
-  employeeId: z.string().uuid().nullable(),
+  employeeId: z.guid().nullable(),
   employeeName: z.string().nullable(),
   planName: z.string(),
   basis: commissionBasisSchema,
@@ -124,7 +124,7 @@ export const commissionSheetLineSchema = z.object({
 export type CommissionSheetLineDto = z.infer<typeof commissionSheetLineSchema>;
 
 export const commissionPaymentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   date: z.string(),
   treasuryName: z.string(),
@@ -137,7 +137,7 @@ export const commissionPaymentSchema = z.object({
 export type CommissionPaymentDto = z.infer<typeof commissionPaymentSchema>;
 
 export const commissionSheetSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   month: commissionMonthSchema,
   status: commissionSheetStatusSchema,
@@ -186,15 +186,15 @@ export type AdjustCommissionLineDto = z.infer<typeof adjustCommissionLineSchema>
 export const commissionSheetQuerySchema = documentPageQuerySchema.extend({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   status: commissionSheetStatusSchema.optional(),
-  salesRepId: z.string().uuid().optional(),
+  salesRepId: z.guid().optional(),
 });
 export type CommissionSheetQueryDto = z.infer<typeof commissionSheetQuerySchema>;
 
 export const payCommissionsSchema = z.object({
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   date: isoDate,
   /** Treasury lines to pay; all unpaid ones when left out. */
-  lineIds: z.array(z.string().uuid()).max(2000).optional(),
+  lineIds: z.array(z.guid()).max(2000).optional(),
 });
 export type PayCommissionsDto = z.infer<typeof payCommissionsSchema>;
 
@@ -207,7 +207,7 @@ export type VoidCommissionDto = z.infer<typeof voidCommissionSchema>;
 /** One document counted in a rep's base (the drill-down behind a sheet line). */
 export const commissionDocumentSchema = z.object({
   kind: z.enum(['invoice', 'credit_note', 'receipt']),
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   date: z.string(),
   customerName: z.string(),

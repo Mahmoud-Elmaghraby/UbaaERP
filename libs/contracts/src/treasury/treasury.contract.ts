@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { moneySchema } from '../inventory/money.contract';
 import { documentPageQuerySchema } from '../common/paging.contract';
 
@@ -17,7 +18,7 @@ export const treasuryKindSchema = z.enum(['cash', 'bank', 'wallet', 'custody']);
 export type TreasuryKindDto = z.infer<typeof treasuryKindSchema>;
 
 export const treasurySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   name: z.string(),
   kind: treasuryKindSchema,
@@ -25,9 +26,9 @@ export const treasurySchema = z.object({
   bankName: z.string().nullable(),
   accountNumber: z.string().nullable(),
   iban: z.string().nullable(),
-  chartOfAccountId: z.string().uuid().nullable(),
+  chartOfAccountId: z.guid().nullable(),
   /** The branch whose cash or bank this is (migration 0130). */
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   openingBalance: moneySchema,
   openingBalanceDate: isoDate.nullable(),
   isActive: z.boolean(),
@@ -36,12 +37,12 @@ export const treasurySchema = z.object({
   /** Current balance (opening balance + every movement up to today). */
   balance: moneySchema,
   /** Migration 0138 — custody (عهدة): the employee holding it and its controls. */
-  employeeId: z.string().uuid().nullable().default(null),
+  employeeId: z.guid().nullable().default(null),
   employeeName: z.string().nullable().default(null),
   custodyLimitMinorUnits: z.string().nullable().default(null),
   settlementDays: z.number().int().nullable().default(null),
   allowTopUp: z.boolean().default(false),
-  costCenterId: z.string().uuid().nullable().default(null),
+  costCenterId: z.guid().nullable().default(null),
   /** Custody only: funded longer ago than settlementDays and still holding money. */
   custodyOverdue: z.boolean().default(false),
   /** Custody only: date of the last funding still unsettled (YYYY-MM-DD). */
@@ -52,13 +53,13 @@ export const treasurySchema = z.object({
 export type TreasuryDto = z.infer<typeof treasurySchema>;
 
 export const treasuryLookupSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   name: z.string(),
   kind: treasuryKindSchema,
   currency: z.string(),
   isDefault: z.boolean(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
 });
 export type TreasuryLookupDto = z.infer<typeof treasuryLookupSchema>;
 
@@ -76,7 +77,7 @@ export type TreasuryLookupItemDto = z.infer<typeof treasuryLookupItemSchema>;
 
 /** GET /treasuries/transfer-targets (gap #102): every active treasury of the company a transfer may go to. */
 export const treasuryTransferTargetSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   name: z.string(),
   kind: treasuryKindSchema,
@@ -93,26 +94,26 @@ export const createTreasurySchema = z.object({
   bankName: z.string().trim().max(120).nullable().optional(),
   accountNumber: z.string().trim().max(60).nullable().optional(),
   iban: z.string().trim().max(60).nullable().optional(),
-  chartOfAccountId: z.string().uuid().nullable().optional(),
+  chartOfAccountId: z.guid().nullable().optional(),
   /** Defaults to the main branch. */
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   openingBalanceMinorUnits: nonNegativeMinor.optional(),
   openingBalanceDate: isoDate.nullable().optional(),
   isDefault: z.boolean().optional(),
   notes: z.string().nullable().optional(),
   /** Custody (عهدة) — required for kind 'custody'. */
-  employeeId: z.string().uuid().nullable().optional(),
+  employeeId: z.guid().nullable().optional(),
   custodyLimitMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
   settlementDays: z.number().int().min(1).max(365).nullable().optional(),
   allowTopUp: z.boolean().optional(),
-  costCenterId: z.string().uuid().nullable().optional(),
+  costCenterId: z.guid().nullable().optional(),
 });
 export type CreateTreasuryDto = z.infer<typeof createTreasurySchema>;
 
 /** Kind and currency are fixed once a treasury exists (its movements are in that currency). */
-export const updateTreasurySchema = createTreasurySchema
+export const updateTreasurySchema = updateOf(createTreasurySchema
   .omit({ kind: true, currency: true })
-  .partial()
+  .partial())
   .extend({ isActive: z.boolean().optional() });
 export type UpdateTreasuryDto = z.infer<typeof updateTreasurySchema>;
 
@@ -121,10 +122,10 @@ export const treasuryCategoryKindSchema = z.enum(['expense', 'income']);
 export type TreasuryCategoryKindDto = z.infer<typeof treasuryCategoryKindSchema>;
 
 export const treasuryCategorySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: treasuryCategoryKindSchema,
   name: z.string(),
-  chartOfAccountId: z.string().uuid().nullable(),
+  chartOfAccountId: z.guid().nullable(),
   isActive: z.boolean(),
 });
 export type TreasuryCategoryDto = z.infer<typeof treasuryCategorySchema>;
@@ -137,13 +138,13 @@ export type TreasuryCategoryDto = z.infer<typeof treasuryCategorySchema>;
 export const createTreasuryCategorySchema = z.object({
   kind: treasuryCategoryKindSchema,
   name: z.string().trim().min(1).max(120),
-  chartOfAccountId: z.string().uuid().nullable().optional(),
+  chartOfAccountId: z.guid().nullable().optional(),
 });
 export type CreateTreasuryCategoryDto = z.infer<typeof createTreasuryCategorySchema>;
 
 export const updateTreasuryCategorySchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  chartOfAccountId: z.string().uuid().nullable().optional(),
+  chartOfAccountId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type UpdateTreasuryCategoryDto = z.infer<typeof updateTreasuryCategorySchema>;
@@ -153,21 +154,21 @@ export const treasuryVoucherKindSchema = z.enum(['expense', 'income', 'transfer'
 export type TreasuryVoucherKindDto = z.infer<typeof treasuryVoucherKindSchema>;
 
 export const treasuryVoucherSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   /** Migration 0130: the branch the voucher counts for. */
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   voucherNumber: z.string(),
   kind: treasuryVoucherKindSchema,
   status: z.enum(['posted', 'cancelled']),
   voucherDate: isoDate,
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   treasuryName: z.string(),
-  toTreasuryId: z.string().uuid().nullable(),
+  toTreasuryId: z.guid().nullable(),
   toTreasuryName: z.string().nullable(),
-  categoryId: z.string().uuid().nullable(),
+  categoryId: z.guid().nullable(),
   categoryName: z.string().nullable(),
   /** Migration 0138: cost centre of the expense / income (defaults to a custody's own). */
-  costCenterId: z.string().uuid().nullable().default(null),
+  costCenterId: z.guid().nullable().default(null),
   amount: moneySchema,
   counterparty: z.string().nullable(),
   description: z.string().nullable(),
@@ -183,13 +184,13 @@ export const createTreasuryVoucherSchema = z
     kind: treasuryVoucherKindSchema,
     voucherDate: isoDate,
     /** Expense / transfer: paid from. Income: received into. */
-    treasuryId: z.string().uuid(),
-    toTreasuryId: z.string().uuid().nullable().optional(),
-    categoryId: z.string().uuid().nullable().optional(),
+    treasuryId: z.guid(),
+    toTreasuryId: z.guid().nullable().optional(),
+    categoryId: z.guid().nullable().optional(),
     /** Expense / income: the branch it is for (defaults to the treasury's branch). */
-    branchId: z.string().uuid().nullable().optional(),
+    branchId: z.guid().nullable().optional(),
     /** Expense / income: cost centre (defaults to the custody treasury's own, migration 0138). */
-    costCenterId: z.string().uuid().nullable().optional(),
+    costCenterId: z.guid().nullable().optional(),
     amountMinorUnits: positiveMinor,
     counterparty: z.string().trim().max(200).nullable().optional(),
     description: z.string().trim().max(1000).nullable().optional(),
@@ -211,8 +212,8 @@ export type CancelTreasuryVoucherDto = z.infer<typeof cancelTreasuryVoucherSchem
  */
 export const treasuryVoucherQuerySchema = documentPageQuerySchema.extend({
   kind: treasuryVoucherKindSchema.optional(),
-  categoryId: z.string().uuid().optional(),
-  treasuryId: z.string().uuid().optional(),
+  categoryId: z.guid().optional(),
+  treasuryId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
 });

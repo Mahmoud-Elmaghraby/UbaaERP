@@ -123,10 +123,10 @@ function CreateBranchForm({ onDone }: { onDone: () => void }) {
 
   // formSchema's customFields shape is only known at runtime (built from
   // the fetched definitions), so it can't structurally match
-  // CreateBranchDto's `customFields: z.record(z.unknown())` at the type
+  // CreateBranchDto's `customFields: z.record(z.string(), z.unknown())` at the type
   // level even though both validate the same data at runtime — hence the cast.
   const form = useForm<CreateBranchDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateBranchDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateBranchDto, CreateBranchDto>),
     defaultValues: { name: '', code: '', address: '', isActive: true, customFields: {} },
   });
 

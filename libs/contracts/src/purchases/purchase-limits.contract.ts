@@ -33,7 +33,7 @@ export const purchaseLimitsCheckSchema = z.object({
    * Their cost of sales stays as recorded — the weighted average runs in recording order.
    */
   backdatedSales: z.array(
-    z.object({ productVariantId: z.string().uuid(), productName: z.string(), count: z.number(), lastDate: z.string() }),
+    z.object({ productVariantId: z.guid(), productName: z.string(), count: z.number(), lastDate: z.string() }),
   ),
   stockDate: z.string().nullable(),
   /** The user holds 'purchases.approve'. */
@@ -47,7 +47,7 @@ export type PurchaseLimitsCheckDto = z.infer<typeof purchaseLimitsCheckSchema>;
 export const stockBackdateCheckSchema = z.object({
   stockDate: z.string().nullable(),
   backdatedSales: z.array(
-    z.object({ productVariantId: z.string().uuid(), productName: z.string(), count: z.number(), lastDate: z.string() }),
+    z.object({ productVariantId: z.guid(), productName: z.string(), count: z.number(), lastDate: z.string() }),
   ),
 });
 export type StockBackdateCheckDto = z.infer<typeof stockBackdateCheckSchema>;

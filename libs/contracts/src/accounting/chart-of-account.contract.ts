@@ -7,19 +7,19 @@ export const normalBalanceSchema = z.enum(['debit', 'credit']);
 export type NormalBalance = z.infer<typeof normalBalanceSchema>;
 
 export const chartOfAccountSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string().min(1),
   name: z.string().min(1),
   accountType: accountTypeSchema,
   normalBalance: normalBalanceSchema,
-  parentId: z.string().uuid().nullable(),
+  parentId: z.guid().nullable(),
   isGroup: z.boolean(),
   isSystem: z.boolean(),
   isActive: z.boolean(),
   /** An expense account counted as cost of sales (gross profit); a flagged group covers its subtree. */
   isCostOfSales: z.boolean(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -30,12 +30,12 @@ export const createChartOfAccountSchema = z.object({
   name: z.string().min(1),
   accountType: accountTypeSchema,
   normalBalance: normalBalanceSchema,
-  parentId: z.string().uuid().nullable().optional(),
+  parentId: z.guid().nullable().optional(),
   isGroup: z.boolean().optional(),
   /** Only valid on expense accounts (checked by the server). */
   isCostOfSales: z.boolean().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateChartOfAccountDto = z.infer<typeof createChartOfAccountSchema>;
 
@@ -54,6 +54,6 @@ export const updateChartOfAccountSchema = z.object({
   isActive: z.boolean().optional(),
   isCostOfSales: z.boolean().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type UpdateChartOfAccountDto = z.infer<typeof updateChartOfAccountSchema>;

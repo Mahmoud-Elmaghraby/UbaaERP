@@ -15,7 +15,7 @@ export const recurringFrequencySchema = z.enum(['monthly', 'quarterly', 'yearly'
 export type RecurringFrequencyDto = z.infer<typeof recurringFrequencySchema>;
 
 export const recurringEntrySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   description: z.string().nullable(),
   frequency: recurringFrequencySchema,
@@ -25,7 +25,7 @@ export const recurringEntrySchema = z.object({
   autoPost: z.boolean(),
   isActive: z.boolean(),
   lines: z.array(createJournalEntryLineSchema),
-  lastEntryId: z.string().uuid().nullable(),
+  lastEntryId: z.guid().nullable(),
 });
 export type RecurringEntryDto = z.infer<typeof recurringEntrySchema>;
 
@@ -45,7 +45,7 @@ export type SaveRecurringEntryDto = z.infer<typeof saveRecurringEntrySchema>;
 export const fixedAssetStatusSchema = z.enum(['active', 'fully_depreciated', 'disposed']);
 
 export const fixedAssetSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   name: z.string(),
   acquisitionDate: isoDate,
@@ -54,10 +54,10 @@ export const fixedAssetSchema = z.object({
   salvageMinorUnits: minor,
   openingAccumulatedMinorUnits: minor,
   usefulLifeMonths: z.number().int().positive(),
-  assetAccountId: z.string().uuid(),
-  accumulatedAccountId: z.string().uuid(),
-  expenseAccountId: z.string().uuid(),
-  costCenterId: z.string().uuid().nullable(),
+  assetAccountId: z.guid(),
+  accumulatedAccountId: z.guid(),
+  expenseAccountId: z.guid(),
+  costCenterId: z.guid().nullable(),
   status: fixedAssetStatusSchema,
   disposedAt: isoDate.nullable(),
   notes: z.string().nullable(),
@@ -86,19 +86,19 @@ export const saveFixedAssetSchema = z.object({
   salvageMinorUnits: minor.optional(),
   openingAccumulatedMinorUnits: minor.optional(),
   usefulLifeMonths: z.number().int().positive().max(1200),
-  assetAccountId: z.string().uuid(),
-  accumulatedAccountId: z.string().uuid(),
-  expenseAccountId: z.string().uuid(),
-  costCenterId: z.string().uuid().nullable().optional(),
+  assetAccountId: z.guid(),
+  accumulatedAccountId: z.guid(),
+  expenseAccountId: z.guid(),
+  costCenterId: z.guid().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 export type SaveFixedAssetDto = z.infer<typeof saveFixedAssetSchema>;
 
 export const fixedAssetDepreciationSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   periodEnd: isoDate,
   amountMinorUnits: minor,
-  journalEntryId: z.string().uuid().nullable(),
+  journalEntryId: z.guid().nullable(),
 });
 export type FixedAssetDepreciationDto = z.infer<typeof fixedAssetDepreciationSchema>;
 
@@ -107,9 +107,9 @@ export const disposeFixedAssetSchema = z.object({
   /** What the asset was sold for (0 = scrapped). */
   proceedsMinorUnits: minor,
   /** Where the proceeds went (a treasury/bank or receivable account); required when proceeds > 0. */
-  proceedsAccountId: z.string().uuid().nullable().optional(),
+  proceedsAccountId: z.guid().nullable().optional(),
   /** Gain or loss on disposal. */
-  gainLossAccountId: z.string().uuid(),
+  gainLossAccountId: z.guid(),
 });
 export type DisposeFixedAssetDto = z.infer<typeof disposeFixedAssetSchema>;
 
@@ -124,16 +124,16 @@ export type DepreciationRunResultDto = z.infer<typeof depreciationRunResultSchem
 
 // ── Budgets ──────────────────────────────────────────────────────────────
 export const budgetLineSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   /** 12 monthly amounts (minor units), January … December of the fiscal year's order. */
   months: z.array(signedMinor).length(12),
 });
 export type BudgetLineDto = z.infer<typeof budgetLineSchema>;
 
 export const budgetSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
-  fiscalYearId: z.string().uuid(),
+  fiscalYearId: z.guid(),
   notes: z.string().nullable(),
   lines: z.array(budgetLineSchema),
 });
@@ -141,14 +141,14 @@ export type BudgetDto = z.infer<typeof budgetSchema>;
 
 export const saveBudgetSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  fiscalYearId: z.string().uuid(),
+  fiscalYearId: z.guid(),
   notes: z.string().trim().max(500).nullable().optional(),
   lines: z.array(budgetLineSchema).max(2000),
 });
 export type SaveBudgetDto = z.infer<typeof saveBudgetSchema>;
 
 export const budgetVsActualRowSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   accountType: z.string(),
@@ -157,7 +157,7 @@ export const budgetVsActualRowSchema = z.object({
   varianceMinorUnits: signedMinor,
 });
 export const budgetVsActualSchema = z.object({
-  budgetId: z.string().uuid(),
+  budgetId: z.guid(),
   fromDate: isoDate,
   toDate: isoDate,
   currency: z.string(),
@@ -168,20 +168,20 @@ export type BudgetVsActualDto = z.infer<typeof budgetVsActualSchema>;
 // ── Bank statement matching ──────────────────────────────────────────────
 export const bankStatementLineStatusSchema = z.enum(['unmatched', 'matched', 'ignored']);
 export const bankStatementLineSchema = z.object({
-  id: z.string().uuid(),
-  treasuryId: z.string().uuid(),
+  id: z.guid(),
+  treasuryId: z.guid(),
   date: isoDate,
   description: z.string().nullable(),
   reference: z.string().nullable(),
   /** + deposit, − withdrawal. */
   amountMinorUnits: signedMinor,
   status: bankStatementLineStatusSchema,
-  matchedLineId: z.string().uuid().nullable(),
+  matchedLineId: z.guid().nullable(),
   /** Best book-line candidates while unmatched (same amount, date within 7 days). */
   suggestions: z.array(
     z.object({
-      lineId: z.string().uuid(),
-      journalEntryId: z.string().uuid(),
+      lineId: z.guid(),
+      journalEntryId: z.guid(),
       entryNumber: z.string(),
       entryDate: isoDate,
       description: z.string().nullable(),
@@ -206,7 +206,7 @@ export const importBankStatementSchema = z.object({
 export type ImportBankStatementDto = z.infer<typeof importBankStatementSchema>;
 
 export const matchBankStatementLineSchema = z.object({
-  journalLineId: z.string().uuid(),
+  journalLineId: z.guid(),
   /**
    * The book line must move the bank by the statement line's exact amount and direction. true
    * accepts a different amount (same direction) on purpose — e.g. a bank fee netted from a deposit.
@@ -217,7 +217,7 @@ export type MatchBankStatementLineDto = z.infer<typeof matchBankStatementLineSch
 
 /** Book an unmatched statement line (bank charges, interest…) against a counter account. */
 export const bookBankStatementLineSchema = z.object({
-  counterAccountId: z.string().uuid(),
+  counterAccountId: z.guid(),
   description: z.string().trim().max(500).nullable().optional(),
 });
 export type BookBankStatementLineDto = z.infer<typeof bookBankStatementLineSchema>;

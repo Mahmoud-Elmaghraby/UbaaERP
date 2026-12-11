@@ -17,11 +17,11 @@ export const financialNoteReasonSchema = z.enum(['discount', 'price_difference',
 export type FinancialNoteReasonDto = z.infer<typeof financialNoteReasonSchema>;
 
 export const financialCreditNoteLineSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   lineOrder: z.number().int(),
   description: z.string(),
-  productVariantId: z.string().uuid().nullable(),
-  costCenterId: z.string().uuid().nullable(),
+  productVariantId: z.guid().nullable(),
+  costCenterId: z.guid().nullable(),
   /** As entered (gross of VAT / table tax when the note's prices include tax). */
   amount: moneySchema,
   netAmount: moneySchema,
@@ -30,8 +30,8 @@ export const financialCreditNoteLineSchema = z.object({
 export type FinancialCreditNoteLineDto = z.infer<typeof financialCreditNoteLineSchema>;
 
 export const financialCreditNoteAllocationSchema = z.object({
-  id: z.string().uuid(),
-  salesInvoiceId: z.string().uuid(),
+  id: z.guid(),
+  salesInvoiceId: z.guid(),
   invoiceNumber: z.string().nullable(),
   amount: moneySchema,
   createdAt: z.coerce.date(),
@@ -39,16 +39,16 @@ export const financialCreditNoteAllocationSchema = z.object({
 export type FinancialCreditNoteAllocationDto = z.infer<typeof financialCreditNoteAllocationSchema>;
 
 export const financialCreditNoteSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   noteNumber: z.string(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string().nullable(),
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   status: financialCreditNoteStatusSchema,
   noteDate: z.string(),
   reason: financialNoteReasonSchema,
   /** The invoice the note was raised for (its default allocation); null = on account. */
-  salesInvoiceId: z.string().uuid().nullable(),
+  salesInvoiceId: z.guid().nullable(),
   currency: z.string(),
   pricesIncludeTax: z.boolean(),
   reference: z.string().nullable(),
@@ -75,8 +75,8 @@ export type FinancialCreditNoteRowDto = z.infer<typeof financialCreditNoteRowSch
 
 export const createFinancialCreditNoteLineSchema = z.object({
   description: z.string().trim().min(1).max(500),
-  productVariantId: z.string().uuid().nullable().optional(),
-  costCenterId: z.string().uuid().nullable().optional(),
+  productVariantId: z.guid().nullable().optional(),
+  costCenterId: z.guid().nullable().optional(),
   amount: positiveMoneySchema,
   /** Omitted = the item's VAT rule, else the linked invoice's taxes; [] = no tax. */
   taxRuleIds: lineTaxRuleIdsSchema,
@@ -84,12 +84,12 @@ export const createFinancialCreditNoteLineSchema = z.object({
 export type CreateFinancialCreditNoteLineDto = z.infer<typeof createFinancialCreditNoteLineSchema>;
 
 export const createFinancialCreditNoteSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   /** Defaults to today. */
   noteDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   reason: financialNoteReasonSchema,
   /** The note is settled against this invoice when posted (up to what is still open on it). */
-  salesInvoiceId: z.string().uuid().nullable().optional(),
+  salesInvoiceId: z.guid().nullable().optional(),
   pricesIncludeTax: z.boolean().optional(),
   reference: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
@@ -99,7 +99,7 @@ export type CreateFinancialCreditNoteDto = z.infer<typeof createFinancialCreditN
 
 export const allocateFinancialCreditNoteSchema = z.object({
   allocations: z
-    .array(z.object({ salesInvoiceId: z.string().uuid(), amount: positiveMoneySchema }))
+    .array(z.object({ salesInvoiceId: z.guid(), amount: positiveMoneySchema }))
     .min(1)
     .max(200),
 });

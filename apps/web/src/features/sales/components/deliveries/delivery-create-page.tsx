@@ -134,7 +134,7 @@ function DeliveryEditor() {
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       salesOrderId: params.get('salesOrderId') ?? '',
       warehouseId: '',

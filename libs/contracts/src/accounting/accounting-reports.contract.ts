@@ -13,13 +13,13 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected an ISO date (Y
 
 // --- دفتر الأستاذ (General Ledger) ---
 export const generalLedgerLineSchema = z.object({
-  journalEntryId: z.string().uuid(),
+  journalEntryId: z.guid(),
   entryNumber: z.string(),
   entryDate: isoDate,
   /** The line's own text, or its entry's description when the line has none. */
   description: z.string().nullable(),
   /** The leaf account of the line — differs per line when the report is for a group account. */
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   /** The document behind an automatic entry (e.g. 'sales_invoice' + its id), for a link. */
@@ -33,13 +33,13 @@ export const generalLedgerLineSchema = z.object({
 export type GeneralLedgerLineDto = z.infer<typeof generalLedgerLineSchema>;
 
 export const generalLedgerReportSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   /** True for a group account: the lines are all its leaf accounts combined. */
   isGroup: z.boolean(),
-  branchId: z.string().uuid().nullable(),
-  costCenterId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
+  costCenterId: z.guid().nullable(),
   fromDate: isoDate.nullable(),
   toDate: isoDate.nullable(),
   openingBalance: moneySchema,
@@ -50,7 +50,7 @@ export type GeneralLedgerReportDto = z.infer<typeof generalLedgerReportSchema>;
 
 // --- ميزان المراجعة (Trial Balance) ---
 export const trialBalanceRowSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   accountType: z.enum(['asset', 'liability', 'equity', 'revenue', 'expense']),
@@ -92,8 +92,8 @@ export const trialBalanceReportSchema = z.object({
   toDate: isoDate,
   /** Null = leaf accounts; N = rolled up to tree level N. */
   level: z.number().int().nullable(),
-  branchId: z.string().uuid().nullable(),
-  costCenterId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
+  costCenterId: z.guid().nullable(),
   currency: z.string(),
   rows: z.array(trialBalanceRowSchema),
   totals: trialBalanceTotalsSchema,
@@ -107,7 +107,7 @@ export type TrialBalanceReportDto = z.infer<typeof trialBalanceReportSchema>;
 
 // --- قائمة الدخل (Income Statement) ---
 export const incomeStatementRowSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   amount: moneySchema,
@@ -135,7 +135,7 @@ export type IncomeStatementReportDto = z.infer<typeof incomeStatementReportSchem
 
 // --- الميزانية العمومية (Balance Sheet) ---
 export const balanceSheetRowSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   amount: moneySchema,
@@ -170,7 +170,7 @@ export type BalanceSheetReportDto = z.infer<typeof balanceSheetReportSchema>;
 
 // --- قائمة التدفقات النقدية (Cash Flow Statement, indirect method) ---
 export const cashFlowRowSchema = z.object({
-  accountId: z.string().uuid(),
+  accountId: z.guid(),
   accountCode: z.string(),
   accountName: z.string(),
   /** Already the account's cash EFFECT for the period, not its raw balance change. */

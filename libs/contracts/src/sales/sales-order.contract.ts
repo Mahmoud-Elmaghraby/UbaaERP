@@ -15,10 +15,10 @@ export type SalesOrderStatusDto = z.infer<typeof salesOrderStatusSchema>;
 
 export const salesOrderLineSchema = z
   .object({
-    id: z.string().uuid(),
-    salesOrderId: z.string().uuid(),
-    productVariantId: z.string().uuid(),
-    unitOfMeasureId: z.string().uuid().nullable().default(null),
+    id: z.guid(),
+    salesOrderId: z.guid(),
+    productVariantId: z.guid(),
+    unitOfMeasureId: z.guid().nullable().default(null),
     unitFactor: z.number().positive().default(1),
     quantity: z.number().positive(),
     unitPrice: moneySchema,
@@ -31,18 +31,18 @@ export type SalesOrderLineDto = z.infer<typeof salesOrderLineSchema>;
 export const salesOrderSchema = z
   .object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-    id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+    id: z.guid(),
     soNumber: z.string().min(1),
-    customerId: z.string().uuid(),
-    sourceQuotationId: z.string().uuid().nullable(),
+    customerId: z.guid(),
+    sourceQuotationId: z.guid().nullable(),
     status: salesOrderStatusSchema,
     /** Populated from the order's own lines at creation (migration 0062) — null only for orders created before that migration. */
     currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
     /** Sales rep (migration 0110); null = none. */
-    salesRepId: z.string().uuid().nullable().default(null),
+    salesRepId: z.guid().nullable().default(null),
     notes: z.string().nullable(),
-    customFields: z.record(z.unknown()),
+    customFields: z.record(z.string(), z.unknown()),
     createdAt: z.coerce.date(),
     updatedAt: z.coerce.date(),
   })
@@ -70,9 +70,9 @@ export type SalesOrderListItemDto = z.infer<typeof salesOrderListItemSchema>;
 
 export const createSalesOrderLineSchema = z
   .object({
-    productVariantId: z.string().uuid(),
+    productVariantId: z.guid(),
     /** Line unit (carton, sack…); omitted/null = the product's base unit. */
-    unitOfMeasureId: z.string().uuid().nullable().optional(),
+    unitOfMeasureId: z.guid().nullable().optional(),
     quantity: z.number().positive(),
     unitPrice: moneySchema,
     notes: z.string().nullable().optional(),
@@ -82,13 +82,13 @@ export type CreateSalesOrderLineDto = z.infer<typeof createSalesOrderLineSchema>
 
 export const createSalesOrderSchema = z
   .object({
-    sourceQuotationId: z.string().uuid().nullable().optional(),
-    customerId: z.string().uuid().optional(),
+    sourceQuotationId: z.guid().nullable().optional(),
+    customerId: z.guid().optional(),
     lines: z.array(createSalesOrderLineSchema).min(1).optional(),
     /** Omitted = the customer's default rep; null = none. */
-    salesRepId: z.string().uuid().nullable().optional(),
+    salesRepId: z.guid().nullable().optional(),
     notes: z.string().nullable().optional(),
-    customFields: z.record(z.unknown()).optional(),
+    customFields: z.record(z.string(), z.unknown()).optional(),
   })
   .merge(createDiscountableSchema);
 export type CreateSalesOrderDto = z.infer<typeof createSalesOrderSchema>;
@@ -96,9 +96,9 @@ export type CreateSalesOrderDto = z.infer<typeof createSalesOrderSchema>;
 export const updateSalesOrderSchema = z
   .object({
     notes: z.string().nullable().optional(),
-    customFields: z.record(z.unknown()).optional(),
+    customFields: z.record(z.string(), z.unknown()).optional(),
     lines: z.array(createSalesOrderLineSchema).min(1).optional(),
-    salesRepId: z.string().uuid().nullable().optional(),
+    salesRepId: z.guid().nullable().optional(),
   })
   .merge(createDiscountableSchema);
 export type UpdateSalesOrderDto = z.infer<typeof updateSalesOrderSchema>;

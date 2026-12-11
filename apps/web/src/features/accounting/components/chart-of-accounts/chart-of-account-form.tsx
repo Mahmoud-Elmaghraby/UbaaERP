@@ -101,7 +101,7 @@ export function CreateChartOfAccountForm({
   }, [definitions]);
 
   const form = useForm<CreateChartOfAccountDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateChartOfAccountDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateChartOfAccountDto, CreateChartOfAccountDto>),
     defaultValues: {
       code: '',
       name: '',
@@ -317,7 +317,7 @@ export function EditChartOfAccountForm({
   }, [definitions]);
 
   const form = useForm<UpdateChartOfAccountDto>({
-    resolver: zodResolver(formSchema as z.ZodType<UpdateChartOfAccountDto>),
+    resolver: zodResolver(formSchema as z.ZodType<UpdateChartOfAccountDto, UpdateChartOfAccountDto>),
     defaultValues: {
       code: account.code,
       name: account.name,

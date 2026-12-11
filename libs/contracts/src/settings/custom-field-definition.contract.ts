@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const customFieldTypeSchema = z.enum(['text', 'number', 'date', 'list']);
 
 export const customFieldDefinitionSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   entityType: z.string().min(1),
   fieldKey: z.string().min(1),
   label: z.string().min(1),

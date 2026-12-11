@@ -19,11 +19,11 @@ export const receiptLotSchema = z.object({
 export type ReceiptLotDto = z.infer<typeof receiptLotSchema>;
 
 export const goodsReceiptLineSchema = z.object({
-  id: z.string().uuid(),
-  goodsReceiptId: z.string().uuid(),
-  purchaseOrderLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  goodsReceiptId: z.guid(),
+  purchaseOrderLineId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantityReceived: z.number().positive(),
   unitCost: moneySchema,
@@ -34,16 +34,16 @@ export const goodsReceiptLineSchema = z.object({
 export type GoodsReceiptLineDto = z.infer<typeof goodsReceiptLineSchema>;
 
 export const goodsReceiptSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   receiptNumber: z.string().min(1),
-  purchaseOrderId: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  purchaseOrderId: z.guid(),
+  warehouseId: z.guid(),
   status: goodsReceiptStatusSchema,
   receivedDate: z.string().nullable(),
   /** Tenant-currency units per 1 unit of the order's currency; null for a tenant-currency receipt. */
   exchangeRate: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59): the order, its supplier and the warehouse. */
@@ -59,7 +59,7 @@ export const goodsReceiptWithLinesSchema = goodsReceiptSchema.extend({
 export type GoodsReceiptWithLinesDto = z.infer<typeof goodsReceiptWithLinesSchema>;
 
 export const createGoodsReceiptLineSchema = z.object({
-  purchaseOrderLineId: z.string().uuid(),
+  purchaseOrderLineId: z.guid(),
   quantityReceived: z.number().positive(),
   /** Defaults to the order line's price; must be in the order's currency. */
   unitCost: nonNegativeMoneySchema.optional(),
@@ -69,8 +69,8 @@ export const createGoodsReceiptLineSchema = z.object({
 export type CreateGoodsReceiptLineDto = z.infer<typeof createGoodsReceiptLineSchema>;
 
 export const createGoodsReceiptSchema = z.object({
-  purchaseOrderId: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  purchaseOrderId: z.guid(),
+  warehouseId: z.guid(),
   lines: z.array(createGoodsReceiptLineSchema).min(1),
   receivedDate: z.string().nullable().optional(),
   /** Exchange rate for a foreign-currency order (e.g. "50.25"); left out = the rate on file for the date. */
@@ -81,6 +81,6 @@ export const createGoodsReceiptSchema = z.object({
     .nullable()
     .optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateGoodsReceiptDto = z.infer<typeof createGoodsReceiptSchema>;

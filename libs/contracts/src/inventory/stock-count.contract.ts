@@ -13,20 +13,20 @@ export type StockCountStatusDto = z.infer<typeof stockCountStatusSchema>;
 export const stockCountQuerySchema = documentPageQuerySchema.extend({
   kind: stockCountKindSchema.optional(),
   status: stockCountStatusSchema.optional(),
-  warehouseId: z.string().uuid().optional(),
+  warehouseId: z.guid().optional(),
 });
 export type StockCountQueryDto = z.infer<typeof stockCountQuerySchema>;
 
 export const stockCountSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   countNumber: z.string(),
   kind: stockCountKindSchema,
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   status: stockCountStatusSchema,
   countDate: z.string().nullable(),
   notes: z.string().nullable(),
-  createdBy: z.string().uuid().nullable(),
-  postedBy: z.string().uuid().nullable(),
+  createdBy: z.guid().nullable(),
+  postedBy: z.guid().nullable(),
   postedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
@@ -34,10 +34,10 @@ export const stockCountSchema = z.object({
 export type StockCountDto = z.infer<typeof stockCountSchema>;
 
 export const stockCountLineSchema = z.object({
-  id: z.string().uuid(),
-  stockCountId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  locationId: z.string().uuid(),
+  id: z.guid(),
+  stockCountId: z.guid(),
+  productVariantId: z.guid(),
+  locationId: z.guid(),
   lotNumber: z.string().nullable(),
   expiryDate: z.string().nullable(),
   systemQuantity: z.number(),
@@ -51,7 +51,7 @@ export type StockCountWithLinesDto = z.infer<typeof stockCountWithLinesSchema>;
 
 export const createStockCountSchema = z.object({
   kind: stockCountKindSchema,
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   countDate: isoDate.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
@@ -64,8 +64,8 @@ export const updateStockCountSchema = z.object({
 export type UpdateStockCountDto = z.infer<typeof updateStockCountSchema>;
 
 export const upsertStockCountLineSchema = z.object({
-  productVariantId: z.string().uuid(),
-  locationId: z.string().uuid().optional(),
+  productVariantId: z.guid(),
+  locationId: z.guid().optional(),
   lotNumber: z.string().trim().max(100).nullable().optional(),
   expiryDate: isoDate.nullable().optional(),
   countedQuantity: z.number().min(0).nullable(),
@@ -79,18 +79,18 @@ export const upsertStockCountLinesSchema = z.object({
 export type UpsertStockCountLinesDto = z.infer<typeof upsertStockCountLinesSchema>;
 
 export const loadStockCountSchema = z.object({
-  categoryIds: z.array(z.string().uuid()).max(500).optional(),
+  categoryIds: z.array(z.guid()).max(500).optional(),
   /** Only these locations of the count's warehouse (cycle counting shelf by shelf). */
-  locationIds: z.array(z.string().uuid()).max(500).optional(),
+  locationIds: z.array(z.guid()).max(500).optional(),
 });
 export type LoadStockCountDto = z.infer<typeof loadStockCountSchema>;
 
 /** كارت الصنف */
 export const itemCardMovementSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   createdAt: z.coerce.date(),
   movementDate: z.string(),
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   movementType: z.string(),
   quantity: z.number(),
   balance: z.number(),
@@ -106,8 +106,8 @@ export const itemCardMovementSchema = z.object({
 export type ItemCardMovementDto = z.infer<typeof itemCardMovementSchema>;
 
 export const itemCardSchema = z.object({
-  productVariantId: z.string().uuid(),
-  warehouseId: z.string().uuid().nullable(),
+  productVariantId: z.guid(),
+  warehouseId: z.guid().nullable(),
   openingQuantity: z.number(),
   closingQuantity: z.number(),
   totalIn: z.number(),
@@ -118,12 +118,12 @@ export const itemCardSchema = z.object({
 export type ItemCardDto = z.infer<typeof itemCardSchema>;
 
 export const stockValuationRowSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   productName: z.string(),
   productCode: z.string(),
   sku: z.string(),
-  categoryId: z.string().uuid().nullable(),
-  warehouseId: z.string().uuid(),
+  categoryId: z.guid().nullable(),
+  warehouseId: z.guid(),
   warehouseName: z.string(),
   quantity: z.number(),
   value: moneySchema,
@@ -142,13 +142,13 @@ export const stockValuationSummarySchema = z.object({
 export type StockValuationSummaryDto = z.infer<typeof stockValuationSummarySchema>;
 
 export const lowStockRowSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   productName: z.string(),
   productCode: z.string(),
   sku: z.string(),
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   warehouseName: z.string(),
-  locationId: z.string().uuid(),
+  locationId: z.guid(),
   quantity: z.number(),
   reorderPoint: z.number(),
 });

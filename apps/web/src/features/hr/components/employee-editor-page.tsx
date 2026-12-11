@@ -117,7 +117,7 @@ function EmployeeEditor({ employee }: { employee: EmployeeDto | undefined }) {
   }, [definitions, employee]);
 
   const form = useForm<SaveEmployeeDto>({
-    resolver: zodResolver(formSchema as z.ZodType<SaveEmployeeDto>),
+    resolver: zodResolver(formSchema as z.ZodType<SaveEmployeeDto, SaveEmployeeDto>),
     defaultValues: {
       code: employee?.code ?? '',
       fullName: employee?.fullName ?? '',

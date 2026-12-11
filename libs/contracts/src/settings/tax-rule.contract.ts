@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { moneySchema } from '../inventory/money.contract';
 
 /** How the invoice tax engine applies a rule (libs/shared-kernel tax-calculator). */
@@ -13,7 +14,7 @@ export type TaxRuleScopeDto = z.infer<typeof taxRuleScopeSchema>;
 const etaCode = z.string().trim().max(10).nullable();
 
 export const taxRuleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   rate: z.number().min(0).max(100),
   isActive: z.boolean(),
@@ -37,12 +38,12 @@ export const createTaxRuleSchema = z.object({
 });
 export type CreateTaxRuleDto = z.infer<typeof createTaxRuleSchema>;
 
-export const updateTaxRuleSchema = createTaxRuleSchema.partial();
+export const updateTaxRuleSchema = updateOf(createTaxRuleSchema.partial());
 export type UpdateTaxRuleDto = z.infer<typeof updateTaxRuleSchema>;
 
 /** One tax on a document line, as stored when the document was created (amounts in minor units). */
 export const lineTaxSchema = z.object({
-  taxRuleId: z.string().uuid(),
+  taxRuleId: z.guid(),
   name: z.string(),
   kind: taxKindSchema,
   rate: z.string(),
@@ -54,7 +55,7 @@ export const lineTaxSchema = z.object({
 export type LineTaxDto = z.infer<typeof lineTaxSchema>;
 
 /** Rules chosen for a line: omitted = defaults (product VAT + party withholding), [] = untaxed. */
-export const lineTaxRuleIdsSchema = z.array(z.string().uuid()).max(5).optional();
+export const lineTaxRuleIdsSchema = z.array(z.guid()).max(5).optional();
 
 /** Document totals with the tax breakdown (migration 0092). */
 export const documentTotalsSchema = z.object({

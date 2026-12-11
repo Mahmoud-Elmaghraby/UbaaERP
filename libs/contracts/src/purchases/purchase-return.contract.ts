@@ -11,11 +11,11 @@ export const purchaseReturnStatusSchema = z.enum(['draft', 'confirmed', 'cancell
 export type PurchaseReturnStatusDto = z.infer<typeof purchaseReturnStatusSchema>;
 
 export const purchaseReturnLineSchema = z.object({
-  id: z.string().uuid(),
-  purchaseReturnId: z.string().uuid(),
-  goodsReceiptLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  purchaseReturnId: z.guid(),
+  goodsReceiptLineId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantityReturned: z.number().positive(),
   reason: z.string().nullable(),
@@ -28,21 +28,21 @@ export type PurchaseReturnLineDto = z.infer<typeof purchaseReturnLineSchema>;
 
 export const purchaseReturnSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   returnNumber: z.string().min(1),
   /** Migration 0153 (gap #72): set only when every line comes from this one receipt. */
-  goodsReceiptId: z.string().uuid().nullable(),
-  supplierId: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  goodsReceiptId: z.guid().nullable(),
+  supplierId: z.guid(),
+  warehouseId: z.guid(),
   /** The invoice the return was made from, if any. */
-  sourcePurchaseInvoiceId: z.string().uuid().nullable().optional(),
+  sourcePurchaseInvoiceId: z.guid().nullable().optional(),
   /** Migration 0154 (gap #88): sellable stock or the warehouse's damaged location. */
   sourceLocation: z.enum(['stock', 'damaged']).default('stock'),
   status: purchaseReturnStatusSchema,
   returnDate: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59): the receipt, the supplier and the value of the return's debit note (if issued). */
@@ -60,9 +60,9 @@ export type PurchaseReturnWithLinesDto = z.infer<typeof purchaseReturnWithLinesS
 
 /** One item going back, as typed (gap #72): the server spreads it over the receipts it can come from. */
 export const createPurchaseReturnLineSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** The unit typed in (carton…); omitted / null = the item's base unit. */
-  unitOfMeasureId: z.string().uuid().nullable().optional(),
+  unitOfMeasureId: z.guid().nullable().optional(),
   quantity: z.number().positive(),
   reason: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
@@ -76,16 +76,16 @@ export type CreatePurchaseReturnLineDto = z.infer<typeof createPurchaseReturnLin
  * receipt (its goods only). The same body edits a draft (PATCH).
  */
 export const createPurchaseReturnSchema = z.object({
-  supplierId: z.string().uuid().optional(),
-  warehouseId: z.string().uuid().optional(),
-  sourcePurchaseInvoiceId: z.string().uuid().optional(),
-  goodsReceiptId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
+  warehouseId: z.guid().optional(),
+  sourcePurchaseInvoiceId: z.guid().optional(),
+  goodsReceiptId: z.guid().optional(),
   /** Gap #88: where in the warehouse the goods leave from — sellable stock (default) or the damaged location. */
   sourceLocation: z.enum(['stock', 'damaged']).optional(),
   lines: z.array(createPurchaseReturnLineSchema).min(1),
   returnDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreatePurchaseReturnDto = z.infer<typeof createPurchaseReturnSchema>;
 
@@ -94,15 +94,15 @@ export type UpdatePurchaseReturnDto = CreatePurchaseReturnDto;
 
 /** GET /purchase-returns/returnable — what can still go back, per item, from the same sources a return draws on. */
 export const purchaseReturnableQuerySchema = z.object({
-  supplierId: z.string().uuid().optional(),
-  warehouseId: z.string().uuid().optional(),
-  sourcePurchaseInvoiceId: z.string().uuid().optional(),
-  goodsReceiptId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
+  warehouseId: z.guid().optional(),
+  sourcePurchaseInvoiceId: z.guid().optional(),
+  goodsReceiptId: z.guid().optional(),
 });
 export type PurchaseReturnableQueryDto = z.infer<typeof purchaseReturnableQuerySchema>;
 
 export const purchaseReturnableItemSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Base units received from those receipts, and still returnable (received − confirmed returns). */
   receivedBase: z.number(),
   returnableBase: z.number(),

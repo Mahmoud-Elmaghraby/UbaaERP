@@ -132,7 +132,7 @@ export function GoodsReceiptCreatePage() {
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       purchaseOrderId: params.get('purchaseOrderId') ?? '',
       warehouseId: '',

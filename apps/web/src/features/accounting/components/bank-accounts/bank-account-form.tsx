@@ -85,7 +85,7 @@ export function CreateBankAccountForm({ onDone }: { onDone: () => void }) {
   }, [definitions]);
 
   const form = useForm<CreateFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateFormValues, CreateFormValues>),
     defaultValues: {
       name: '',
       bankName: '',
@@ -295,7 +295,7 @@ export function EditBankAccountForm({ bankAccount, onDone }: { bankAccount: Bank
   }, [definitions]);
 
   const form = useForm<UpdateBankAccountDto>({
-    resolver: zodResolver(formSchema as z.ZodType<UpdateBankAccountDto>),
+    resolver: zodResolver(formSchema as z.ZodType<UpdateBankAccountDto, UpdateBankAccountDto>),
     defaultValues: {
       name: bankAccount.name,
       bankName: bankAccount.bankName,

@@ -11,10 +11,10 @@ const adjustTextSchema = z
 
 /** One fixed price: a product (all its variants) or one variant, from a minimum quantity in base units. */
 export const priceListItemSchema = z.object({
-  id: z.string().uuid(),
-  productId: z.string().uuid(),
+  id: z.guid(),
+  productId: z.guid(),
   /** Null = every variant of the product. */
-  productVariantId: z.string().uuid().nullable(),
+  productVariantId: z.guid().nullable(),
   minQuantity: quantityTextSchema,
   /** Minor units, in the list's currency. */
   priceAmountMinorUnits: z.string().regex(/^\d+$/),
@@ -26,7 +26,7 @@ export const priceListKindSchema = z.enum(['sale', 'purchase']);
 export type PriceListKindDto = z.infer<typeof priceListKindSchema>;
 
 export const priceListSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: priceListKindSchema.default('sale'),
   name: z.string(),
   currency: z.string(),
@@ -45,7 +45,7 @@ export type PriceListSummaryDto = z.infer<typeof priceListSummarySchema>;
 
 /** A % for one category (and its sub-categories without a rule of their own). */
 export const priceListCategoryRuleSchema = z.object({
-  categoryId: z.string().uuid(),
+  categoryId: z.guid(),
   adjustPercent: adjustTextSchema,
 });
 export type PriceListCategoryRuleDto = z.infer<typeof priceListCategoryRuleSchema>;
@@ -57,13 +57,13 @@ export const priceListSchema = priceListSummarySchema.extend({
    * Every category the rules reach, with the % that applies to it (its own rule, or the nearest
    * parent's) — computed by the API, so the pricer needs no category tree.
    */
-  categoryAdjust: z.record(z.string()).default({}),
+  categoryAdjust: z.record(z.string(), z.string()).default({}),
 });
 export type PriceListDto = z.infer<typeof priceListSchema>;
 
 export const savePriceListItemSchema = z.object({
-  productId: z.string().uuid(),
-  productVariantId: z.string().uuid().nullable().optional(),
+  productId: z.guid(),
+  productVariantId: z.guid().nullable().optional(),
   minQuantity: quantityTextSchema.optional(),
   priceAmountMinorUnits: z.string().regex(/^\d+$/, 'amountMinorUnits must be a non-negative integer string'),
 });

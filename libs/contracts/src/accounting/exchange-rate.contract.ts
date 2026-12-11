@@ -12,7 +12,7 @@ const isoCurrencyCode = z
   .regex(/^[A-Z]{3}$/, 'Must be a three-letter ISO 4217 currency code');
 
 export const exchangeRateSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   fromCurrency: isoCurrencyCode,
   toCurrency: isoCurrencyCode,
   rate: z.string(),

@@ -18,17 +18,17 @@ export type GenderDto = z.infer<typeof genderSchema>;
 
 /** One row of the employees list. */
 export const employeeSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   fullName: z.string(),
   phone: z.string().nullable(),
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   branchName: z.string().nullable(),
-  departmentId: z.string().uuid().nullable(),
+  departmentId: z.guid().nullable(),
   departmentName: z.string().nullable(),
-  jobTitleId: z.string().uuid().nullable(),
+  jobTitleId: z.guid().nullable(),
   jobTitleName: z.string().nullable(),
-  managerId: z.string().uuid().nullable(),
+  managerId: z.guid().nullable(),
   managerName: z.string().nullable(),
   hireDate: isoDate,
   employmentType: employmentTypeSchema,
@@ -46,10 +46,10 @@ export const employeeSchema = employeeSummarySchema.extend({
   address: z.string().nullable(),
   emergencyContactName: z.string().nullable(),
   emergencyContactPhone: z.string().nullable(),
-  userId: z.string().uuid().nullable(),
+  userId: z.guid().nullable(),
   userName: z.string().nullable(),
   /** The work shift; null = the default shift. */
-  shiftId: z.string().uuid().nullable(),
+  shiftId: z.guid().nullable(),
   shiftName: z.string().nullable(),
   /** The employee's number on the fingerprint device, when it isn't the employee code. */
   attendanceCode: z.string().nullable(),
@@ -61,7 +61,7 @@ export const employeeSchema = employeeSummarySchema.extend({
   bankName: z.string().nullable(),
   bankAccount: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -80,12 +80,12 @@ export const saveEmployeeSchema = z.object({
   address: optionalText(300),
   emergencyContactName: optionalText(120),
   emergencyContactPhone: optionalText(30),
-  branchId: z.string().uuid().nullable().optional(),
-  departmentId: z.string().uuid().nullable().optional(),
-  jobTitleId: z.string().uuid().nullable().optional(),
-  managerId: z.string().uuid().nullable().optional(),
-  userId: z.string().uuid().nullable().optional(),
-  shiftId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
+  departmentId: z.guid().nullable().optional(),
+  jobTitleId: z.guid().nullable().optional(),
+  managerId: z.guid().nullable().optional(),
+  userId: z.guid().nullable().optional(),
+  shiftId: z.guid().nullable().optional(),
   attendanceCode: optionalText(30),
   attendanceTracked: z.boolean().default(true),
   hireDate: isoDate,
@@ -94,7 +94,7 @@ export const saveEmployeeSchema = z.object({
   bankName: optionalText(80),
   bankAccount: optionalText(60),
   notes: optionalText(2000),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type SaveEmployeeDto = z.infer<typeof saveEmployeeSchema>;
 
@@ -113,9 +113,9 @@ export type ChangeEmployeeStatusDto = z.infer<typeof changeEmployeeStatusSchema>
 
 export const employeeListQuerySchema = z.object({
   status: employeeStatusSchema.optional(),
-  branchId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
-  jobTitleId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
+  departmentId: z.guid().optional(),
+  jobTitleId: z.guid().optional(),
   search: z.string().trim().max(80).optional(),
 });
 export type EmployeeListQueryDto = z.infer<typeof employeeListQuerySchema>;

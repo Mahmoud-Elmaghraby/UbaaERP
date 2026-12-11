@@ -173,5 +173,5 @@ export type AppSettingEntryDto = z.infer<typeof appSettingEntrySchema>;
  * PATCH /app-settings — any subset. `{ reset: true }` puts a setting back to its default (a plain
  * `null` is a value: "no limit" for a nullable number).
  */
-export const updateAppSettingsSchema = z.record(z.union([z.number(), z.boolean(), z.string(), z.null(), z.object({ reset: z.literal(true) })]));
+export const updateAppSettingsSchema = z.record(z.string(), z.union([z.number(), z.boolean(), z.string(), z.null(), z.object({ reset: z.literal(true) })]));
 export type UpdateAppSettingsDto = z.infer<typeof updateAppSettingsSchema>;

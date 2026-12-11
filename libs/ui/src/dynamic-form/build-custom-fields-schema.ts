@@ -30,10 +30,10 @@ function fieldSchema(def: CustomFieldDefinitionDto): ZodTypeAny {
       }
       break;
     case 'number':
-      schema = z.coerce.number({ invalid_type_error: `${def.label} يجب أن يكون رقمًا` });
+      schema = z.coerce.number({ error: `${def.label} يجب أن يكون رقمًا` });
       break;
     case 'date':
-      schema = z.coerce.date({ invalid_type_error: `${def.label} يجب أن يكون تاريخًا صحيحًا` });
+      schema = z.coerce.date({ error: `${def.label} يجب أن يكون تاريخًا صحيحًا` });
       break;
     case 'list': {
       const options = def.options ?? [];

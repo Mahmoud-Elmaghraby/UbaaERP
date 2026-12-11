@@ -204,7 +204,7 @@ export function SalesInvoiceCreatePage() {
   const formSchema = useMemo(() => {
     // The form starts the ids it doesn't use as '' (an order on a direct invoice, a customer on an order's invoice):
     // '' means "not given" here, not an invalid id — otherwise the save silently failed validation.
-    const optionalId = z.union([z.string().uuid(), z.literal('')]).optional();
+    const optionalId = z.union([z.guid(), z.literal('')]).optional();
     const staticSchema = createSalesInvoiceSchema
       .omit({
         lines: true,
@@ -217,7 +217,7 @@ export function SalesInvoiceCreatePage() {
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       salesOrderId: '',
       customerId: new URLSearchParams(window.location.search).get('customerId') ?? '',

@@ -80,7 +80,7 @@ function JournalEntryEditor({ entry }: { entry: JournalEntryWithLinesDto | undef
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       entryDate: entry?.entryDate ?? todayIso(),
       description: entry?.description ?? '',

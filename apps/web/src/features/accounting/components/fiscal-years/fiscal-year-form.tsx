@@ -49,7 +49,7 @@ export function CreateFiscalYearForm({ onDone }: { onDone: () => void }) {
   }, [definitions]);
 
   const form = useForm<CreateFiscalYearDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateFiscalYearDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateFiscalYearDto, CreateFiscalYearDto>),
     defaultValues: { name: '', startDate: '', endDate: '', notes: '', customFields: {} },
   });
 

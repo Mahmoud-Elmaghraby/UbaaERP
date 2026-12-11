@@ -31,7 +31,7 @@ export const hrOverviewSchema = z.object({
   /** The year's posted salary cost by department — null without a payroll permission. */
   costByDepartment: z.array(z.object({ departmentName: z.string().nullable(), expenseMinorUnits: minorUnits })).nullable(),
   /** National IDs expired or expiring within 60 days (active employees). */
-  expiringIds: z.array(z.object({ employeeId: z.string().uuid(), code: z.string(), fullName: z.string(), expiry: z.string() })),
+  expiringIds: z.array(z.object({ employeeId: z.guid(), code: z.string(), fullName: z.string(), expiry: z.string() })),
   /** Open loans: how many and what is still owed — null without a loans permission. */
   openLoans: z.object({ count: z.number().int(), remainingMinorUnits: minorUnits }).nullable(),
 });

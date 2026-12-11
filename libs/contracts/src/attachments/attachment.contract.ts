@@ -30,13 +30,13 @@ export const attachmentEntityTypeSchema = z.enum([
 export type AttachmentEntityTypeDto = z.infer<typeof attachmentEntityTypeSchema>;
 
 export const attachmentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   entityType: attachmentEntityTypeSchema,
-  entityId: z.string().uuid(),
+  entityId: z.guid(),
   fileName: z.string().min(1),
   mimeType: z.string().min(1),
   sizeBytes: z.number().int().positive(),
-  uploadedBy: z.string().uuid(),
+  uploadedBy: z.guid(),
   createdAt: z.coerce.date(),
 });
 export type AttachmentDto = z.infer<typeof attachmentSchema>;
@@ -51,13 +51,13 @@ export type AttachmentDto = z.infer<typeof attachmentSchema>;
  */
 export const createAttachmentSchema = z.object({
   entityType: attachmentEntityTypeSchema,
-  entityId: z.string().uuid(),
+  entityId: z.guid(),
 });
 export type CreateAttachmentDto = z.infer<typeof createAttachmentSchema>;
 
 export const listAttachmentsQuerySchema = z.object({
   entityType: attachmentEntityTypeSchema,
-  entityId: z.string().uuid(),
+  entityId: z.guid(),
 });
 export type ListAttachmentsQueryDto = z.infer<typeof listAttachmentsQuerySchema>;
 

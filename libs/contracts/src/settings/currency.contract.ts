@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 
 export const currencySchema = z.object({
   code: z.string(),
@@ -15,11 +16,11 @@ export const createCurrencySchema = z.object({
 });
 export type CreateCurrencyDto = z.infer<typeof createCurrencySchema>;
 
-export const updateCurrencySchema = z
+export const updateCurrencySchema = updateOf(z
   .object({
     name: z.string().trim().min(1).max(60),
     symbol: z.string().trim().min(1).max(8),
     isActive: z.boolean(),
   })
-  .partial();
+  .partial());
 export type UpdateCurrencyDto = z.infer<typeof updateCurrencySchema>;

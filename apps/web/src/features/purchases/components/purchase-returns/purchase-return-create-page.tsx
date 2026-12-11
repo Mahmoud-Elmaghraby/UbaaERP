@@ -139,7 +139,7 @@ export function PurchaseReturnCreatePage({ editing }: { editing?: PurchaseReturn
   const submitIntent = useRef<'draft' | 'confirm'>('draft');
 
   const formSchema = useMemo(() => {
-    const optionalId = z.union([z.string().uuid(), z.literal('')]).optional();
+    const optionalId = z.union([z.guid(), z.literal('')]).optional();
     const staticSchema = createPurchaseReturnSchema
       .omit({ lines: true, customFields: true, sourcePurchaseInvoiceId: true, goodsReceiptId: true })
       .extend({ supplierId: optionalId, warehouseId: optionalId });
@@ -148,7 +148,7 @@ export function PurchaseReturnCreatePage({ editing }: { editing?: PurchaseReturn
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       supplierId: editing?.supplierId ?? '',
       warehouseId: editing?.warehouseId ?? '',

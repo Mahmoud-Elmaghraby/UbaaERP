@@ -87,7 +87,7 @@ function RfqEditor({ rfq }: { rfq: RfqWithDetailsDto | undefined }) {
   }, [definitions, rfq]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       sourceRequisitionId: rfq?.sourceRequisitionId ?? params.get('requisitionId') ?? null,
       notes: rfq?.notes ?? '',

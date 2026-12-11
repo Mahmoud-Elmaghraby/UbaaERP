@@ -5,12 +5,12 @@ export const posSessionStatusSchema = z.enum(['open', 'closed']);
 export type PosSessionStatusDto = z.infer<typeof posSessionStatusSchema>;
 
 export const posSessionSchema = z.object({
-  id: z.string().uuid(),
-  cashierUserId: z.string().uuid(),
+  id: z.guid(),
+  cashierUserId: z.guid(),
   status: posSessionStatusSchema,
   openingCashAmount: moneySchema,
-  warehouseId: z.string().uuid().nullable(),
-  treasuryId: z.string().uuid().nullable(),
+  warehouseId: z.guid().nullable(),
+  treasuryId: z.guid().nullable(),
   expectedCashAmount: moneySchema.nullable(),
   countedCashAmount: moneySchema.nullable(),
   varianceAmount: moneySchema.nullable(),
@@ -24,9 +24,9 @@ export type PosSessionDto = z.infer<typeof posSessionSchema>;
 
 export const openPosSessionSchema = z.object({
   openingCashAmount: moneySchema,
-  warehouseId: z.string().uuid(),
+  warehouseId: z.guid(),
   /** The cash box the session collects into; defaults to the main cash box. */
-  treasuryId: z.string().uuid().nullable().optional(),
+  treasuryId: z.guid().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 export type OpenPosSessionDto = z.infer<typeof openPosSessionSchema>;

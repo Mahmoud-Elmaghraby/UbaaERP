@@ -98,7 +98,7 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
 
   // Runtime-built customFields schema can't structurally match the DTO's record type.
   const form = useForm<CreateCustomerDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateCustomerDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateCustomerDto, CreateCustomerDto>),
     defaultValues: {
       name: customer?.name ?? '',
       code: customer?.code ?? '',

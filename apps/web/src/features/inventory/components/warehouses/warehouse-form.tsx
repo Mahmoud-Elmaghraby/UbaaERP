@@ -49,9 +49,9 @@ export function CreateWarehouseForm({ onDone }: { onDone: (warehouseId: string) 
 
   // See BranchesTab's CreateBranchForm for why this cast is needed: the
   // runtime-built customFields schema can't structurally match
-  // CreateWarehouseDto's `customFields: z.record(z.unknown())` at the type level.
+  // CreateWarehouseDto's `customFields: z.record(z.string(), z.unknown())` at the type level.
   const form = useForm<CreateWarehouseDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateWarehouseDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateWarehouseDto, CreateWarehouseDto>),
     defaultValues: { name: '', code: '', address: '', branchId: null, isActive: true, kind: 'standard', loadFromWarehouseId: null, customFields: {} },
   });
 
@@ -168,7 +168,7 @@ export function EditWarehouseForm({ warehouse, onDone }: { warehouse: WarehouseD
   }, [definitions]);
 
   const form = useForm<UpdateWarehouseDto>({
-    resolver: zodResolver(formSchema as z.ZodType<UpdateWarehouseDto>),
+    resolver: zodResolver(formSchema as z.ZodType<UpdateWarehouseDto, UpdateWarehouseDto>),
     defaultValues: {
       name: warehouse.name,
       code: warehouse.code,

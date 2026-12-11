@@ -9,7 +9,7 @@ export const installmentStatusSchema = z.enum(['paid', 'partially_paid', 'due', 
 export type InstallmentStatusDto = z.infer<typeof installmentStatusSchema>;
 
 export const salesInvoiceInstallmentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   sequence: z.number().int().positive(),
   dueDate: z.string(),
   amountMinorUnits: z.string(),
@@ -23,7 +23,7 @@ export const salesInvoiceInstallmentSchema = z.object({
 export type SalesInvoiceInstallmentDto = z.infer<typeof salesInvoiceInstallmentSchema>;
 
 export const salesInvoiceInstallmentScheduleSchema = z.object({
-  salesInvoiceId: z.string().uuid(),
+  salesInvoiceId: z.guid(),
   currency: z.string(),
   totalMinorUnits: z.string(),
   /** Paid by posted receipts + credited by credit notes. */
@@ -68,10 +68,10 @@ export type PlannedInstallmentDto = z.infer<typeof plannedInstallmentSchema>;
 
 /** GET /sales-installments — open installments across customers (the "installments due" report). */
 export const installmentDueRowSchema = z.object({
-  id: z.string().uuid(),
-  salesInvoiceId: z.string().uuid(),
+  id: z.guid(),
+  salesInvoiceId: z.guid(),
   invoiceNumber: z.string(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string(),
   sequence: z.number().int().positive(),
   installmentsCount: z.number().int().positive(),

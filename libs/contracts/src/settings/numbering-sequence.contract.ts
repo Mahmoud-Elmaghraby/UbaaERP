@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 export const numberingSequenceSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   documentType: z.string().min(1),
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   prefix: z.string().nullable(),
   nextNumber: z.number().int().positive(),
   paddingLength: z.number().int().min(1).max(20),
@@ -14,7 +14,7 @@ export type NumberingSequenceDto = z.infer<typeof numberingSequenceSchema>;
 
 export const createNumberingSequenceSchema = z.object({
   documentType: z.string().min(1),
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   prefix: z.string().nullable().optional(),
   nextNumber: z.number().int().positive().optional(),
   paddingLength: z.number().int().min(1).max(20).optional(),
@@ -29,7 +29,7 @@ export const updateNumberingSequenceSchema = z.object({
 export type UpdateNumberingSequenceDto = z.infer<typeof updateNumberingSequenceSchema>;
 
 export const allocatedDocumentNumberSchema = z.object({
-  sequenceId: z.string().uuid(),
+  sequenceId: z.guid(),
   number: z.number().int().positive(),
   formatted: z.string(),
 });
@@ -37,6 +37,6 @@ export type AllocatedDocumentNumberDto = z.infer<typeof allocatedDocumentNumberS
 
 export const allocateNextRequestSchema = z.object({
   documentType: z.string().min(1),
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
 });
 export type AllocateNextRequestDto = z.infer<typeof allocateNextRequestSchema>;

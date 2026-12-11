@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { barcodeInputSchema, productVariantSchema } from './product-variant.contract';
 import { moneySchema, nonNegativeMoneySchema } from './money.contract';
 
@@ -10,24 +11,24 @@ export type ProductItemTypeDto = z.infer<typeof productItemTypeSchema>;
 export type ProductTrackingTypeDto = z.infer<typeof productTrackingTypeSchema>;
 
 export const productSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string().min(1),
   name: z.string().min(1),
   description: z.string().nullable(),
-  unitOfMeasureId: z.string().uuid(),
+  unitOfMeasureId: z.guid(),
   trackVariants: z.boolean(),
   trackingType: productTrackingTypeSchema,
   attributes: z.array(z.string()),
   isActive: z.boolean(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   itemType: productItemTypeSchema,
-  categoryId: z.string().uuid().nullable(),
-  brandId: z.string().uuid().nullable(),
+  categoryId: z.guid().nullable(),
+  brandId: z.guid().nullable(),
   salePrice: moneySchema.nullable(),
   purchasePrice: moneySchema.nullable(),
   /** Lowest price per base unit (migration 0120), checked by 'sales.belowMinPriceMode'; null = none. */
   minSalePrice: moneySchema.nullable().default(null),
-  taxRuleId: z.string().uuid().nullable(),
+  taxRuleId: z.guid().nullable(),
   /** Thumbnail of the primary image (presigned, cache-friendly) — migration 0085. */
   imageUrl: z.string().nullable().optional(),
   createdAt: z.coerce.date(),
@@ -46,19 +47,19 @@ export const createProductSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional(),
   /** Optional: defaults to Inventory settings' default unit. */
-  unitOfMeasureId: z.string().uuid().optional(),
+  unitOfMeasureId: z.guid().optional(),
   trackVariants: z.boolean().optional(),
   trackingType: productTrackingTypeSchema.optional(),
   attributes: z.array(z.string()).optional(),
   isActive: z.boolean().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   itemType: productItemTypeSchema.optional(),
-  categoryId: z.string().uuid().nullable().optional(),
-  brandId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid().nullable().optional(),
+  brandId: z.guid().nullable().optional(),
   salePrice: nonNegativeMoneySchema.nullable().optional(),
   purchasePrice: nonNegativeMoneySchema.nullable().optional(),
   minSalePrice: nonNegativeMoneySchema.nullable().optional(),
-  taxRuleId: z.string().uuid().nullable().optional(),
+  taxRuleId: z.guid().nullable().optional(),
   defaultVariantSku: z.string().min(1).optional(),
   /** Barcode for the auto-created default variant of a simple (non-variant) product. */
   defaultVariantBarcode: barcodeInputSchema.optional(),
@@ -67,7 +68,7 @@ export const createProductSchema = z.object({
    * created with these attributes and every combination as a variant, in
    * one step. Omitted/empty → a simple product with one default variant.
    */
-  variantOptions: z.record(z.array(z.string().trim().min(1).max(60)).max(100)).optional(),
+  variantOptions: z.record(z.string(), z.array(z.string().trim().min(1).max(60)).max(100)).optional(),
   /**
    * Per-combination details of variantOptions (option name → value): own prices, and the
    * combination's own code (e.g. the factory code) / barcode. Empty → product price, auto code.
@@ -75,7 +76,7 @@ export const createProductSchema = z.object({
   variantPrices: z
     .array(
       z.object({
-        attributeValues: z.record(z.string()),
+        attributeValues: z.record(z.string(), z.string()),
         salePrice: nonNegativeMoneySchema.nullable().optional(),
         purchasePrice: nonNegativeMoneySchema.nullable().optional(),
         sku: z.string().trim().max(100).optional(),
@@ -87,16 +88,16 @@ export const createProductSchema = z.object({
 });
 export type CreateProductDto = z.infer<typeof createProductSchema>;
 
-export const updateProductSchema = createProductSchema
+export const updateProductSchema = updateOf(createProductSchema
   .omit({ defaultVariantSku: true, defaultVariantBarcode: true })
-  .partial();
+  .partial());
 export type UpdateProductDto = z.infer<typeof updateProductSchema>;
 
 // ---- item images (migration 0085) ----
 export const productImageSchema = z.object({
-  id: z.string().uuid(),
-  productId: z.string().uuid(),
-  productVariantId: z.string().uuid().nullable(),
+  id: z.guid(),
+  productId: z.guid(),
+  productVariantId: z.guid().nullable(),
   mimeType: z.string(),
   sizeBytes: z.number().int(),
   isPrimary: z.boolean(),
@@ -108,11 +109,11 @@ export const productImageSchema = z.object({
 export type ProductImageDto = z.infer<typeof productImageSchema>;
 
 export const uploadProductImageSchema = z.object({
-  productVariantId: z.string().uuid().nullable().optional(),
+  productVariantId: z.guid().nullable().optional(),
 });
 export type UploadProductImageDto = z.infer<typeof uploadProductImageSchema>;
 
-export const reorderProductImagesSchema = z.object({ imageIds: z.array(z.string().uuid()).min(1).max(50) });
+export const reorderProductImagesSchema = z.object({ imageIds: z.array(z.guid()).min(1).max(50) });
 export type ReorderProductImagesDto = z.infer<typeof reorderProductImagesSchema>;
 
 // ---- Excel import of the item master ----
@@ -166,7 +167,7 @@ export const productImportRequestSchema = z.object({
   createMissingCategories: z.boolean().default(true),
   createMissingBrands: z.boolean().default(true),
   createMissingUnits: z.boolean().default(false),
-  openingWarehouseId: z.string().uuid().nullable().optional(),
+  openingWarehouseId: z.guid().nullable().optional(),
   /** Names of option1..3 (e.g. ["المقاس", "اللون"]) — usually the file's column headers. */
   optionNames: z.array(z.string().trim().max(60)).max(3).optional(),
 });
@@ -178,7 +179,7 @@ export const productImportResultSchema = z.object({
   created: z.number().int(),
   updated: z.number().int(),
   failed: z.number().int(),
-  openingCountId: z.string().uuid().nullable(),
+  openingCountId: z.guid().nullable(),
   rows: z.array(
     z.object({
       rowNumber: z.number().int(),
@@ -186,7 +187,7 @@ export const productImportResultSchema = z.object({
       code: z.string().nullable(),
       name: z.string().nullable(),
       errors: z.array(z.object({ field: z.string(), message: z.string() })),
-      productId: z.string().uuid().nullable(),
+      productId: z.guid().nullable(),
     }),
   ),
 });

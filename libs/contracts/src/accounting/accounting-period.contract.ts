@@ -10,8 +10,8 @@ export type AccountingPeriodStatus = z.infer<typeof accountingPeriodStatusSchema
 // editable fields beyond status, which goes through the dedicated
 // close()/reopen() actions on AccountingPeriodsController.
 export const accountingPeriodSchema = z.object({
-  id: z.string().uuid(),
-  fiscalYearId: z.string().uuid(),
+  id: z.guid(),
+  fiscalYearId: z.guid(),
   name: z.string().min(1),
   startDate: isoDate,
   endDate: isoDate,

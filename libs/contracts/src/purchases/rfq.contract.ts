@@ -4,9 +4,9 @@ export const rfqStatusSchema = z.enum(['draft', 'sent', 'closed', 'cancelled']);
 export type RfqStatusDto = z.infer<typeof rfqStatusSchema>;
 
 export const rfqLineSchema = z.object({
-  id: z.string().uuid(),
-  rfqId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
+  id: z.guid(),
+  rfqId: z.guid(),
+  productVariantId: z.guid(),
   quantity: z.number().positive(),
   notes: z.string().nullable(),
   createdAt: z.coerce.date(),
@@ -14,12 +14,12 @@ export const rfqLineSchema = z.object({
 export type RfqLineDto = z.infer<typeof rfqLineSchema>;
 
 export const rfqSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   rfqNumber: z.string().min(1),
-  sourceRequisitionId: z.string().uuid().nullable(),
+  sourceRequisitionId: z.guid().nullable(),
   status: rfqStatusSchema,
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59). */
@@ -29,30 +29,30 @@ export type RfqDto = z.infer<typeof rfqSchema>;
 
 export const rfqWithDetailsSchema = rfqSchema.extend({
   lines: z.array(rfqLineSchema),
-  supplierIds: z.array(z.string().uuid()),
+  supplierIds: z.array(z.guid()),
 });
 export type RfqWithDetailsDto = z.infer<typeof rfqWithDetailsSchema>;
 
 export const createRfqLineSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   quantity: z.number().positive(),
   notes: z.string().nullable().optional(),
 });
 export type CreateRfqLineDto = z.infer<typeof createRfqLineSchema>;
 
 export const createRfqSchema = z.object({
-  sourceRequisitionId: z.string().uuid().nullable().optional(),
+  sourceRequisitionId: z.guid().nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   lines: z.array(createRfqLineSchema).min(1),
-  supplierIds: z.array(z.string().uuid()).min(1),
+  supplierIds: z.array(z.guid()).min(1),
 });
 export type CreateRfqDto = z.infer<typeof createRfqSchema>;
 
 export const updateRfqSchema = z.object({
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   lines: z.array(createRfqLineSchema).min(1).optional(),
-  supplierIds: z.array(z.string().uuid()).min(1).optional(),
+  supplierIds: z.array(z.guid()).min(1).optional(),
 });
 export type UpdateRfqDto = z.infer<typeof updateRfqSchema>;

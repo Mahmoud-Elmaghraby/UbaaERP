@@ -60,7 +60,7 @@ export function CreateProductForm({ onDone }: { onDone: (productId: string) => v
   }, [definitions]);
 
   const form = useForm<CreateProductDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateProductDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateProductDto, CreateProductDto>),
     defaultValues: {
       code: '',
       name: '',
@@ -297,7 +297,7 @@ export function EditProductForm({ product, onDone }: { product: ProductDto; onDo
   }, [definitions]);
 
   const form = useForm<UpdateProductDto>({
-    resolver: zodResolver(formSchema as z.ZodType<UpdateProductDto>),
+    resolver: zodResolver(formSchema as z.ZodType<UpdateProductDto, UpdateProductDto>),
     defaultValues: {
       code: product.code,
       name: product.name,

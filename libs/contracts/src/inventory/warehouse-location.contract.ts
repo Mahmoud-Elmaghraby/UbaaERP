@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 
 export const warehouseLocationSchema = z.object({
-  id: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  id: z.guid(),
+  warehouseId: z.guid(),
   code: z.string().min(1),
   name: z.string().min(1),
   isActive: z.boolean(),
@@ -18,5 +19,5 @@ export const createWarehouseLocationSchema = z.object({
 });
 export type CreateWarehouseLocationDto = z.infer<typeof createWarehouseLocationSchema>;
 
-export const updateWarehouseLocationSchema = createWarehouseLocationSchema.partial();
+export const updateWarehouseLocationSchema = updateOf(createWarehouseLocationSchema.partial());
 export type UpdateWarehouseLocationDto = z.infer<typeof updateWarehouseLocationSchema>;

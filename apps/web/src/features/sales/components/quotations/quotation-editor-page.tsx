@@ -95,13 +95,13 @@ function QuotationEditor({ quotation }: { quotation: QuotationWithLinesDto | und
   const formSchema = useMemo(() => {
     const staticSchema = createQuotationSchema
       .pick({ validUntilDate: true, notes: true })
-      .extend({ customerId: z.string().uuid({ message: t('sales.quotations.customerRequired') }) });
+      .extend({ customerId: z.guid({ message: t('sales.quotations.customerRequired') }) });
     if (!definitions) return staticSchema;
     return staticSchema.extend({ customFields: buildCustomFieldsSchema(definitions) });
   }, [definitions, t]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       customerId: quotation?.customerId ?? new URLSearchParams(window.location.search).get('customerId') ?? '',
       validUntilDate: quotation?.validUntilDate ?? '',

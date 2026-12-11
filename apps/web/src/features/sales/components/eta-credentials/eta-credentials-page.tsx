@@ -66,7 +66,7 @@ export function EtaCredentialsPage() {
 
   const form = useForm<UpdateEtaCredentialsDto & { clientSecret: string }>({
     resolver: zodResolver(
-      formSchema as z.ZodType<UpdateEtaCredentialsDto & { clientSecret: string }>,
+      formSchema as z.ZodType<UpdateEtaCredentialsDto & { clientSecret: string }, UpdateEtaCredentialsDto & { clientSecret: string }>,
     ),
     defaultValues: {
       clientId: '',

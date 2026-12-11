@@ -10,11 +10,11 @@ export const purchaseInvoiceStatusSchema = z.enum(['draft', 'posted', 'cancelled
 export type PurchaseInvoiceStatusDto = z.infer<typeof purchaseInvoiceStatusSchema>;
 
 export const purchaseInvoiceLineSchema = z.object({
-  id: z.string().uuid(),
-  purchaseInvoiceId: z.string().uuid(),
-  purchaseOrderLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  purchaseInvoiceId: z.guid(),
+  purchaseOrderLineId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantityInvoiced: z.number().positive(),
   unitPrice: moneySchema,
@@ -23,7 +23,7 @@ export const purchaseInvoiceLineSchema = z.object({
   taxes: z.array(lineTaxSchema),
   notes: z.string().nullable(),
   /** Migration 0168: the line's own expense account (service items only; null = the category's / the default). */
-  expenseAccountId: z.string().uuid().nullable().default(null),
+  expenseAccountId: z.guid().nullable().default(null),
   createdAt: z.coerce.date(),
 })
   /** Migration 0151 (gap #71): the line's own discount; netAmount is after both discount levels. */
@@ -32,16 +32,16 @@ export type PurchaseInvoiceLineDto = z.infer<typeof purchaseInvoiceLineSchema>;
 
 export const purchaseInvoiceSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   invoiceNumber: z.string().min(1),
   supplierInvoiceNumber: z.string().nullable(),
-  purchaseOrderId: z.string().uuid(),
+  purchaseOrderId: z.guid(),
   status: purchaseInvoiceStatusSchema,
   invoiceDate: z.string().nullable(),
   dueDate: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   pricesIncludeTax: z.boolean(),
   createdAt: z.coerce.date(),
   /** Migration 0144: set once the posted invoice was cancelled by a full return (#69). */
@@ -63,23 +63,23 @@ export const purchaseInvoiceWithLinesSchema = purchaseInvoiceSchema.extend({
   source: z
     .object({
       direct: z.boolean(),
-      supplierId: z.string().uuid(),
-      warehouseId: z.string().uuid().nullable(),
-      lotsByPurchaseOrderLineId: z.record(z.array(receiptLotSchema)),
+      supplierId: z.guid(),
+      warehouseId: z.guid().nullable(),
+      lotsByPurchaseOrderLineId: z.record(z.string(), z.array(receiptLotSchema)),
     })
     .optional(),
 });
 export type PurchaseInvoiceWithLinesDto = z.infer<typeof purchaseInvoiceWithLinesSchema>;
 
 export const createPurchaseInvoiceLineSchema = z.object({
-  purchaseOrderLineId: z.string().uuid(),
+  purchaseOrderLineId: z.guid(),
   quantityInvoiced: z.number().positive(),
   /** Defaults to the order line's price; must be in the order's currency. */
   unitPrice: nonNegativeMoneySchema.optional(),
   taxRuleIds: lineTaxRuleIdsSchema,
   notes: z.string().nullable().optional(),
   /** Service items only: the expense (or asset) account; omitted / null = the category's, else the default. */
-  expenseAccountId: z.string().uuid().nullable().optional(),
+  expenseAccountId: z.guid().nullable().optional(),
   /** Lots/serials — used only when the invoice also receives the goods (Goods Receipts disabled). */
   lots: z.array(receiptLotSchema).max(1000).optional(),
 })
@@ -88,33 +88,33 @@ export const createPurchaseInvoiceLineSchema = z.object({
 export type CreatePurchaseInvoiceLineDto = z.infer<typeof createPurchaseInvoiceLineSchema>;
 
 export const createPurchaseInvoiceDirectLineSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Line unit (carton, sack…); omitted/null = the product's base unit. */
-  unitOfMeasureId: z.string().uuid().nullable().optional(),
+  unitOfMeasureId: z.guid().nullable().optional(),
   quantityInvoiced: z.number().positive(),
   unitPrice: nonNegativeMoneySchema,
   taxRuleIds: lineTaxRuleIdsSchema,
   notes: z.string().nullable().optional(),
   /** See createPurchaseInvoiceLineSchema.expenseAccountId. */
-  expenseAccountId: z.string().uuid().nullable().optional(),
+  expenseAccountId: z.guid().nullable().optional(),
   lots: z.array(receiptLotSchema).max(1000).optional(),
 }).merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceDirectLineDto = z.infer<typeof createPurchaseInvoiceDirectLineSchema>;
 
 /** Provide (purchaseOrderId + lines) OR (supplierId + directLines) — see PurchaseInvoicesService.create(). */
 export const createPurchaseInvoiceSchema = z.object({
-  purchaseOrderId: z.string().uuid().optional(),
+  purchaseOrderId: z.guid().optional(),
   lines: z.array(createPurchaseInvoiceLineSchema).min(1).optional(),
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   directLines: z.array(createPurchaseInvoiceDirectLineSchema).min(1).optional(),
-  warehouseId: z.string().uuid().optional(),
+  warehouseId: z.guid().optional(),
   supplierInvoiceNumber: z.string().nullable().optional(),
   invoiceDate: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
   /** Unit prices include VAT/table tax. Default false. */
   pricesIncludeTax: z.boolean().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 })
   /** The document discount; omitted = the order's (gap #71). */
   .merge(createDiscountableSchema);
@@ -129,17 +129,17 @@ export type UpdatePurchaseInvoiceDto = CreatePurchaseInvoiceDto;
 
 /** A purchase invoice with supplier and money state (gap #83): what is paid, debited by returns, still owed. */
 export const purchaseInvoiceRegisterRowSchema = z.object({
-  id: z.string().uuid(),
-  branchId: z.string().uuid().nullable(),
+  id: z.guid(),
+  branchId: z.guid().nullable(),
   invoiceNumber: z.string(),
   supplierInvoiceNumber: z.string().nullable(),
   status: purchaseInvoiceStatusSchema,
   invoiceDate: z.string().nullable(),
   /** Due date, or invoice date + the supplier's payment terms. */
   dueDate: z.string().nullable(),
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   supplierName: z.string(),
-  purchaseOrderId: z.string().uuid(),
+  purchaseOrderId: z.guid(),
   currency: z.string(),
   totalMinorUnits: z.string(),
   /** Posted supplier payments and financial debit notes allocated. */
@@ -154,12 +154,12 @@ export type PurchaseInvoiceRegisterRowDto = z.infer<typeof purchaseInvoiceRegist
 
 /** GET /purchase-invoices/register — with `limit` one page, without it the plain list. */
 export const purchaseInvoiceRegisterQuerySchema = pageQuerySchema.extend({
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   status: purchaseInvoiceStatusSchema.optional(),
   openOnly: z.enum(['true', 'false']).optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   sort: z.enum(['newest', 'oldest', 'total_desc', 'outstanding_desc']).optional(),
 });
 export type PurchaseInvoiceRegisterQueryDto = z.infer<typeof purchaseInvoiceRegisterQuerySchema>;

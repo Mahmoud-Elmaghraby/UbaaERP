@@ -7,11 +7,11 @@ export const salesInvoiceStatusSchema = z.enum(['draft', 'posted', 'cancelled'])
 export type SalesInvoiceStatusDto = z.infer<typeof salesInvoiceStatusSchema>;
 
 export const salesInvoiceLineSchema = z.object({
-  id: z.string().uuid(),
-  salesInvoiceId: z.string().uuid(),
-  salesOrderLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  salesInvoiceId: z.guid(),
+  salesOrderLineId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantityInvoiced: z.number().positive(),
   unitPrice: moneySchema,
@@ -25,20 +25,20 @@ export type SalesInvoiceLineDto = z.infer<typeof salesInvoiceLineSchema>;
 
 export const salesInvoiceSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   invoiceNumber: z.string().min(1),
-  salesOrderId: z.string().uuid(),
+  salesOrderId: z.guid(),
   status: salesInvoiceStatusSchema,
   invoiceDate: z.string().nullable(),
   dueDate: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   pricesIncludeTax: z.boolean(),
-  salesChannelId: z.string().uuid().nullable().default(null),
+  salesChannelId: z.guid().nullable().default(null),
   externalReference: z.string().nullable().default(null),
   /** Sales rep (migration 0110); null = none. */
-  salesRepId: z.string().uuid().nullable().default(null),
+  salesRepId: z.guid().nullable().default(null),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -51,7 +51,7 @@ export const salesInvoiceWithLinesSchema = salesInvoiceSchema.extend({
 export type SalesInvoiceWithLinesDto = z.infer<typeof salesInvoiceWithLinesSchema>;
 
 export const createSalesInvoiceLineSchema = z.object({
-  salesOrderLineId: z.string().uuid(),
+  salesOrderLineId: z.guid(),
   quantityInvoiced: z.number().positive(),
   unitPrice: moneySchema.optional(),
   taxRuleIds: lineTaxRuleIdsSchema,
@@ -68,9 +68,9 @@ export type CreateSalesInvoiceLineDto = z.infer<typeof createSalesInvoiceLineSch
  * createSalesInvoiceLineSchema.
  */
 export const createSalesInvoiceDirectLineSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Line unit (carton, sack…); omitted/null = the product's base unit. */
-  unitOfMeasureId: z.string().uuid().nullable().optional(),
+  unitOfMeasureId: z.guid().nullable().optional(),
   quantity: z.number().positive(),
   unitPrice: moneySchema,
   taxRuleIds: lineTaxRuleIdsSchema,
@@ -83,7 +83,7 @@ export const salesOrderInvoiceableSchema = z.object({
   policy: z.enum(['ordered', 'delivered']),
   lines: z.array(
     z.object({
-      salesOrderLineId: z.string().uuid(),
+      salesOrderLineId: z.guid(),
       ordered: z.number(),
       delivered: z.number(),
       /** On posted invoices. */
@@ -100,25 +100,25 @@ export const createSalesInvoiceSchema = z.object({
   // both. Enforced in SalesInvoicesService.create(), same as
   // createSalesOrderSchema's own sourceQuotationId-XOR-customerId+lines
   // shape does not enforce the XOR at the schema level either.
-  salesOrderId: z.string().uuid().optional(),
+  salesOrderId: z.guid().optional(),
   lines: z.array(createSalesInvoiceLineSchema).optional(),
-  customerId: z.string().uuid().optional(),
+  customerId: z.guid().optional(),
   directLines: z.array(createSalesInvoiceDirectLineSchema).optional(),
   // Required only when a Delivery must be auto-created behind the
   // scenes (Deliveries disabled for the tenant, or the direct-invoicing
   // path) — see CreateSalesInvoiceInput's own comment.
-  warehouseId: z.string().uuid().optional(),
+  warehouseId: z.guid().optional(),
   invoiceDate: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
   /** Unit prices include VAT/table tax (retail). Default false. */
   pricesIncludeTax: z.boolean().optional(),
   /** Sales channel (Jumia, Noon…) and the platform's order number — matched by settlements. */
-  salesChannelId: z.string().uuid().nullable().optional(),
+  salesChannelId: z.guid().nullable().optional(),
   externalReference: z.string().trim().max(80).nullable().optional(),
   /** Omitted = the order's rep, else the customer's default; null = none. */
-  salesRepId: z.string().uuid().nullable().optional(),
+  salesRepId: z.guid().nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateSalesInvoiceDto = z.infer<typeof createSalesInvoiceSchema>;
 
@@ -127,19 +127,19 @@ export type CreateSalesInvoiceDto = z.infer<typeof createSalesInvoiceSchema>;
  * (total, paid by posted receipts, credited by credit notes, still open).
  */
 export const salesInvoiceRegisterRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   /** Migration 0130. */
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   invoiceNumber: z.string(),
   status: salesInvoiceStatusSchema,
   invoiceDate: z.string().nullable(),
   /** Due date, or invoice date + the customer's payment terms. */
   dueDate: z.string().nullable(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string(),
-  salesRepId: z.string().uuid().nullable().default(null),
+  salesRepId: z.guid().nullable().default(null),
   salesRepName: z.string().nullable().default(null),
-  salesOrderId: z.string().uuid(),
+  salesOrderId: z.guid(),
   currency: z.string(),
   totalMinorUnits: z.string(),
   paidMinorUnits: z.string(),
@@ -155,15 +155,15 @@ export type SalesInvoiceRegisterRowDto = z.infer<typeof salesInvoiceRegisterRowS
 
 /** GET /sales-invoices/register — with `limit` one page (gap #83), without it the plain list (pickers, the customer page). */
 export const salesInvoiceRegisterQuerySchema = pageQuerySchema.extend({
-  customerId: z.string().uuid().optional(),
+  customerId: z.guid().optional(),
   status: salesInvoiceStatusSchema.optional(),
   openOnly: z.enum(['true', 'false']).optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  salesRepId: z.string().uuid().optional(),
+  salesRepId: z.guid().optional(),
   /** Invoices on no sales rep. */
   withoutRep: z.enum(['true', 'false']).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   sort: z.enum(['newest', 'oldest', 'total_desc', 'outstanding_desc']).optional(),
 });
 export type SalesInvoiceRegisterQueryDto = z.infer<typeof salesInvoiceRegisterQuerySchema>;
@@ -175,7 +175,7 @@ export type SalesInvoiceRegisterPageDto = z.infer<typeof salesInvoiceRegisterPag
 
 /** Customer 360 header: balance, what is overdue, aging buckets. */
 export const customerAccountSummarySchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   currency: z.string(),
   /** Open invoices − unallocated receipts − unapplied credit (what the customer owes now). */
   balanceMinorUnits: z.string(),

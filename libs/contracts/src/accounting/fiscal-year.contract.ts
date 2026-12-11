@@ -6,13 +6,13 @@ export const fiscalYearStatusSchema = z.enum(['open', 'closed']);
 export type FiscalYearStatus = z.infer<typeof fiscalYearStatusSchema>;
 
 export const fiscalYearSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   startDate: isoDate,
   endDate: isoDate,
   status: fiscalYearStatusSchema,
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -23,7 +23,7 @@ export const createFiscalYearSchema = z.object({
   startDate: isoDate,
   endDate: isoDate,
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateFiscalYearDto = z.infer<typeof createFiscalYearSchema>;
 
@@ -35,6 +35,6 @@ export type CreateFiscalYearDto = z.infer<typeof createFiscalYearSchema>;
 export const updateFiscalYearSchema = z.object({
   name: z.string().min(1).optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type UpdateFiscalYearDto = z.infer<typeof updateFiscalYearSchema>;

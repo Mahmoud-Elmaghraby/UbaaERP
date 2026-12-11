@@ -7,7 +7,7 @@ const leaveDays = z.number().min(0).max(366).multipleOf(0.5);
 
 /** A leave type (نوع إجازة). */
 export const leaveTypeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   /** % of the day's pay kept on this leave: 100 paid, 0 unpaid. */
   payPercent: z.number().int(),
@@ -18,7 +18,7 @@ export const leaveTypeSchema = z.object({
   /** The most unused days that roll into next year (0 = none). */
   maxCarryOver: z.number(),
   /** Also uses this type's balance (casual leave comes out of the annual balance). */
-  parentTypeId: z.string().uuid().nullable(),
+  parentTypeId: z.guid().nullable(),
   parentTypeName: z.string().nullable(),
   isActive: z.boolean(),
 });
@@ -30,7 +30,7 @@ export const saveLeaveTypeSchema = z.object({
   hasBalance: z.boolean(),
   annualDays: leaveDays.nullable().optional(),
   maxCarryOver: leaveDays.default(0),
-  parentTypeId: z.string().uuid().nullable().optional(),
+  parentTypeId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type SaveLeaveTypeDto = z.infer<typeof saveLeaveTypeSchema>;
@@ -39,14 +39,14 @@ export const leaveRequestStatusSchema = z.enum(['pending', 'approved', 'rejected
 export type LeaveRequestStatusDto = z.infer<typeof leaveRequestStatusSchema>;
 
 export const leaveRequestSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   /** The employee's direct manager — who should approve. */
   managerName: z.string().nullable(),
-  leaveTypeId: z.string().uuid(),
+  leaveTypeId: z.guid(),
   leaveTypeName: z.string(),
   startDate: isoDate,
   endDate: isoDate,
@@ -64,8 +64,8 @@ export type LeaveRequestDto = z.infer<typeof leaveRequestSchema>;
 
 export const createLeaveRequestSchema = z
   .object({
-    employeeId: z.string().uuid(),
-    leaveTypeId: z.string().uuid(),
+    employeeId: z.guid(),
+    leaveTypeId: z.guid(),
     startDate: isoDate,
     endDate: isoDate,
     /** Only for a one-day leave. */
@@ -85,8 +85,8 @@ export type DecideLeaveRequestDto = z.infer<typeof decideLeaveRequestSchema>;
  */
 export const leaveRequestQuerySchema = documentPageQuerySchema.extend({
   status: leaveRequestStatusSchema.optional(),
-  employeeId: z.string().uuid().optional(),
-  departmentId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
+  departmentId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
 });
@@ -104,10 +104,10 @@ export type LeavePreviewDto = z.infer<typeof leavePreviewSchema>;
 
 /** One employee's balance of one leave type for a year. */
 export const leaveBalanceSchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
-  leaveTypeId: z.string().uuid(),
+  leaveTypeId: z.guid(),
   leaveTypeName: z.string(),
   year: z.number().int(),
   entitled: z.number(),
@@ -127,14 +127,14 @@ export type LeaveBalanceDto = z.infer<typeof leaveBalanceSchema>;
 
 export const leaveBalanceQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
-  employeeId: z.string().uuid().optional(),
-  leaveTypeId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
+  leaveTypeId: z.guid().optional(),
 });
 export type LeaveBalanceQueryDto = z.infer<typeof leaveBalanceQuerySchema>;
 
 export const saveLeaveBalanceSchema = z.object({
-  employeeId: z.string().uuid(),
-  leaveTypeId: z.string().uuid(),
+  employeeId: z.guid(),
+  leaveTypeId: z.guid(),
   year: z.number().int().min(2000).max(2100),
   entitled: leaveDays,
   carriedOver: leaveDays.default(0),

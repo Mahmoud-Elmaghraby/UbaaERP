@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import type { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import {
   printTemplateConfigSchema,
@@ -117,7 +118,8 @@ function TemplateEditor({
   }, [existing]);
 
   const form = useForm<PrintTemplateConfigDto>({
-    resolver: zodResolver(printTemplateConfigSchema),
+    // The schema fills defaults (its input is looser than PrintTemplateConfigDto); the form always holds a full config.
+    resolver: zodResolver(printTemplateConfigSchema as z.ZodType<PrintTemplateConfigDto, PrintTemplateConfigDto>),
     defaultValues: stored,
   });
   useEffect(() => form.reset(stored), [stored, form]);

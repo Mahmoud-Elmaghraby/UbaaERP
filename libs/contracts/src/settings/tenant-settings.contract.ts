@@ -10,7 +10,7 @@ export const creditLimitModeSchema = z.enum(['off', 'warn', 'block']);
 export type CreditLimitMode = z.infer<typeof creditLimitModeSchema>;
 
 export const tenantSettingsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   currencyCode: z.string().length(3),
   companyName: z.string().nullable(),
   address: z.string().nullable(),

@@ -115,7 +115,7 @@ function PaymentReceivedEditor() {
     const staticSchema = createPaymentReceivedSchema
       .pick({ paymentDate: true, referenceNumber: true, notes: true, paymentMethod: true })
       .extend({
-        customerId: z.string().uuid({ message: t('sales.paymentsReceived.customerRequired') }),
+        customerId: z.guid({ message: t('sales.paymentsReceived.customerRequired') }),
         amount: z.string().min(1, { message: t('sales.paymentsReceived.amountError') }),
         currency: z.string().length(3),
       });
@@ -124,7 +124,7 @@ function PaymentReceivedEditor() {
   }, [definitions, t]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       customerId: requestedCustomerId,
       amount: '',

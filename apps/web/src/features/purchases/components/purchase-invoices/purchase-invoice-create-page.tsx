@@ -278,7 +278,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
   const formSchema = useMemo(() => {
     // The form starts the ids it doesn't use as '' (an order on a direct invoice, a supplier on an order's invoice):
     // '' means "not given" here, not an invalid id — otherwise the save silently failed validation.
-    const optionalId = z.union([z.string().uuid(), z.literal('')]).optional();
+    const optionalId = z.union([z.guid(), z.literal('')]).optional();
     const staticSchema = createPurchaseInvoiceSchema
       .omit({
         lines: true,
@@ -291,7 +291,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: editing
       ? {
           purchaseOrderId: directMode ? '' : editing.purchaseOrderId,

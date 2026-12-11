@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { moneySchema } from './money.contract';
 
 export const stockLevelSchema = z.object({
-  id: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  locationId: z.string().uuid(),
-  warehouseId: z.string().uuid(),
+  id: z.guid(),
+  productVariantId: z.guid(),
+  locationId: z.guid(),
+  warehouseId: z.guid(),
   quantityOnHand: z.number(),
   reorderPoint: z.number().nullable(),
   /** Null when the caller lacks inventory.costs.view. */

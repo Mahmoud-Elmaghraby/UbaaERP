@@ -6,7 +6,7 @@ export const paymentVoidSchema = z.object({
   date: z.string(),
   reason: z.string(),
   at: z.coerce.date().nullable(),
-  by: z.string().uuid().nullable(),
+  by: z.guid().nullable(),
 });
 export type PaymentVoidDto = z.infer<typeof paymentVoidSchema>;
 
@@ -24,9 +24,9 @@ export const paymentMethodSchema = z.enum(['cash', 'bank_transfer', 'check', 'ca
 export type PaymentMethodDto = z.infer<typeof paymentMethodSchema>;
 
 export const paymentAllocationSchema = z.object({
-  id: z.string().uuid(),
-  paymentReceivedId: z.string().uuid(),
-  salesInvoiceId: z.string().uuid(),
+  id: z.guid(),
+  paymentReceivedId: z.guid(),
+  salesInvoiceId: z.guid(),
   /** Cash + settlement discount settled on the invoice. */
   allocatedAmount: moneySchema,
   /** Migration 0135: part of allocatedAmount given as a settlement (early-payment) discount. */
@@ -37,10 +37,10 @@ export type PaymentAllocationDto = z.infer<typeof paymentAllocationSchema>;
 
 export const paymentReceivedSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   paymentNumber: z.string().min(1),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   status: paymentReceivedStatusSchema,
   paymentDate: z.string().nullable(),
   paymentMethod: paymentMethodSchema,
@@ -49,11 +49,11 @@ export const paymentReceivedSchema = z.object({
   /** Migration 0135: settlement discount given with the receipt (no cash; Σ of its allocations'). */
   settlementDiscount: moneySchema.optional(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   /** Migration 0060 — set when this payment was recorded within a POS cash session (Stage 3 checkout); read-only, never accepted on create. */
-  posSessionId: z.string().uuid().nullable(),
+  posSessionId: z.guid().nullable(),
   /** Bank account a non-cash receipt was deposited to (null = cash, or the default bank account). */
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   /** Cheque receipts (payment method 'check'); null otherwise. */
   cheque: z
     .object({
@@ -62,7 +62,7 @@ export const paymentReceivedSchema = z.object({
       dueDate: z.string().nullable(),
       status: z.enum(['in_hand', 'collected', 'bounced', 'endorsed']).nullable(),
       statusDate: z.string().nullable(),
-      endorsedToPaymentId: z.string().uuid().nullable(),
+      endorsedToPaymentId: z.guid().nullable(),
     })
     .nullable()
     .default(null),
@@ -80,7 +80,7 @@ export const paymentReceivedWithAllocationsSchema = paymentReceivedSchema.extend
 export type PaymentReceivedWithAllocationsDto = z.infer<typeof paymentReceivedWithAllocationsSchema>;
 
 export const createPaymentAllocationSchema = z.object({
-  salesInvoiceId: z.string().uuid(),
+  salesInvoiceId: z.guid(),
   allocatedAmount: positiveMoneySchema,
 });
 export type CreatePaymentAllocationDto = z.infer<typeof createPaymentAllocationSchema>;
@@ -95,20 +95,20 @@ export const createReceiptAllocationSchema = createPaymentAllocationSchema.exten
 export type CreateReceiptAllocationDto = z.infer<typeof createReceiptAllocationSchema>;
 
 export const createPaymentReceivedSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   amount: positiveMoneySchema,
   paymentMethod: paymentMethodSchema,
   paymentDate: z.string().nullable().optional(),
   referenceNumber: z.string().nullable().optional(),
   allocations: z.array(createReceiptAllocationSchema).optional(),
-  treasuryId: z.string().uuid().nullable().optional(),
+  treasuryId: z.guid().nullable().optional(),
   /** Required when paymentMethod is 'check'. */
   cheque: z
     .object({ number: z.string().trim().min(1).max(60), bank: z.string().trim().max(120).nullable().optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
     .nullable()
     .optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreatePaymentReceivedDto = z.infer<typeof createPaymentReceivedSchema>;
 
@@ -124,15 +124,15 @@ export type AllocatePaymentReceivedDto = z.infer<typeof allocatePaymentReceivedS
  * `allocatedToInvoiceMinorUnits` is what each applied to it.
  */
 export const paymentReceivedRegisterRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   /** Migration 0130. */
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   paymentNumber: z.string(),
   status: paymentReceivedStatusSchema,
   paymentDate: z.string().nullable(),
   paymentMethod: paymentMethodSchema,
   referenceNumber: z.string().nullable(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string(),
   currency: z.string(),
   amountMinorUnits: z.string(),
@@ -145,10 +145,10 @@ export type PaymentReceivedRegisterRowDto = z.infer<typeof paymentReceivedRegist
 
 /** A received cheque (أوراق قبض) for the cheques screen. */
 export const receivedChequeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   paymentNumber: z.string(),
   paymentDate: z.string().nullable(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string(),
   chequeNumber: z.string().nullable(),
   bank: z.string().nullable(),
@@ -158,13 +158,13 @@ export const receivedChequeSchema = z.object({
   amount: moneySchema,
   /** The bank it was collected into. */
   treasuryName: z.string().nullable(),
-  endorsedToPaymentId: z.string().uuid().nullable(),
+  endorsedToPaymentId: z.guid().nullable(),
   endorsedToSupplierName: z.string().nullable(),
 });
 export type ReceivedChequeDto = z.infer<typeof receivedChequeSchema>;
 
 export const collectChequeSchema = z.object({
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 export type CollectChequeDto = z.infer<typeof collectChequeSchema>;
@@ -194,13 +194,13 @@ export type UpdateChequeDetailsDto = z.infer<typeof updateChequeDetailsSchema>;
 
 /** One step of a cheque's life (migration 0156), oldest first. */
 export const chequeHistoryEventSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   action: z.enum(['collected', 'collection_reversed', 'bounced', 'represented', 'cleared', 'clearing_reversed', 'details_changed']),
   date: z.string(),
   treasuryName: z.string().nullable(),
   reason: z.string().nullable(),
   /** details_changed: { field: { from, to } }. */
-  details: z.record(z.unknown()).nullable(),
+  details: z.record(z.string(), z.unknown()).nullable(),
   userName: z.string().nullable(),
   createdAt: z.coerce.date(),
 });

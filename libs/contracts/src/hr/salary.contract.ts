@@ -13,7 +13,7 @@ export type SalaryComponentCalculationDto = z.infer<typeof salaryComponentCalcul
 
 /** A recurring salary component (بدل سكن، بدل انتقال، استقطاع تأمين…). */
 export const salaryComponentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   kind: salaryComponentKindSchema,
   calculation: salaryComponentCalculationSchema,
@@ -26,7 +26,7 @@ export const salaryComponentSchema = z.object({
    * Migration 0139 — deductions only: a liability account (social insurance, tax…) the payroll
    * entry credits with this deduction; null = the deduction just lowers the salaries expense.
    */
-  liabilityAccountId: z.string().uuid().nullable().default(null),
+  liabilityAccountId: z.guid().nullable().default(null),
   /** Employees with it on any salary revision. */
   employeeCount: z.number().int(),
 });
@@ -40,7 +40,7 @@ export const saveSalaryComponentSchema = z
     defaultAmountMinorUnits: minorUnits.nullable().optional(),
     defaultPercent: z.number().min(0).max(1000).nullable().optional(),
     isActive: z.boolean().optional(),
-    liabilityAccountId: z.string().uuid().nullable().optional(),
+    liabilityAccountId: z.guid().nullable().optional(),
   })
   .refine((v) => v.calculation === 'fixed' || v.defaultAmountMinorUnits == null, {
     message: 'A percentage component has no fixed amount',
@@ -58,7 +58,7 @@ export type SaveSalaryComponentDto = z.infer<typeof saveSalaryComponentSchema>;
 
 /** One component on an employee's salary, with the amount it comes to. */
 export const employeeSalaryLineSchema = z.object({
-  componentId: z.string().uuid(),
+  componentId: z.guid(),
   componentName: z.string(),
   kind: salaryComponentKindSchema,
   calculation: salaryComponentCalculationSchema,
@@ -73,8 +73,8 @@ export type EmployeeSalaryLineDto = z.infer<typeof employeeSalaryLineSchema>;
 
 /** One salary revision, in force from `effectiveFrom` until the next one. */
 export const employeeSalarySchema = z.object({
-  id: z.string().uuid(),
-  employeeId: z.string().uuid(),
+  id: z.guid(),
+  employeeId: z.guid(),
   effectiveFrom: isoDate,
   /** The next revision's date (exclusive end), null for the latest. */
   effectiveTo: isoDate.nullable(),
@@ -106,7 +106,7 @@ export const saveEmployeeSalarySchema = z.object({
   lines: z
     .array(
       z.object({
-        componentId: z.string().uuid(),
+        componentId: z.guid(),
         amountMinorUnits: minorUnits.nullable().optional(),
         percent: z.number().min(0).max(1000).nullable().optional(),
       }),
@@ -122,7 +122,7 @@ export type SaveEmployeeSalaryDto = z.infer<typeof saveEmployeeSalarySchema>;
 
 /** The salaries register: every employee's salary in force on a date. */
 export const salaryRegisterRowSchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   code: z.string(),
   fullName: z.string(),
   departmentName: z.string().nullable(),
@@ -154,7 +154,7 @@ export type SalaryRegisterDto = z.infer<typeof salaryRegisterSchema>;
 
 export const salaryRegisterQuerySchema = z.object({
   asOf: isoDate.optional(),
-  departmentId: z.string().uuid().optional(),
+  departmentId: z.guid().optional(),
   /** Default: everyone not terminated. */
   includeTerminated: z.enum(['true', 'false']).optional(),
 });

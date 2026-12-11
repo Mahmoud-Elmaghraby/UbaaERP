@@ -19,8 +19,8 @@ export type PayrollOverrideFieldDto = z.infer<typeof payrollOverrideFieldSchema>
 
 /** One employee in a payroll run. Amounts in minor units of the run's currency. */
 export const payrollLineSchema = z.object({
-  id: z.string().uuid(),
-  employeeId: z.string().uuid(),
+  id: z.guid(),
+  employeeId: z.guid(),
   employeeCode: z.string(),
   employeeName: z.string(),
   departmentName: z.string().nullable(),
@@ -49,7 +49,7 @@ export const payrollLineSchema = z.object({
   netMinorUnits: minorUnits,
   overridden: z.array(payrollOverrideFieldSchema),
   /** How each amount was reached (days, minutes, rates, components…) — for the payslip and review. */
-  details: z.record(z.unknown()),
+  details: z.record(z.string(), z.unknown()),
   /** Warnings worth a look before posting (no salary, deductions capped…). */
   warnings: z.array(z.string()),
   paid: z.boolean(),
@@ -58,7 +58,7 @@ export const payrollLineSchema = z.object({
 export type PayrollLineDto = z.infer<typeof payrollLineSchema>;
 
 export const payrollRunSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   month: payMonthSchema,
   branchName: z.string().nullable(),
@@ -74,17 +74,17 @@ export const payrollRunSummarySchema = z.object({
 export type PayrollRunSummaryDto = z.infer<typeof payrollRunSummarySchema>;
 
 export const payrollRunSchema = payrollRunSummarySchema.extend({
-  branchId: z.string().uuid().nullable(),
-  departmentId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
+  departmentId: z.guid().nullable(),
   notes: z.string().nullable(),
   postedByName: z.string().nullable(),
   postedAt: z.string().nullable(),
   /** Totals by column. */
-  totals: z.record(z.string()),
+  totals: z.record(z.string(), z.string()),
   lines: z.array(payrollLineSchema),
   payments: z.array(
     z.object({
-      id: z.string().uuid(),
+      id: z.guid(),
       number: z.string(),
       date: isoDate,
       treasuryName: z.string(),
@@ -101,8 +101,8 @@ export const payrollRunSchema = payrollRunSummarySchema.extend({
   reversalReason: z.string().nullable(),
   reversedByName: z.string().nullable(),
   /** The reversed run this one corrects, and the run that corrects this one. */
-  replacesRun: z.object({ id: z.string().uuid(), number: z.string() }).nullable(),
-  replacedByRun: z.object({ id: z.string().uuid(), number: z.string() }).nullable(),
+  replacesRun: z.object({ id: z.guid(), number: z.string() }).nullable(),
+  replacedByRun: z.object({ id: z.guid(), number: z.string() }).nullable(),
   /** Employees left out because another run of the month already has them. */
   skippedEmployees: z.array(z.string()),
 });
@@ -110,8 +110,8 @@ export type PayrollRunDto = z.infer<typeof payrollRunSchema>;
 
 export const createPayrollRunSchema = z.object({
   month: payMonthSchema,
-  branchId: z.string().uuid().nullable().optional(),
-  departmentId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
+  departmentId: z.guid().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 export type CreatePayrollRunDto = z.infer<typeof createPayrollRunSchema>;
@@ -128,9 +128,9 @@ export type UpdatePayrollLineDto = z.infer<typeof updatePayrollLineSchema>;
 
 /** Pay the run's unpaid lines (or some of them) from one treasury. */
 export const payPayrollSchema = z.object({
-  treasuryId: z.string().uuid(),
+  treasuryId: z.guid(),
   date: isoDate,
-  lineIds: z.array(z.string().uuid()).max(5000).optional(),
+  lineIds: z.array(z.guid()).max(5000).optional(),
 });
 export type PayPayrollDto = z.infer<typeof payPayrollSchema>;
 

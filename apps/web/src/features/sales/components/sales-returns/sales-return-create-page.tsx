@@ -114,7 +114,7 @@ function SalesReturnEditor() {
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       deliveryId: params.get('deliveryId') ?? '',
       returnDate: todayIso(),

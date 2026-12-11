@@ -17,7 +17,7 @@ export const inventorySettingsSchema = z.object({
   scaleValueType: scaleValueTypeSchema,
   scaleValueDecimals: z.number().int(),
   /** Unit of a new product when none is chosen — migration 0097. */
-  defaultUnitOfMeasureId: z.string().uuid().nullable(),
+  defaultUnitOfMeasureId: z.guid().nullable(),
   /** A dispatched transfer still «in transit» after this many days is late (migration 0164, W7). */
   transferLateAfterDays: z.number().int(),
   updatedAt: z.coerce.date(),
@@ -35,7 +35,7 @@ export const updateInventorySettingsSchema = z
     scaleItemCodeLength: z.number().int().min(3).max(7),
     scaleValueType: scaleValueTypeSchema,
     scaleValueDecimals: z.number().int().min(0).max(3),
-    defaultUnitOfMeasureId: z.string().uuid().nullable(),
+    defaultUnitOfMeasureId: z.guid().nullable(),
     transferLateAfterDays: z.number().int().min(1).max(60),
   })
   .partial();

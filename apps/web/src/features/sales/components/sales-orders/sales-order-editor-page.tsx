@@ -132,13 +132,13 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
   const formSchema = useMemo(() => {
     const staticSchema = createSalesOrderSchema
       .pick({ notes: true })
-      .extend({ customerId: z.string().uuid({ message: t('sales.salesOrders.customerRequired') }) });
+      .extend({ customerId: z.guid({ message: t('sales.salesOrders.customerRequired') }) });
     if (!definitions) return staticSchema;
     return staticSchema.extend({ customFields: buildCustomFieldsSchema(definitions) });
   }, [definitions, t]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       customerId: order?.customerId ?? new URLSearchParams(window.location.search).get('customerId') ?? '',
       notes: order?.notes ?? '',

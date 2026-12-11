@@ -9,10 +9,10 @@ export const approvalPinSchema = z.string().regex(/^\d{4,6}$/).nullable().option
 
 /** A posted POS sale, as the till lists it (receipts of a shift / lookup for a return). */
 export const posSaleSummarySchema = z.object({
-  salesInvoiceId: z.string().uuid(),
+  salesInvoiceId: z.guid(),
   invoiceNumber: z.string(),
   createdAt: z.coerce.date(),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   customerName: z.string(),
   total: moneySchema,
   tenders: z.array(z.object({ paymentMethod: paymentMethodSchema, amount: moneySchema })),
@@ -23,8 +23,8 @@ export type PosSaleSummaryDto = z.infer<typeof posSaleSummarySchema>;
 
 /** One delivered line of a sale and how much of it can still come back. */
 export const posReturnableLineSchema = z.object({
-  deliveryLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
+  deliveryLineId: z.guid(),
+  productVariantId: z.guid(),
   productName: z.string(),
   sku: z.string().nullable(),
   quantity: z.number(),
@@ -36,27 +36,27 @@ export const posReturnableLineSchema = z.object({
 export type PosReturnableLineDto = z.infer<typeof posReturnableLineSchema>;
 
 export const posSaleForReturnSchema = posSaleSummarySchema.extend({
-  deliveryId: z.string().uuid(),
+  deliveryId: z.guid(),
   lines: z.array(posReturnableLineSchema),
 });
 export type PosSaleForReturnDto = z.infer<typeof posSaleForReturnSchema>;
 
 export const posReturnSchema = z.object({
-  deliveryId: z.string().uuid(),
+  deliveryId: z.guid(),
   lines: z
-    .array(z.object({ deliveryLineId: z.string().uuid(), quantity: z.number().positive(), reason: z.string().max(200).nullable().optional() }))
+    .array(z.object({ deliveryLineId: z.guid(), quantity: z.number().positive(), reason: z.string().max(200).nullable().optional() }))
     .min(1),
   /** Pay the customer back now; null keeps the amount as the customer's credit. */
-  refund: z.object({ paymentMethod: refundMethodSchema, treasuryId: z.string().uuid().nullable().optional() }).nullable(),
+  refund: z.object({ paymentMethod: refundMethodSchema, treasuryId: z.guid().nullable().optional() }).nullable(),
   approvalPin: approvalPinSchema,
   notes: z.string().max(500).nullable().optional(),
 });
 export type PosReturnDto = z.infer<typeof posReturnSchema>;
 
 export const posReturnResultSchema = z.object({
-  salesReturnId: z.string().uuid(),
+  salesReturnId: z.guid(),
   returnNumber: z.string(),
-  creditNoteId: z.string().uuid(),
+  creditNoteId: z.guid(),
   creditNoteNumber: z.string(),
   amount: moneySchema,
   refund: customerRefundSchema.nullable(),
@@ -65,11 +65,11 @@ export type PosReturnResultDto = z.infer<typeof posReturnResultSchema>;
 
 /** A sale parked at the till; `payload` is the till's own cart, restored as-is. */
 export const posHeldCartSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   label: z.string().nullable(),
-  customerId: z.string().uuid().nullable(),
+  customerId: z.guid().nullable(),
   customerName: z.string().nullable(),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   total: moneySchema,
   itemCount: z.number().int(),
   createdByName: z.string().nullable(),
@@ -79,8 +79,8 @@ export type PosHeldCartDto = z.infer<typeof posHeldCartSchema>;
 
 export const holdPosCartSchema = z.object({
   label: z.string().trim().max(80).nullable().optional(),
-  customerId: z.string().uuid().nullable().optional(),
-  payload: z.record(z.unknown()).refine((p) => JSON.stringify(p).length <= 200_000, 'cart too large'),
+  customerId: z.guid().nullable().optional(),
+  payload: z.record(z.string(), z.unknown()).refine((p) => JSON.stringify(p).length <= 200_000, 'cart too large'),
   total: moneySchema,
   itemCount: z.number().int().min(0),
 });
@@ -94,16 +94,16 @@ export const posCashMovementSchema = z.object({
   kind: z.enum(['expense', 'to_treasury', 'from_treasury']),
   amount: positiveMoneySchema,
   /** Expense item — required for 'expense'. */
-  categoryId: z.string().uuid().nullable().optional(),
+  categoryId: z.guid().nullable().optional(),
   /** The safe / bank — required for the two transfers. */
-  otherTreasuryId: z.string().uuid().nullable().optional(),
+  otherTreasuryId: z.guid().nullable().optional(),
   description: z.string().max(300).nullable().optional(),
   approvalPin: approvalPinSchema,
 });
 export type PosCashMovementDto = z.infer<typeof posCashMovementSchema>;
 
 export const posCashMovementRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   voucherNumber: z.string(),
   kind: z.enum(['expense', 'to_treasury', 'from_treasury']),
   status: z.enum(['posted', 'cancelled']),

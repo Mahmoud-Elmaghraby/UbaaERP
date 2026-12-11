@@ -45,11 +45,11 @@ export interface PageDto<T> {
 /** The filters every server-paged document list takes (phase 3): status tab, party, document dates, branch, search. */
 export const documentPageQuerySchema = pageQuerySchema.extend({
   status: z.string().max(40).optional(),
-  customerId: z.string().uuid().optional(),
-  supplierId: z.string().uuid().optional(),
+  customerId: z.guid().optional(),
+  supplierId: z.guid().optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
 });
 export type DocumentPageQueryDto = z.infer<typeof documentPageQuerySchema>;
 
@@ -64,6 +64,6 @@ export interface DocumentPageDto<T> extends PageDto<T> {
 
 /** The products list (gap #59): the document-list filters plus a category (its sub-categories included). */
 export const productPageQuerySchema = documentPageQuerySchema.extend({
-  categoryId: z.string().uuid().optional(),
+  categoryId: z.guid().optional(),
 });
 export type ProductPageQueryDto = z.infer<typeof productPageQuerySchema>;

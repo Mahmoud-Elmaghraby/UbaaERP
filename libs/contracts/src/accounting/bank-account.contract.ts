@@ -5,18 +5,18 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected an ISO date (Y
 
 /** Bank account (CLAUDE.md §10 — step 5, Accounting, Stage 5). See migration 0058's own comment. */
 export const bankAccountSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   bankName: z.string().min(1),
   accountNumber: z.string().min(1),
   iban: z.string().nullable(),
   currency: z.string().regex(/^[A-Z]{3}$/, 'currency must be a three-letter ISO 4217 code'),
-  chartOfAccountId: z.string().uuid(),
+  chartOfAccountId: z.guid(),
   openingBalance: moneySchema,
   openingBalanceDate: isoDate.nullable(),
   isActive: z.boolean(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -24,7 +24,7 @@ export type BankAccountDto = z.infer<typeof bankAccountSchema>;
 
 /** Active bank account as the receipt / payment forms list it (GET /bank-accounts/lookup). */
 export const bankAccountLookupSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   bankName: z.string(),
   currency: z.string(),
@@ -37,14 +37,14 @@ export const createBankAccountSchema = z.object({
   accountNumber: z.string().min(1),
   iban: z.string().nullable().optional(),
   currency: z.string().regex(/^[A-Z]{3}$/, 'currency must be a three-letter ISO 4217 code'),
-  chartOfAccountId: z.string().uuid(),
+  chartOfAccountId: z.guid(),
   openingBalanceMinorUnits: z
     .string()
     .regex(/^\d+$/, 'openingBalanceMinorUnits must be a non-negative integer string')
     .optional(),
   openingBalanceDate: isoDate.nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateBankAccountDto = z.infer<typeof createBankAccountSchema>;
 
@@ -58,13 +58,13 @@ export const updateBankAccountSchema = z.object({
   iban: z.string().nullable().optional(),
   isActive: z.boolean().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type UpdateBankAccountDto = z.infer<typeof updateBankAccountSchema>;
 
 export const bankAccountRegisterLineSchema = z.object({
-  id: z.string().uuid(),
-  journalEntryId: z.string().uuid(),
+  id: z.guid(),
+  journalEntryId: z.guid(),
   entryNumber: z.string(),
   entryDate: isoDate,
   description: z.string().nullable(),
@@ -77,7 +77,7 @@ export const bankAccountRegisterLineSchema = z.object({
 export type BankAccountRegisterLineDto = z.infer<typeof bankAccountRegisterLineSchema>;
 
 export const bankAccountRegisterSchema = z.object({
-  bankAccountId: z.string().uuid(),
+  bankAccountId: z.guid(),
   fromDate: isoDate.nullable(),
   toDate: isoDate.nullable(),
   openingBalance: moneySchema,

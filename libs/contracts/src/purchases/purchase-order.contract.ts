@@ -12,10 +12,10 @@ export const purchaseOrderStatusSchema = z.enum([
 export type PurchaseOrderStatusDto = z.infer<typeof purchaseOrderStatusSchema>;
 
 export const purchaseOrderLineSchema = z.object({
-  id: z.string().uuid(),
-  purchaseOrderId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  purchaseOrderId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantity: z.number().positive(),
   unitPrice: moneySchema,
@@ -28,15 +28,15 @@ export type PurchaseOrderLineDto = z.infer<typeof purchaseOrderLineSchema>;
 
 export const purchaseOrderSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   poNumber: z.string().min(1),
-  supplierId: z.string().uuid(),
-  sourceQuotationId: z.string().uuid().nullable(),
+  supplierId: z.guid(),
+  sourceQuotationId: z.guid().nullable(),
   status: purchaseOrderStatusSchema,
   expectedDeliveryDate: z.string().nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59). */
@@ -58,9 +58,9 @@ export const purchaseOrderWithLinesSchema = purchaseOrderSchema.extend({
 export type PurchaseOrderWithLinesDto = z.infer<typeof purchaseOrderWithLinesSchema>;
 
 export const createPurchaseOrderLineSchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Line unit (carton, sack…); omitted/null = the product's base unit. */
-  unitOfMeasureId: z.string().uuid().nullable().optional(),
+  unitOfMeasureId: z.guid().nullable().optional(),
   quantity: z.number().positive(),
   unitPrice: moneySchema,
   notes: z.string().nullable().optional(),
@@ -68,19 +68,19 @@ export const createPurchaseOrderLineSchema = z.object({
 export type CreatePurchaseOrderLineDto = z.infer<typeof createPurchaseOrderLineSchema>;
 
 export const createPurchaseOrderSchema = z.object({
-  sourceQuotationId: z.string().uuid().nullable().optional(),
-  supplierId: z.string().uuid().optional(),
+  sourceQuotationId: z.guid().nullable().optional(),
+  supplierId: z.guid().optional(),
   lines: z.array(createPurchaseOrderLineSchema).min(1).optional(),
   expectedDeliveryDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 }).merge(createDiscountableSchema);
 export type CreatePurchaseOrderDto = z.infer<typeof createPurchaseOrderSchema>;
 
 export const updatePurchaseOrderSchema = z.object({
   expectedDeliveryDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   lines: z.array(createPurchaseOrderLineSchema).min(1).optional(),
 }).merge(createDiscountableSchema);
 export type UpdatePurchaseOrderDto = z.infer<typeof updatePurchaseOrderSchema>;

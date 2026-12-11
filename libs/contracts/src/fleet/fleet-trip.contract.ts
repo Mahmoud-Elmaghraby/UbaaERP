@@ -17,8 +17,8 @@ export const tripDeliveryResultSchema = z.enum(['pending', 'delivered', 'returne
 export type TripDeliveryResultDto = z.infer<typeof tripDeliveryResultSchema>;
 
 export const tripDeliverySchema = z.object({
-  id: z.string().uuid(),
-  deliveryId: z.string().uuid(),
+  id: z.guid(),
+  deliveryId: z.guid(),
   deliveryNumber: z.string(),
   deliveryDate: isoDate.nullable(),
   salesOrderNumber: z.string().nullable(),
@@ -34,18 +34,18 @@ export const tripDeliverySchema = z.object({
 export type TripDeliveryDto = z.infer<typeof tripDeliverySchema>;
 
 export const vehicleTripSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehicleCode: z.string(),
   vehiclePlate: z.string(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   tripDate: isoDate,
-  driverEmployeeId: z.string().uuid().nullable(),
+  driverEmployeeId: z.guid().nullable(),
   driverName: z.string(),
-  helperEmployeeId: z.string().uuid().nullable(),
+  helperEmployeeId: z.guid().nullable(),
   helperName: z.string().nullable(),
-  salesRepId: z.string().uuid().nullable(),
+  salesRepId: z.guid().nullable(),
   salesRepName: z.string().nullable(),
   route: z.string().nullable(),
   purpose: z.string().nullable(),
@@ -69,23 +69,23 @@ export type VehicleTripDto = z.infer<typeof vehicleTripSchema>;
 
 const tripPeople = {
   /** An employee (HR), else just a name; omitted on create = the vehicle's current driver. */
-  driverEmployeeId: z.string().uuid().nullable().optional(),
+  driverEmployeeId: z.guid().nullable().optional(),
   driverName: optionalText(200),
-  helperEmployeeId: z.string().uuid().nullable().optional(),
+  helperEmployeeId: z.guid().nullable().optional(),
   helperName: optionalText(200),
   /** Omitted on create = the rep whose van this vehicle is (if any). */
-  salesRepId: z.string().uuid().nullable().optional(),
+  salesRepId: z.guid().nullable().optional(),
   route: optionalText(300),
   purpose: optionalText(300),
   notes: optionalText(2000),
 };
 
 export const createVehicleTripSchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   tripDate: isoDate,
   ...tripPeople,
   /** Confirmed delivery notes to load, in this order (needs deliveries on). */
-  deliveryIds: z.array(z.string().uuid()).max(200).optional(),
+  deliveryIds: z.array(z.guid()).max(200).optional(),
 });
 export type CreateVehicleTripDto = z.infer<typeof createVehicleTripSchema>;
 
@@ -111,12 +111,12 @@ export const tripReturnSchema = z.object({
   inAt: z.coerce.date().optional(),
   odometerIn: odometerValue.nullable().optional(),
   /** Marks given with the return (every delivery must end delivered or returned). */
-  results: z.array(markTripDeliverySchema.extend({ deliveryId: z.string().uuid() })).max(200).optional(),
+  results: z.array(markTripDeliverySchema.extend({ deliveryId: z.guid() })).max(200).optional(),
   notes: optionalText(2000),
 });
 export type TripReturnDto = z.infer<typeof tripReturnSchema>;
 
-export const tripDeliveriesSchema = z.object({ deliveryIds: z.array(z.string().uuid()).min(1).max(200) });
+export const tripDeliveriesSchema = z.object({ deliveryIds: z.array(z.guid()).min(1).max(200) });
 export type TripDeliveriesDto = z.infer<typeof tripDeliveriesSchema>;
 
 export const cancelTripSchema = z.object({ reason: z.string().trim().min(1).max(500) });
@@ -127,9 +127,9 @@ export type CancelTripDto = z.infer<typeof cancelTripSchema>;
  * (`fromDate` / `toDate`), branch, search by number / plate / driver / route / rep. Without: the plain list.
  */
 export const vehicleTripQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
   status: vehicleTripStatusSchema.optional(),
-  driverEmployeeId: z.string().uuid().optional(),
+  driverEmployeeId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
 });
@@ -137,13 +137,13 @@ export type VehicleTripQueryDto = z.infer<typeof vehicleTripQuerySchema>;
 
 /** Confirmed delivery notes of the vehicle's branch that can still be loaded on a trip. */
 export const tripDeliveryCandidateQuerySchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   search: z.string().trim().max(100).optional(),
 });
 export type TripDeliveryCandidateQueryDto = z.infer<typeof tripDeliveryCandidateQuerySchema>;
 
 export const tripDeliveryCandidateSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   deliveryDate: isoDate.nullable(),
   salesOrderNumber: z.string().nullable(),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { warehouseLocationSchema } from './warehouse-location.contract';
 
 /** Migration 0158: a plain warehouse or a sales rep's van. */
@@ -6,16 +7,16 @@ export const warehouseKindSchema = z.enum(['standard', 'van']);
 export type WarehouseKindDto = z.infer<typeof warehouseKindSchema>;
 
 export const warehouseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   code: z.string().min(1),
   address: z.string().nullable(),
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   isActive: z.boolean(),
   kind: warehouseKindSchema.default('standard'),
   /** A van's default source warehouse for load requests. */
-  loadFromWarehouseId: z.string().uuid().nullable().default(null),
-  customFields: z.record(z.unknown()),
+  loadFromWarehouseId: z.guid().nullable().default(null),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -30,13 +31,13 @@ export const createWarehouseSchema = z.object({
   name: z.string().min(1),
   code: z.string().min(1),
   address: z.string().nullable().optional(),
-  branchId: z.string().uuid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
   kind: warehouseKindSchema.optional(),
-  loadFromWarehouseId: z.string().uuid().nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  loadFromWarehouseId: z.guid().nullable().optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateWarehouseDto = z.infer<typeof createWarehouseSchema>;
 
-export const updateWarehouseSchema = createWarehouseSchema.partial();
+export const updateWarehouseSchema = updateOf(createWarehouseSchema.partial());
 export type UpdateWarehouseDto = z.infer<typeof updateWarehouseSchema>;

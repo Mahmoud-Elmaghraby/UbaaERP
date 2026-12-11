@@ -18,12 +18,12 @@ export const amortisationLineStatusSchema = z.enum(['scheduled', 'due', 'failed'
 export type AmortisationLineStatusDto = z.infer<typeof amortisationLineStatusSchema>;
 
 export const amortisationLineSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   lineNo: z.number().int().positive(),
   periodEnd: isoDate,
   amountMinorUnits: minor,
   status: amortisationLineStatusSchema,
-  journalEntryId: z.string().uuid().nullable(),
+  journalEntryId: z.guid().nullable(),
   journalEntryNumber: z.string().nullable(),
   postedAt: z.string().nullable(),
   lastError: z.string().nullable(),
@@ -31,17 +31,17 @@ export const amortisationLineSchema = z.object({
 export type AmortisationLineDto = z.infer<typeof amortisationLineSchema>;
 
 export const amortisationScheduleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: amortisationKindSchema,
   name: z.string(),
   totalMinorUnits: minor,
   /** First day of the first month released. */
   startMonth: isoDate,
   months: z.number().int().positive(),
-  balanceAccountId: z.string().uuid(),
-  pnlAccountId: z.string().uuid(),
-  costCenterId: z.string().uuid().nullable(),
-  branchId: z.string().uuid().nullable(),
+  balanceAccountId: z.guid(),
+  pnlAccountId: z.guid(),
+  costCenterId: z.guid().nullable(),
+  branchId: z.guid().nullable(),
   status: amortisationStatusSchema,
   notes: z.string().nullable(),
   /** Sum of the months already released (an entry exists). */
@@ -62,10 +62,10 @@ export const saveAmortisationScheduleSchema = z.object({
   /** Any date in the first month; stored as that month's first day. */
   startMonth: isoDate,
   months: z.number().int().min(1).max(600),
-  balanceAccountId: z.string().uuid(),
-  pnlAccountId: z.string().uuid(),
-  costCenterId: z.string().uuid().nullable().optional(),
-  branchId: z.string().uuid().nullable().optional(),
+  balanceAccountId: z.guid(),
+  pnlAccountId: z.guid(),
+  costCenterId: z.guid().nullable().optional(),
+  branchId: z.guid().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 export type SaveAmortisationScheduleDto = z.infer<typeof saveAmortisationScheduleSchema>;
@@ -75,7 +75,7 @@ export const amortisationRunResultSchema = z.object({
   totalMinorUnits: minor,
   failed: z.array(
     z.object({
-      scheduleId: z.string().uuid(),
+      scheduleId: z.guid(),
       scheduleName: z.string(),
       periodEnd: isoDate,
       error: z.string(),

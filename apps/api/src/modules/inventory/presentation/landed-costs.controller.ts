@@ -98,7 +98,7 @@ export class LandedCostsController {
   @Get('source-lines')
   async sourceLines(
     @CurrentTenantSchema() schema: string,
-    @Query('purchaseInvoiceId', new ZodValidationPipe(z.string().uuid().optional())) purchaseInvoiceId?: string,
+    @Query('purchaseInvoiceId', new ZodValidationPipe(z.guid().optional())) purchaseInvoiceId?: string,
   ): Promise<LandedCostSourceLineDto[]> {
     const db = this.connections.getClient(schema);
     const lines = await this.service.sourceLines(db, { purchaseInvoiceId });
@@ -158,7 +158,7 @@ export class LandedCostsController {
   async void(
     @CurrentTenantSchema() schema: string,
     @CurrentUser() user: JwtAccessPayload,
-    @Param('id', new ZodValidationPipe(z.string().uuid())) id: string,
+    @Param('id', new ZodValidationPipe(z.guid())) id: string,
     @Body(new ZodValidationPipe(voidLandedCostSchema)) body: VoidLandedCostDto,
   ): Promise<LandedCostDto> {
     const db = this.connections.getClient(schema);

@@ -57,8 +57,7 @@ describe('Ledger integrity: GRNI and documents without an entry (e2e)', () => {
     const report = async () => (await request(server).get('/ledger-integrity').set(...auth).expect(200)).body as LedgerIntegrityReportDto;
     const grniDifference = (r: LedgerIntegrityReportDto) => BigInt(r.rows.find((row) => row.key === 'grni')?.differenceMinorUnits ?? '0');
 
-    const before = await report();
-    expect(Array.isArray(before.unpostedDocuments)).toBe(true);
+    expect(Array.isArray((await report()).unpostedDocuments)).toBe(true);
 
     const supplier = await request(server).post('/suppliers').set(...auth).send({ name: `مورد فحص ${s}`, defaultCurrency: 'EGP' }).expect(201);
     const goods = (await request(server).post('/products').set(...auth).send({ code: `INT-${s}`, name: `صنف فحص ${s}` }).expect(201)).body.variants[0]
@@ -81,31 +80,42 @@ describe('Ledger integrity: GRNI and documents without an entry (e2e)', () => {
       () => db.selectFrom('journal_entries').selectAll().where('source_reference_type', '=', 'purchase_invoice').where('source_reference_id', '=', id).executeTakeFirst(),
       'the purchase invoice entry',
     );
-    // The receipt credits GRNI, the invoice clears it: once both are in, GRNI is where it was.
-    await waitFor(async () => (grniDifference(await report()) === grniDifference(before) ? true : undefined), 'GRNI netting out');
     expect((await report()).unpostedDocuments.some((d) => d.documentId === id)).toBe(false);
 
-    // The invoice's entry goes missing.
+    // The invoice's entry goes missing, then comes back. Other suites post purchases at the same time
+    // and move the company-wide GRNI row, so the effect is read as missing-vs-restored, taken back to
+    // back, and retried if another suite moved GRNI in between.
     const lines = await db.selectFrom('journal_entry_lines').selectAll().where('journal_entry_id', '=', entry.id).execute();
-    await db.deleteFrom('journal_entry_lines').where('journal_entry_id', '=', entry.id).execute();
-    await db.deleteFrom('journal_entries').where('id', '=', entry.id).execute();
-    try {
-      const after = await report();
-      // GRNI keeps the receipt's 100.00 credit with nothing billed against it in the books.
-      expect(grniDifference(after) - grniDifference(before)).toBe(10_000n);
-      expect(after.rows.find((row) => row.key === 'grni')?.subledgerMinorUnits).toBe(before.rows.find((row) => row.key === 'grni')?.subledgerMinorUnits);
-      expect(after.unpostedDocuments.find((d) => d.documentId === id)).toEqual({
-        documentType: 'purchase_invoice',
-        documentId: id,
-        number: posted.body.invoiceNumber,
-        date: '2026-12-11',
-        outboxStatus: 'processed',
-        outboxError: null,
-      });
-    } finally {
+    const remove = async () => {
+      await db.deleteFrom('journal_entry_lines').where('journal_entry_id', '=', entry.id).execute();
+      await db.deleteFrom('journal_entries').where('id', '=', entry.id).execute();
+    };
+    const restore = async () => {
       await db.insertInto('journal_entries').values(entry).execute();
       if (lines.length) await db.insertInto('journal_entry_lines').values(lines).execute();
+    };
+    let effect = '';
+    let missing: LedgerIntegrityReportDto | undefined;
+    for (let attempt = 0; attempt < 5 && effect !== '10000'; attempt += 1) {
+      await remove();
+      try {
+        missing = await report();
+      } finally {
+        await restore();
+      }
+      const restored = await report();
+      effect = (grniDifference(missing) - grniDifference(restored)).toString();
     }
-    expect(grniDifference(await report())).toBe(grniDifference(before));
+    // GRNI keeps the receipt's 100.00 credit with nothing billed against it in the books.
+    expect(effect).toBe('10000');
+    expect(missing!.unpostedDocuments.find((d) => d.documentId === id)).toEqual({
+      documentType: 'purchase_invoice',
+      documentId: id,
+      number: posted.body.invoiceNumber,
+      date: '2026-12-11',
+      outboxStatus: 'processed',
+      outboxError: null,
+    });
+    expect((await report()).unpostedDocuments.some((d) => d.documentId === id)).toBe(false);
   });
 });

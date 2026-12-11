@@ -63,7 +63,7 @@ export function OpenSessionForm() {
   const openSession = useOpenPosSession();
 
   const formSchema = z.object({
-    warehouseId: z.string().uuid(),
+    warehouseId: z.guid(),
     openingCashAmount: z.string().min(1),
     currency: z.string().length(3),
     notes: z.string().optional(),

@@ -105,7 +105,7 @@ function RequisitionEditor({ requisition }: { requisition: PurchaseRequisitionWi
   }, [definitions, requisition]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       branchId: requisition?.branchId ?? null,
       neededByDate: requisition?.neededByDate ?? '',

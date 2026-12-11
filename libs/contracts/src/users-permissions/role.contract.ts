@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const roleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   isSystem: z.boolean(),
   permissionKeys: z.array(z.string()),

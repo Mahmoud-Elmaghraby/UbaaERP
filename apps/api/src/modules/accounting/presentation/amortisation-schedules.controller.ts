@@ -19,7 +19,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { AmortisationSchedulesService } from '../application/services/amortisation-schedules.service';
 import { AuditChanges } from '../../../shared/audit/audit-changes.interceptor';
 
-const postDueSchema = z.object({ scheduleId: z.string().uuid().optional() });
+const postDueSchema = z.object({ scheduleId: z.guid().optional() });
 
 /** مصروفات مقدمة وإيرادات مؤجلة. */
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanFeatureGuard)

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { moneySchema } from '../inventory/money.contract';
 import { fleetPaymentMethodSchema } from './fleet-cost.contract';
 import { documentPageQuerySchema } from '../common/paging.contract';
@@ -24,13 +25,13 @@ export const vehicleOwnershipSchema = z.enum(['owned', 'rented']);
 export type VehicleOwnershipDto = z.infer<typeof vehicleOwnershipSchema>;
 
 export const vehicleCurrentDriverSchema = z.object({
-  employeeId: z.string().uuid().nullable(),
+  employeeId: z.guid().nullable(),
   name: z.string(),
   fromDate: isoDate,
 });
 
 export const vehicleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   plateNumber: z.string(),
   vehicleType: vehicleTypeSchema,
@@ -42,24 +43,24 @@ export const vehicleSchema = z.object({
   engineNumber: z.string().nullable(),
   fuelType: vehicleFuelTypeSchema,
   tankCapacityLiters: z.number().nullable(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   branchName: z.string(),
   status: vehicleStatusSchema,
   ownership: vehicleOwnershipSchema,
-  fixedAssetId: z.string().uuid().nullable(),
+  fixedAssetId: z.guid().nullable(),
   fixedAssetName: z.string().nullable(),
   /** The rep's van warehouse this vehicle is (migration 0158), and the rep holding it. */
-  warehouseId: z.string().uuid().nullable(),
+  warehouseId: z.guid().nullable(),
   warehouseName: z.string().nullable(),
   vanRepName: z.string().nullable(),
-  costCenterId: z.string().uuid(),
+  costCenterId: z.guid(),
   costCenterCode: z.string(),
   acquisitionDate: isoDate.nullable(),
   odometer: z.number(),
   odometerDate: isoDate.nullable(),
   driver: vehicleCurrentDriverSchema.nullable(),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   /** Open alerts of this vehicle (expired / due renewals and maintenance). */
   alertCount: z.number().int(),
   createdAt: z.coerce.date(),
@@ -78,14 +79,14 @@ const vehicleFields = {
   engineNumber: optionalText(60),
   fuelType: vehicleFuelTypeSchema.default('petrol'),
   tankCapacityLiters: z.number().positive().max(10_000).nullable().optional(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   status: vehicleStatusSchema.default('active'),
   ownership: vehicleOwnershipSchema.default('owned'),
-  fixedAssetId: z.string().uuid().nullable().optional(),
-  warehouseId: z.string().uuid().nullable().optional(),
+  fixedAssetId: z.guid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   acquisitionDate: isoDate.nullable().optional(),
   notes: optionalText(2000),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 };
 
 export const createVehicleSchema = z.object({
@@ -95,12 +96,12 @@ export const createVehicleSchema = z.object({
   /** The reading when the vehicle enters the file (the odometer log's first row). */
   odometer: odometerValue.optional(),
   /** The first driver (optional). */
-  driverEmployeeId: z.string().uuid().nullable().optional(),
+  driverEmployeeId: z.guid().nullable().optional(),
   driverName: optionalText(120),
 });
 export type CreateVehicleDto = z.infer<typeof createVehicleSchema>;
 
-export const updateVehicleSchema = z
+export const updateVehicleSchema = updateOf(z
   .object({
     plateNumber: vehicleFields.plateNumber,
     vehicleType: vehicleTypeSchema,
@@ -112,7 +113,7 @@ export const updateVehicleSchema = z
     engineNumber: vehicleFields.engineNumber,
     fuelType: vehicleFuelTypeSchema,
     tankCapacityLiters: vehicleFields.tankCapacityLiters,
-    branchId: z.string().uuid(),
+    branchId: z.guid(),
     status: vehicleStatusSchema,
     ownership: vehicleOwnershipSchema,
     fixedAssetId: vehicleFields.fixedAssetId,
@@ -121,12 +122,12 @@ export const updateVehicleSchema = z
     notes: vehicleFields.notes,
     customFields: vehicleFields.customFields,
   })
-  .partial();
+  .partial());
 export type UpdateVehicleDto = z.infer<typeof updateVehicleSchema>;
 
 export const vehicleListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   status: vehicleStatusSchema.optional(),
   /** Default: everything but retired vehicles. */
   includeRetired: z.coerce.boolean().optional(),
@@ -136,9 +137,9 @@ export type VehicleListQueryDto = z.infer<typeof vehicleListQuerySchema>;
 // ── drivers ──────────────────────────────────────────────────────────────────
 
 export const vehicleDriverSchema = z.object({
-  id: z.string().uuid(),
-  vehicleId: z.string().uuid(),
-  employeeId: z.string().uuid().nullable(),
+  id: z.guid(),
+  vehicleId: z.guid(),
+  employeeId: z.guid().nullable(),
   driverName: z.string(),
   fromDate: isoDate,
   toDate: isoDate.nullable(),
@@ -151,7 +152,7 @@ export type VehicleDriverDto = z.infer<typeof vehicleDriverSchema>;
  * an employee nor a name — just end the current assignment on `fromDate`.
  */
 export const assignVehicleDriverSchema = z.object({
-  employeeId: z.string().uuid().nullable().optional(),
+  employeeId: z.guid().nullable().optional(),
   driverName: optionalText(120),
   fromDate: isoDate,
   notes: optionalText(500),
@@ -167,10 +168,10 @@ export const vehicleDocumentStatusSchema = z.enum(['valid', 'due_soon', 'expired
 export type VehicleDocumentStatusDto = z.infer<typeof vehicleDocumentStatusSchema>;
 
 export const vehicleDocumentSchema = z.object({
-  id: z.string().uuid(),
-  vehicleId: z.string().uuid().nullable(),
+  id: z.guid(),
+  vehicleId: z.guid().nullable(),
   vehiclePlate: z.string().nullable(),
-  employeeId: z.string().uuid().nullable(),
+  employeeId: z.guid().nullable(),
   /** The employee's name, else the free-text holder. */
   holderName: z.string().nullable(),
   kind: vehicleDocumentKindSchema,
@@ -181,7 +182,7 @@ export const vehicleDocumentSchema = z.object({
   expiryDate: isoDate,
   remindDays: z.number().int(),
   notes: z.string().nullable(),
-  renewedById: z.string().uuid().nullable(),
+  renewedById: z.guid().nullable(),
   status: vehicleDocumentStatusSchema,
   /** Days to expiry (negative once expired). */
   daysLeft: z.number().int(),
@@ -189,9 +190,9 @@ export const vehicleDocumentSchema = z.object({
   /** Migration 0161: what the renewal cost and how it was paid (cost null = none entered). */
   cost: moneySchema.nullable(),
   paymentMethod: fleetPaymentMethodSchema,
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   treasuryName: z.string().nullable(),
-  supplierId: z.string().uuid().nullable(),
+  supplierId: z.guid().nullable(),
   supplierName: z.string().nullable(),
   paidDate: isoDate.nullable(),
   /** Set once the payment was voided (its mirror entry posted); the row itself stays. */
@@ -217,15 +218,15 @@ const documentFields = {
 const documentPaymentFields = {
   costMinorUnits: nonNegativeMinor.default('0'),
   paymentMethod: fleetPaymentMethodSchema.default('none'),
-  treasuryId: z.string().uuid().nullable().optional(),
-  supplierId: z.string().uuid().nullable().optional(),
+  treasuryId: z.guid().nullable().optional(),
+  supplierId: z.guid().nullable().optional(),
   /** Default: the start date, else today. */
   paidDate: isoDate.nullable().optional(),
 };
 
 export const createVehicleDocumentSchema = z.object({
-  vehicleId: z.string().uuid().nullable().optional(),
-  employeeId: z.string().uuid().nullable().optional(),
+  vehicleId: z.guid().nullable().optional(),
+  employeeId: z.guid().nullable().optional(),
   holderName: optionalText(120),
   kind: vehicleDocumentKindSchema,
   ...documentFields,
@@ -233,9 +234,9 @@ export const createVehicleDocumentSchema = z.object({
 });
 export type CreateVehicleDocumentDto = z.infer<typeof createVehicleDocumentSchema>;
 
-export const updateVehicleDocumentSchema = z
+export const updateVehicleDocumentSchema = updateOf(z
   .object({ ...documentFields, remindDays: z.number().int().min(0).max(365) })
-  .partial();
+  .partial());
 export type UpdateVehicleDocumentDto = z.infer<typeof updateVehicleDocumentSchema>;
 
 /** Renewing: a new row for the same vehicle / holder / kind, the old one is marked renewed. */
@@ -248,7 +249,7 @@ export type RenewVehicleDocumentDto = z.infer<typeof renewVehicleDocumentSchema>
  * number / plate / holder / issuer. Without: the plain list.
  */
 export const vehicleDocumentQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
   kind: vehicleDocumentKindSchema.optional(),
   /** Default: current rows only (not renewed). */
   includeRenewed: z.coerce.boolean().optional(),
@@ -261,12 +262,12 @@ export type VehicleDocumentQueryDto = z.infer<typeof vehicleDocumentQuerySchema>
 
 export const vehicleOdometerSourceSchema = z.enum(['manual', 'service', 'fuel', 'trip']);
 export const vehicleOdometerReadingSchema = z.object({
-  id: z.string().uuid(),
-  vehicleId: z.string().uuid(),
+  id: z.guid(),
+  vehicleId: z.guid(),
   readingDate: isoDate,
   reading: z.number(),
   source: vehicleOdometerSourceSchema,
-  sourceId: z.string().uuid().nullable(),
+  sourceId: z.guid().nullable(),
   notes: z.string().nullable(),
   createdAt: z.coerce.date(),
 });
@@ -289,7 +290,7 @@ export type VehicleOdometerQueryDto = z.infer<typeof vehicleOdometerQuerySchema>
 // ── maintenance types and plans ──────────────────────────────────────────────
 
 export const vehicleServiceTypeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   intervalKm: z.number().int().nullable(),
   intervalMonths: z.number().int().nullable(),
@@ -303,7 +304,7 @@ export const createVehicleServiceTypeSchema = z.object({
   intervalMonths: z.number().int().min(1).max(120).nullable().optional(),
 });
 export type CreateVehicleServiceTypeDto = z.infer<typeof createVehicleServiceTypeSchema>;
-export const updateVehicleServiceTypeSchema = createVehicleServiceTypeSchema.extend({ isActive: z.boolean() }).partial();
+export const updateVehicleServiceTypeSchema = updateOf(createVehicleServiceTypeSchema.extend({ isActive: z.boolean() }).partial());
 export type UpdateVehicleServiceTypeDto = z.infer<typeof updateVehicleServiceTypeSchema>;
 
 /** ok → due_soon (inside the remind-before km / days) → overdue; unknown = no baseline to count from. */
@@ -311,10 +312,10 @@ export const vehicleServiceDueStatusSchema = z.enum(['ok', 'due_soon', 'overdue'
 export type VehicleServiceDueStatusDto = z.infer<typeof vehicleServiceDueStatusSchema>;
 
 export const vehicleServicePlanSchema = z.object({
-  id: z.string().uuid(),
-  vehicleId: z.string().uuid(),
+  id: z.guid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
-  serviceTypeId: z.string().uuid(),
+  serviceTypeId: z.guid(),
   serviceTypeName: z.string(),
   intervalKm: z.number().int().nullable(),
   intervalMonths: z.number().int().nullable(),
@@ -344,7 +345,7 @@ const planFields = {
   baselineOdometer: odometerValue.nullable().optional(),
 };
 /** Interval km / months left out = the service type's default. */
-export const createVehicleServicePlanSchema = z.object({ serviceTypeId: z.string().uuid(), ...planFields });
+export const createVehicleServicePlanSchema = z.object({ serviceTypeId: z.guid(), ...planFields });
 export type CreateVehicleServicePlanDto = z.infer<typeof createVehicleServicePlanSchema>;
 export const updateVehicleServicePlanSchema = z.object({ ...planFields, isActive: z.boolean().optional() });
 export type UpdateVehicleServicePlanDto = z.infer<typeof updateVehicleServicePlanSchema>;
@@ -352,8 +353,8 @@ export type UpdateVehicleServicePlanDto = z.infer<typeof updateVehicleServicePla
 // ── maintenance log (MS-) ────────────────────────────────────────────────────
 
 export const vehicleServiceItemSchema = z.object({
-  id: z.string().uuid(),
-  serviceTypeId: z.string().uuid().nullable(),
+  id: z.guid(),
+  serviceTypeId: z.guid().nullable(),
   serviceTypeName: z.string().nullable(),
   description: z.string().nullable(),
   amount: moneySchema,
@@ -361,15 +362,15 @@ export const vehicleServiceItemSchema = z.object({
 export type VehicleServiceItemDto = z.infer<typeof vehicleServiceItemSchema>;
 
 export const vehicleServiceRecordSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
-  branchId: z.string().uuid().nullable(),
+  branchId: z.guid().nullable(),
   serviceDate: isoDate,
   odometer: z.number().nullable(),
   vendorName: z.string().nullable(),
-  supplierId: z.string().uuid().nullable(),
+  supplierId: z.guid().nullable(),
   supplierName: z.string().nullable(),
   total: moneySchema,
   status: z.enum(['done', 'voided']),
@@ -380,27 +381,27 @@ export const vehicleServiceRecordSchema = z.object({
   voidedAt: z.coerce.date().nullable(),
   /** Migration 0161: how it was paid — 'supplier' = on the account of the record's supplier. */
   paymentMethod: fleetPaymentMethodSchema,
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   treasuryName: z.string().nullable(),
   voidDate: isoDate.nullable(),
 });
 export type VehicleServiceRecordDto = z.infer<typeof vehicleServiceRecordSchema>;
 
 export const createVehicleServiceRecordSchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   serviceDate: isoDate,
   odometer: odometerValue.nullable().optional(),
   vendorName: optionalText(120),
-  supplierId: z.string().uuid().nullable().optional(),
+  supplierId: z.guid().nullable().optional(),
   notes: optionalText(2000),
   /** Migration 0161: 'treasury' needs treasuryId, 'supplier' needs supplierId (and a total above zero). */
   paymentMethod: fleetPaymentMethodSchema.default('none'),
-  treasuryId: z.string().uuid().nullable().optional(),
+  treasuryId: z.guid().nullable().optional(),
   items: z
     .array(
       z
         .object({
-          serviceTypeId: z.string().uuid().nullable().optional(),
+          serviceTypeId: z.guid().nullable().optional(),
           description: optionalText(300),
           amountMinorUnits: nonNegativeMinor.default('0'),
         })
@@ -424,7 +425,7 @@ export type VoidVehicleServiceRecordDto = z.infer<typeof voidVehicleServiceRecor
  * Without: the plain list.
  */
 export const vehicleServiceRecordQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
   includeVoided: z.coerce.boolean().optional(),
@@ -438,10 +439,10 @@ export type FleetAlertKindDto = z.infer<typeof fleetAlertKindSchema>;
 
 export const fleetAlertSchema = z.object({
   kind: fleetAlertKindSchema,
-  vehicleId: z.string().uuid().nullable(),
+  vehicleId: z.guid().nullable(),
   vehiclePlate: z.string().nullable(),
   /** The renewal row or the maintenance plan. */
-  refId: z.string().uuid(),
+  refId: z.guid(),
   /** A document's kind / title, or the service type. */
   documentKind: vehicleDocumentKindSchema.nullable(),
   title: z.string(),
@@ -455,10 +456,10 @@ export type FleetAlertDto = z.infer<typeof fleetAlertSchema>;
 
 export const fleetOptionsSchema = z.object({
   /** Active employees — possible drivers (read here so fleet works without the HR permission). */
-  employees: z.array(z.object({ id: z.string().uuid(), code: z.string(), name: z.string() })),
+  employees: z.array(z.object({ id: z.guid(), code: z.string(), name: z.string() })),
   /** Van warehouses (migration 0158) not yet linked to another vehicle. */
-  vanWarehouses: z.array(z.object({ id: z.string().uuid(), name: z.string(), repName: z.string().nullable(), vehicleId: z.string().uuid().nullable() })),
+  vanWarehouses: z.array(z.object({ id: z.guid(), name: z.string(), repName: z.string().nullable(), vehicleId: z.guid().nullable() })),
   /** Fixed assets not yet linked to another vehicle. */
-  fixedAssets: z.array(z.object({ id: z.string().uuid(), code: z.string(), name: z.string(), vehicleId: z.string().uuid().nullable() })),
+  fixedAssets: z.array(z.object({ id: z.guid(), code: z.string(), name: z.string(), vehicleId: z.guid().nullable() })),
 });
 export type FleetOptionsDto = z.infer<typeof fleetOptionsSchema>;

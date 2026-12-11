@@ -2,12 +2,12 @@ import { z } from 'zod';
 
 /** A department (إدارة / قسم). Departments form a tree through parentId. */
 export const hrDepartmentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
-  parentId: z.string().uuid().nullable(),
+  parentId: z.guid().nullable(),
   parentName: z.string().nullable(),
   /** The department head (an employee). */
-  managerId: z.string().uuid().nullable(),
+  managerId: z.guid().nullable(),
   managerName: z.string().nullable(),
   isActive: z.boolean(),
   /** Active employees directly in this department. */
@@ -17,15 +17,15 @@ export type HrDepartmentDto = z.infer<typeof hrDepartmentSchema>;
 
 export const saveHrDepartmentSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  parentId: z.string().uuid().nullable().optional(),
-  managerId: z.string().uuid().nullable().optional(),
+  parentId: z.guid().nullable().optional(),
+  managerId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type SaveHrDepartmentDto = z.infer<typeof saveHrDepartmentSchema>;
 
 /** A job title (المسمى الوظيفي). */
 export const hrJobTitleSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   description: z.string().nullable(),
   isActive: z.boolean(),

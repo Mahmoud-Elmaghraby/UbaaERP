@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 
 export const customerTypeSchema = z.enum(['business', 'individual']);
 
 export const customerSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   code: z.string().min(1),
   customerType: customerTypeSchema,
@@ -12,7 +13,7 @@ export const customerSchema = z.object({
   phone: z.string().nullable(),
   address: z.string().nullable(),
   taxNumber: z.string().nullable(),
-  withholdingTaxRuleId: z.string().uuid().nullable(),
+  withholdingTaxRuleId: z.guid().nullable(),
   defaultCurrency: z.string().regex(/^[A-Z]{3}$/, 'defaultCurrency must be a three-letter ISO 4217 code'),
   paymentTermsDays: z.number().int().nonnegative().nullable(),
   notes: z.string().nullable(),
@@ -20,14 +21,14 @@ export const customerSchema = z.object({
   /** POS feature Stage 2 — read-only; never settable via createCustomerSchema/updateCustomerSchema. */
   isSystemDefault: z.boolean(),
   /** Default price list (null = the items' normal prices). */
-  priceListId: z.string().uuid().nullable(),
+  priceListId: z.guid().nullable(),
   /** Credit limit in minor units of defaultCurrency (null = unlimited). */
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable(),
   /** Default sales rep (migration 0110). */
-  salesRepId: z.string().uuid().nullable().default(null),
+  salesRepId: z.guid().nullable().default(null),
   /** Customer group (migration 0135) — its receivable account, if it has one. */
-  customerGroupId: z.string().uuid().nullable().default(null),
-  customFields: z.record(z.unknown()),
+  customerGroupId: z.guid().nullable().default(null),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
   /** Paged list only (gap #59): the balance in the customer's currency (minor units, + = owes us) and the rep's name. */
@@ -46,21 +47,21 @@ export const createCustomerSchema = z.object({
   phone: z.string().nullable().optional(),
   address: z.string().nullable().optional(),
   taxNumber: z.string().nullable().optional(),
-  withholdingTaxRuleId: z.string().uuid().nullable().optional(),
+  withholdingTaxRuleId: z.guid().nullable().optional(),
   defaultCurrency: z.string().regex(/^[A-Z]{3}$/, 'defaultCurrency must be a three-letter ISO 4217 code'),
   paymentTermsDays: z.number().int().nonnegative().nullable().optional(),
   notes: z.string().nullable().optional(),
   isActive: z.boolean().optional(),
-  priceListId: z.string().uuid().nullable().optional(),
-  salesRepId: z.string().uuid().nullable().optional(),
-  customerGroupId: z.string().uuid().nullable().optional(),
+  priceListId: z.guid().nullable().optional(),
+  salesRepId: z.guid().nullable().optional(),
+  customerGroupId: z.guid().nullable().optional(),
   /** Minor units of defaultCurrency; null = unlimited. */
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateCustomerDto = z.infer<typeof createCustomerSchema>;
 
-export const updateCustomerSchema = createCustomerSchema.partial();
+export const updateCustomerSchema = updateOf(createCustomerSchema.partial());
 export type UpdateCustomerDto = z.infer<typeof updateCustomerSchema>;
 
 /** GET /customers/:id/credit-check — what the screen shows before confirming an order / posting an invoice. */
@@ -135,7 +136,7 @@ export const customerImportRowResultSchema = z.object({
   code: z.string().nullable(),
   name: z.string().nullable(),
   errors: z.array(z.object({ field: z.string(), message: z.string() })),
-  customerId: z.string().uuid().nullable(),
+  customerId: z.guid().nullable(),
 });
 export type CustomerImportRowResultDto = z.infer<typeof customerImportRowResultSchema>;
 

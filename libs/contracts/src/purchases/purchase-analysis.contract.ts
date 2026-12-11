@@ -10,9 +10,9 @@ export const purchaseAnalysisQuerySchema = z.object({
   groupBy: purchaseAnalysisGroupBySchema.default('supplier'),
   fromDate: isoDate.optional(),
   toDate: isoDate.optional(),
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   /** Only this branch's invoices and debit notes (migration 0130). */
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid().optional(),
   /** Comma-separated: a user limited to several branches (set by the API). */
   branchIds: z.string().optional(),
 });
@@ -59,18 +59,18 @@ export type PurchaseAnalysisReportDto = z.infer<typeof purchaseAnalysisReportSch
 
 /** Purchase price history of one item (GET /purchase-reports/price-history). */
 export const purchasePriceHistoryQuerySchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Also return the last price from this supplier. */
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 export type PurchasePriceHistoryQueryDto = z.infer<typeof purchasePriceHistoryQuerySchema>;
 
 export const purchasePriceEntrySchema = z.object({
-  purchaseInvoiceId: z.string().uuid(),
+  purchaseInvoiceId: z.guid(),
   invoiceNumber: z.string(),
   date: z.string(),
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   supplierName: z.string(),
   /** Price per base unit before tax, minor units, in `currency`. */
   unitPriceMinorUnits: z.string(),
@@ -81,7 +81,7 @@ export const purchasePriceEntrySchema = z.object({
 export type PurchasePriceEntryDto = z.infer<typeof purchasePriceEntrySchema>;
 
 export const purchasePriceHistorySchema = z.object({
-  productVariantId: z.string().uuid(),
+  productVariantId: z.guid(),
   /** Newest first (posted invoices only). */
   entries: z.array(purchasePriceEntrySchema),
   /** The latest entry from the requested supplier, when one was asked for and exists. */

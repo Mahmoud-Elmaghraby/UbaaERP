@@ -110,7 +110,7 @@ export function CreateSupplierQuotationForm({
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       rfqId,
       supplierId: eligibleSuppliers[0]?.id ?? '',
@@ -270,7 +270,7 @@ export function EditSupplierQuotationForm({
   }, [definitions]);
 
   const form = useForm<Omit<UpdateSupplierQuotationDto, 'lines'>>({
-    resolver: zodResolver(formSchema as z.ZodType<Omit<UpdateSupplierQuotationDto, 'lines'>>),
+    resolver: zodResolver(formSchema as z.ZodType<Omit<UpdateSupplierQuotationDto, 'lines'>, Omit<UpdateSupplierQuotationDto, 'lines'>>),
     defaultValues: {
       validUntil: quotation.validUntil ?? '',
       notes: quotation.notes ?? '',

@@ -47,7 +47,7 @@ export function CreateCostCenterForm({ onDone }: { onDone: () => void }) {
   }, [definitions]);
 
   const form = useForm<CreateCostCenterDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateCostCenterDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateCostCenterDto, CreateCostCenterDto>),
     defaultValues: { code: '', name: '', notes: '', customFields: {} },
   });
 
@@ -137,7 +137,7 @@ export function EditCostCenterForm({ costCenter, onDone }: { costCenter: CostCen
   }, [definitions]);
 
   const form = useForm<UpdateCostCenterDto>({
-    resolver: zodResolver(formSchema as z.ZodType<UpdateCostCenterDto>),
+    resolver: zodResolver(formSchema as z.ZodType<UpdateCostCenterDto, UpdateCostCenterDto>),
     defaultValues: {
       code: costCenter.code,
       name: costCenter.name,

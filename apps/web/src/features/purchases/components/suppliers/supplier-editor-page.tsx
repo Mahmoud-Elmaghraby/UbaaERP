@@ -78,7 +78,7 @@ function SupplierEditor({ supplier }: { supplier: SupplierDto | undefined }) {
   }, [definitions, mode]);
 
   const form = useForm<CreateSupplierDto>({
-    resolver: zodResolver(formSchema as z.ZodType<CreateSupplierDto>),
+    resolver: zodResolver(formSchema as z.ZodType<CreateSupplierDto, CreateSupplierDto>),
     defaultValues: {
       name: supplier?.name ?? '',
       code: supplier?.code ?? '',

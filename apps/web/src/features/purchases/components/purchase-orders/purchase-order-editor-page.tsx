@@ -172,7 +172,7 @@ function PurchaseOrderEditor({ order }: { order: PurchaseOrderWithLinesDto | und
   }, [definitions]);
 
   const form = useForm<HeaderFormValues>({
-    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues>),
+    resolver: zodResolver(formSchema as z.ZodType<HeaderFormValues, HeaderFormValues>),
     defaultValues: {
       supplierId: order?.supplierId ?? params.get('supplierId') ?? '',
       sourceQuotationId: initialQuotationId,

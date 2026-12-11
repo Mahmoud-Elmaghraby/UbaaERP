@@ -19,10 +19,10 @@ export const strongPassword = z
   .refine((value) => /[0-9]/.test(value), 'Password must contain at least one digit.');
 
 export const userSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string().email(),
   fullName: z.string().min(1),
-  roleId: z.string().uuid(),
+  roleId: z.guid(),
   isActive: z.boolean(),
   /** TOTP two-factor confirmed for this account. */
   twoFactorEnabled: z.boolean(),
@@ -39,14 +39,14 @@ export const createUserSchema = z.object({
   email: z.string().email(),
   password: strongPassword,
   fullName: z.string().min(1),
-  roleId: z.string().uuid(),
+  roleId: z.guid(),
   isActive: z.boolean().optional(),
 });
 export type CreateUserDto = z.infer<typeof createUserSchema>;
 
 export const updateUserSchema = z.object({
   fullName: z.string().min(1).optional(),
-  roleId: z.string().uuid().optional(),
+  roleId: z.guid().optional(),
   isActive: z.boolean().optional(),
 });
 export type UpdateUserDto = z.infer<typeof updateUserSchema>;
@@ -64,7 +64,7 @@ export const changePasswordSchema = z.object({
 export type ChangePasswordDto = z.infer<typeof changePasswordSchema>;
 
 export const setBranchAccessSchema = z.object({
-  branchIds: z.array(z.string().uuid()),
+  branchIds: z.array(z.guid()),
 });
 export type SetBranchAccessDto = z.infer<typeof setBranchAccessSchema>;
 
@@ -75,16 +75,16 @@ export type SetBranchAccessDto = z.infer<typeof setBranchAccessSchema>;
 export const userTreasuryAccessSchema = z
   .object({
     treasuries: z
-      .array(z.object({ treasuryId: z.string().uuid(), canDeposit: z.boolean(), canWithdraw: z.boolean() }))
+      .array(z.object({ treasuryId: z.guid(), canDeposit: z.boolean(), canWithdraw: z.boolean() }))
       .max(500)
       .refine((rows) => new Set(rows.map((r) => r.treasuryId)).size === rows.length, { message: 'duplicate treasury' }),
-    defaultTreasuryId: z.string().uuid().nullable(),
+    defaultTreasuryId: z.guid().nullable(),
   })
   .transform((v) => ({ ...v, treasuries: v.treasuries.filter((r) => r.canDeposit || r.canWithdraw) }));
 export type UserTreasuryAccessDto = z.infer<typeof userTreasuryAccessSchema>;
 
 export const setManagerSchema = z.object({
-  managerId: z.string().uuid().nullable(),
+  managerId: z.guid().nullable(),
 });
 export type SetManagerDto = z.infer<typeof setManagerSchema>;
 

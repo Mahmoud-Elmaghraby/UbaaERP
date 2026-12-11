@@ -9,11 +9,11 @@ import { documentTotalsSchema, lineTaxSchema } from '../settings/tax-rule.contra
  * never accepted as user input. See migration 0053's class comment.
  */
 export const salesCreditNoteLineSchema = z.object({
-  id: z.string().uuid(),
-  salesCreditNoteId: z.string().uuid(),
-  salesReturnLineId: z.string().uuid(),
-  productVariantId: z.string().uuid(),
-  unitOfMeasureId: z.string().uuid().nullable().default(null),
+  id: z.guid(),
+  salesCreditNoteId: z.guid(),
+  salesReturnLineId: z.guid(),
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable().default(null),
   unitFactor: z.number().positive().default(1),
   quantity: z.number().positive(),
   unitPrice: moneySchema,
@@ -25,14 +25,14 @@ export type SalesCreditNoteLineDto = z.infer<typeof salesCreditNoteLineSchema>;
 
 export const salesCreditNoteSchema = z.object({
   /** Migration 0130: the branch it belongs to. */
-  branchId: z.string().uuid().nullable().optional(),
-  id: z.string().uuid(),
+  branchId: z.guid().nullable().optional(),
+  id: z.guid(),
   creditNoteNumber: z.string().min(1),
-  salesReturnId: z.string().uuid(),
-  customerId: z.string().uuid(),
+  salesReturnId: z.guid(),
+  customerId: z.guid(),
   currency: z.string().regex(/^[A-Z]{3}$/, 'currency must be a three-letter ISO 4217 code'),
   notes: z.string().nullable(),
-  customFields: z.record(z.unknown()),
+  customFields: z.record(z.string(), z.unknown()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -50,11 +50,11 @@ export type SalesCreditNoteWithLinesDto = z.infer<typeof salesCreditNoteWithLine
  */
 export const salesCreditNoteRegisterRowSchema = z.object({
   kind: z.enum(['return', 'financial']),
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
   date: z.string(),
-  branchId: z.string().uuid().nullable(),
-  customerId: z.string().uuid(),
+  branchId: z.guid().nullable(),
+  customerId: z.guid(),
   customerName: z.string(),
   /** The return's number, or the financial note's reason key. */
   source: z.string(),

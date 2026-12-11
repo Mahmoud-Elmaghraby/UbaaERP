@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { updateOf } from '../common/update-schema';
 import { moneySchema } from '../inventory/money.contract';
 import { documentPageQuerySchema } from '../common/paging.contract';
 
@@ -23,50 +24,50 @@ export type FuelPaymentMethodDto = z.infer<typeof fuelPaymentMethodSchema>;
 // ── settings ─────────────────────────────────────────────────────────────────
 
 export const fleetSettingsSchema = z.object({
-  fuelCategoryId: z.string().uuid().nullable(),
+  fuelCategoryId: z.guid().nullable(),
   fuelCategoryName: z.string().nullable(),
-  maintenanceCategoryId: z.string().uuid().nullable(),
+  maintenanceCategoryId: z.guid().nullable(),
   maintenanceCategoryName: z.string().nullable(),
-  licenceCategoryId: z.string().uuid().nullable(),
+  licenceCategoryId: z.guid().nullable(),
   licenceCategoryName: z.string().nullable(),
   /** Migration 0162: the item a rented vehicle's monthly rent uses. */
-  rentCategoryId: z.string().uuid().nullable(),
+  rentCategoryId: z.guid().nullable(),
   rentCategoryName: z.string().nullable(),
 });
 export type FleetSettingsDto = z.infer<typeof fleetSettingsSchema>;
 
-export const updateFleetSettingsSchema = z
+export const updateFleetSettingsSchema = updateOf(z
   .object({
-    fuelCategoryId: z.string().uuid(),
-    maintenanceCategoryId: z.string().uuid(),
-    licenceCategoryId: z.string().uuid(),
-    rentCategoryId: z.string().uuid(),
+    fuelCategoryId: z.guid(),
+    maintenanceCategoryId: z.guid(),
+    licenceCategoryId: z.guid(),
+    rentCategoryId: z.guid(),
   })
-  .partial();
+  .partial());
 export type UpdateFleetSettingsDto = z.infer<typeof updateFleetSettingsSchema>;
 
 // ── fuel log (FL-) ───────────────────────────────────────────────────────────
 
 export const vehicleFuelLogSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   fuelDate: isoDate,
   liters: z.number(),
   amount: moneySchema,
   odometer: z.number().nullable(),
   stationName: z.string().nullable(),
-  driverEmployeeId: z.string().uuid().nullable(),
+  driverEmployeeId: z.guid().nullable(),
   driverName: z.string().nullable(),
   paymentMethod: fuelPaymentMethodSchema,
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   treasuryName: z.string().nullable(),
   /** The station (a supplier) of an on-account fill-up. */
-  supplierId: z.string().uuid().nullable(),
+  supplierId: z.guid().nullable(),
   supplierName: z.string().nullable(),
-  stationBillId: z.string().uuid().nullable(),
+  stationBillId: z.guid().nullable(),
   stationBillNumber: z.string().nullable(),
   status: z.enum(['posted', 'voided']),
   notes: z.string().nullable(),
@@ -81,17 +82,17 @@ export type VehicleFuelLogDto = z.infer<typeof vehicleFuelLogSchema>;
 
 export const createVehicleFuelLogSchema = z
   .object({
-    vehicleId: z.string().uuid(),
+    vehicleId: z.guid(),
     fuelDate: isoDate,
     liters: z.number().positive().max(100_000),
     amountMinorUnits: positiveMinor,
     odometer: z.number().min(0).max(99_999_999).nullable().optional(),
     stationName: optionalText(120),
     paymentMethod: fuelPaymentMethodSchema.default('treasury'),
-    treasuryId: z.string().uuid().nullable().optional(),
-    supplierId: z.string().uuid().nullable().optional(),
+    treasuryId: z.guid().nullable().optional(),
+    supplierId: z.guid().nullable().optional(),
     /** Default: the vehicle's current driver. */
-    driverEmployeeId: z.string().uuid().nullable().optional(),
+    driverEmployeeId: z.guid().nullable().optional(),
     driverName: optionalText(120),
     notes: optionalText(1000),
   })
@@ -114,8 +115,8 @@ export type VoidFleetCostDto = z.infer<typeof voidFleetCostSchema>;
  * driver; totals of the posted fill-ups. Without: the plain list (a station bill's unbilled fill-ups).
  */
 export const vehicleFuelLogQuerySchema = documentPageQuerySchema.extend({
-  vehicleId: z.string().uuid().optional(),
-  supplierId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
+  supplierId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
   /** Only on-account fill-ups not on a station bill yet. */
@@ -126,18 +127,18 @@ export type VehicleFuelLogQueryDto = z.infer<typeof vehicleFuelLogQuerySchema>;
 
 /** What the fuel form pre-fills for a vehicle: its current driver and that driver's custody. */
 export const vehicleFuelDefaultsSchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   odometer: z.number(),
-  driverEmployeeId: z.string().uuid().nullable(),
+  driverEmployeeId: z.guid().nullable(),
   driverName: z.string().nullable(),
-  treasuryId: z.string().uuid().nullable(),
+  treasuryId: z.guid().nullable(),
   treasuryName: z.string().nullable(),
 });
 export type VehicleFuelDefaultsDto = z.infer<typeof vehicleFuelDefaultsSchema>;
 
 /** Consumption per vehicle over a period. */
 export const vehicleFuelSummarySchema = z.object({
-  vehicleId: z.string().uuid(),
+  vehicleId: z.guid(),
   vehiclePlate: z.string(),
   fillUps: z.number().int(),
   liters: z.number(),
@@ -152,18 +153,18 @@ export type VehicleFuelSummaryDto = z.infer<typeof vehicleFuelSummarySchema>;
 export const vehicleFuelSummaryQuerySchema = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
-  vehicleId: z.string().uuid().optional(),
+  vehicleId: z.guid().optional(),
 });
 export type VehicleFuelSummaryQueryDto = z.infer<typeof vehicleFuelSummaryQuerySchema>;
 
 // ── station bill (SB-) ───────────────────────────────────────────────────────
 
 export const fleetStationBillSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   number: z.string(),
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   supplierName: z.string(),
-  branchId: z.string().uuid(),
+  branchId: z.guid(),
   billDate: isoDate,
   periodFrom: isoDate,
   periodTo: isoDate,
@@ -183,12 +184,12 @@ export type FleetStationBillDto = z.infer<typeof fleetStationBillSchema>;
 
 export const createFleetStationBillSchema = z
   .object({
-    supplierId: z.string().uuid(),
+    supplierId: z.guid(),
     billDate: isoDate,
     periodFrom: isoDate,
     periodTo: isoDate,
     supplierInvoiceNumber: optionalText(80),
-    fuelLogIds: z.array(z.string().uuid()).min(1).max(2000),
+    fuelLogIds: z.array(z.guid()).min(1).max(2000),
     /** The total printed on the station's invoice: when given, it must equal the selected fill-ups. */
     stationTotalMinorUnits: positiveMinor.nullable().optional(),
     notes: optionalText(1000),
@@ -202,7 +203,7 @@ export type CreateFleetStationBillDto = z.infer<typeof createFleetStationBillSch
  * bills. Without: the plain list (posted only unless `includeVoided`).
  */
 export const fleetStationBillQuerySchema = documentPageQuerySchema.extend({
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
   includeVoided: z.coerce.boolean().optional(),
