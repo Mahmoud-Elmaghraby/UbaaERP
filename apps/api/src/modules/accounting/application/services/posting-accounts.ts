@@ -3,16 +3,16 @@ import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import type { AccountingSettings } from '../../domain/accounting-settings.entity';
 
 /**
- * Posting accounts by product category and by customer group (migration 0135).
+ * Posting accounts by product category and by customer group (migrations 0135 / 0168).
  *
- * - A variant's revenue / COGS / inventory account is its product's category's account, walking
+ * - A variant's revenue / COGS / inventory / purchase-expense account is its product's category's account, walking
  *   up parent_id until a category has one, else the accounting-settings default.
  * - A customer's receivable account is its group's account, else the default.
  *
  * Read-only lookups of configuration rows (product_categories, customer_groups) — Accounting only
  * reads them, the owning modules edit them (CLAUDE.md §2.6).
  */
-export type CategoryAccountKind = 'revenue' | 'cogs' | 'inventory';
+export type CategoryAccountKind = 'revenue' | 'cogs' | 'inventory' | 'purchaseExpense';
 
 export interface CategoryAccountsRow {
   id: string;
@@ -20,12 +20,18 @@ export interface CategoryAccountsRow {
   revenueAccountId: string | null;
   cogsAccountId: string | null;
   inventoryAccountId: string | null;
+  /** Migration 0168: service items on purchase invoices. */
+  purchaseExpenseAccountId: string | null;
 }
 
-const FIELD: Record<CategoryAccountKind, keyof Pick<CategoryAccountsRow, 'revenueAccountId' | 'cogsAccountId' | 'inventoryAccountId'>> = {
+const FIELD: Record<
+  CategoryAccountKind,
+  keyof Pick<CategoryAccountsRow, 'revenueAccountId' | 'cogsAccountId' | 'inventoryAccountId' | 'purchaseExpenseAccountId'>
+> = {
   revenue: 'revenueAccountId',
   cogs: 'cogsAccountId',
   inventory: 'inventoryAccountId',
+  purchaseExpense: 'purchaseExpenseAccountId',
 };
 
 /**
@@ -95,7 +101,7 @@ export async function loadVariantAccounts(
 async function loadCategoryTree(db: Kysely<TenantDatabase>): Promise<Map<string, CategoryAccountsRow>> {
   const rows = await db
     .selectFrom('product_categories')
-    .select(['id', 'parent_id', 'revenue_account_id', 'cogs_account_id', 'inventory_account_id'])
+    .select(['id', 'parent_id', 'revenue_account_id', 'cogs_account_id', 'inventory_account_id', 'purchase_expense_account_id'])
     .execute();
   return new Map(
     rows.map((r) => [
@@ -106,6 +112,7 @@ async function loadCategoryTree(db: Kysely<TenantDatabase>): Promise<Map<string,
         revenueAccountId: r.revenue_account_id ?? null,
         cogsAccountId: r.cogs_account_id ?? null,
         inventoryAccountId: r.inventory_account_id ?? null,
+        purchaseExpenseAccountId: r.purchase_expense_account_id ?? null,
       },
     ]),
   );

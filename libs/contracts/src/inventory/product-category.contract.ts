@@ -9,6 +9,8 @@ export const productCategorySchema = z.object({
   revenueAccountId: z.string().uuid().nullable(),
   cogsAccountId: z.string().uuid().nullable(),
   inventoryAccountId: z.string().uuid().nullable(),
+  /** Migration 0168: expense account of the category's service items on purchase invoices (null = parent's / default). */
+  purchaseExpenseAccountId: z.string().uuid().nullable().default(null),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -21,6 +23,7 @@ export const createProductCategorySchema = z.object({
   revenueAccountId: z.string().uuid().nullable().optional(),
   cogsAccountId: z.string().uuid().nullable().optional(),
   inventoryAccountId: z.string().uuid().nullable().optional(),
+  purchaseExpenseAccountId: z.string().uuid().nullable().optional(),
 });
 export type CreateProductCategoryDto = z.infer<typeof createProductCategorySchema>;
 

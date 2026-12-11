@@ -327,6 +327,8 @@ export interface ProductCategoriesTable {
   revenue_account_id: Generated<string | null>;
   cogs_account_id: Generated<string | null>;
   inventory_account_id: Generated<string | null>;
+  /** Migration 0168: expense account of the category's service items on purchase invoices. */
+  purchase_expense_account_id: Generated<string | null>;
 }
 
 /** Migration 0135: customer groups — a group may have its own receivable account. */
@@ -1806,6 +1808,8 @@ export interface PurchaseInvoiceLinesTable {
   discount_type: Generated<string | null>;
   discount_percentage: Generated<string | null>;
   discount_fixed_amount: Generated<string | null>;
+  /** Migration 0168 — the line's own expense account (service items only; null = category / default). */
+  expense_account_id: Generated<string | null>;
 }
 
 /**

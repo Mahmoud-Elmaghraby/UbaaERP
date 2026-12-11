@@ -8,6 +8,8 @@ export interface ProductCategory {
   revenueAccountId: string | null;
   cogsAccountId: string | null;
   inventoryAccountId: string | null;
+  /** Migration 0168: expense account of the category's service items on purchase invoices. */
+  purchaseExpenseAccountId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,6 +21,7 @@ export interface CreateProductCategoryInput {
   revenueAccountId?: string | null;
   cogsAccountId?: string | null;
   inventoryAccountId?: string | null;
+  purchaseExpenseAccountId?: string | null;
 }
 
 export type UpdateProductCategoryInput = Partial<CreateProductCategoryInput>;

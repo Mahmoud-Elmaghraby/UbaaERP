@@ -445,6 +445,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'PURCHASE_INVOICE.NOT_EDITABLE': 'فاتورة الشراء لم تعد مسودة، فلا يمكن تعديلها. الفاتورة المرحّلة تُصحَّح بإلغائها.',
   'PURCHASE_INVOICE.SOURCE_CHANGED': 'لا يمكن تغيير مصدر فاتورة الشراء (أمر الشراء أو الفاتورة المباشرة) عند التعديل. احذف المسودة وأنشئ فاتورة جديدة.',
   'PURCHASE_INVOICE.OWN_ORDER_IN_USE': 'لا يمكن تعديل الفاتورة: أمر الشراء الخاص بها أصبح عليه مستندات أخرى.',
+  'PURCHASE_INVOICE.EXPENSE_ACCOUNT_ON_STOCK_ITEM':
+    'حساب المصروف يُحدَّد لسطر خدمة فقط — الأصناف المخزنية تُسجَّل على حساب المخزون عند الاستلام.',
   'PURCHASE_INVOICE.PURCHASE_ORDERS_REQUIRED':
     'ميزة أوامر الشراء مفعّلة لهذا المستأجر — يجب إنشاء أمر شراء أولاً ثم إصدار الفاتورة عليه.',
   'PURCHASE_INVOICE.PURCHASE_ORDER_NOT_INVOICEABLE':

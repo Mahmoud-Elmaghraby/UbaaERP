@@ -11,6 +11,7 @@ import type { AccountingSettings } from '../../domain/accounting-settings.entity
 import { BusinessRuleError } from '../../application/errors';
 import { AccountingAutoPostingListeners } from './accounting-auto-posting.listeners';
 import { stockItemVariantIds } from '../../../../shared/catalog/stock-item-reader';
+import { loadVariantAccounts } from '../../application/services/posting-accounts';
 import { applyRate } from '../../../../shared/catalog/currency-rate-reader';
 import { Money as MoneyVO } from '@erp-platform/shared-kernel';
 
@@ -415,6 +416,144 @@ describe('AccountingAutoPostingListeners — multi-currency Phase 3 (invoice/cre
           lines: [
             { accountId: 'grni-account', debitAmountMinorUnits: '50000', creditAmountMinorUnits: '0' },
             { accountId: 'ap-account', debitAmountMinorUnits: '0', creditAmountMinorUnits: '50000' },
+          ],
+        }),
+      );
+    });
+  });
+
+  describe('purchase documents — expense account per service line (accounting review A3, migration 0168)', () => {
+    const egp = (minor: string) => ({ amountMinorUnits: minor, currency: 'EGP' });
+    // service-cat's category has its own purchase-expense account; service-plain's has none.
+    const categories = () => {
+      const actual = jest.requireActual('../../application/services/posting-accounts');
+      return actual.buildVariantAccountResolver(
+        new Map([
+          ['service-cat', 'cat-maintenance'],
+          ['service-plain', null],
+        ]),
+        new Map([
+          [
+            'cat-maintenance',
+            {
+              id: 'cat-maintenance',
+              parentId: null,
+              revenueAccountId: null,
+              cogsAccountId: null,
+              inventoryAccountId: null,
+              purchaseExpenseAccountId: 'maintenance-expense',
+            },
+          ],
+        ]),
+      );
+    };
+
+    beforeEach(() => {
+      (stockItemVariantIds as jest.Mock).mockResolvedValue(new Set(['stock-variant']));
+      (loadVariantAccounts as jest.Mock).mockImplementation(async () => categories());
+      currencyConversion.convert.mockImplementation(async (_db, amount) => ({
+        convertedAmount: amount,
+        rateUsed: '1',
+        rateDate: '2026-12-11',
+        rateSource: 'manual',
+      }));
+    });
+    afterEach(() => {
+      (loadVariantAccounts as jest.Mock).mockImplementation(async () =>
+        jest.requireActual('../../application/services/posting-accounts').buildVariantAccountResolver(new Map(), new Map()),
+      );
+    });
+
+    it("posts each service line to its own account, else its category's, else the default; stock still clears GRNI", async () => {
+      await listeners.handlePurchaseInvoicePosted(
+        makePayload(
+          {
+            totalAmount: egp('180000'),
+            lines: [
+              { productVariantId: 'stock-variant', quantity: 10, unitPrice: egp('10000'), netAmount: egp('100000') },
+              { productVariantId: 'service-electricity', quantity: 1, unitPrice: egp('30000'), netAmount: egp('30000'), expenseAccountId: 'electricity-expense' },
+              { productVariantId: 'service-cat', quantity: 1, unitPrice: egp('20000'), netAmount: egp('20000') },
+              { productVariantId: 'service-plain', quantity: 1, unitPrice: egp('30000'), netAmount: egp('30000') },
+            ],
+          },
+          { entityType: 'purchase_invoice', entityId: 'invoice-a3' },
+        ),
+      );
+
+      expect(journalEntries.createAuto).toHaveBeenCalledWith(
+        FAKE_DB,
+        expect.objectContaining({
+          lines: [
+            { accountId: 'grni-account', debitAmountMinorUnits: '100000', creditAmountMinorUnits: '0' },
+            { accountId: 'electricity-expense', debitAmountMinorUnits: '30000', creditAmountMinorUnits: '0' },
+            { accountId: 'maintenance-expense', debitAmountMinorUnits: '20000', creditAmountMinorUnits: '0' },
+            { accountId: 'expense-account', debitAmountMinorUnits: '30000', creditAmountMinorUnits: '0' },
+            { accountId: 'ap-account', debitAmountMinorUnits: '0', creditAmountMinorUnits: '180000' },
+          ],
+        }),
+      );
+    });
+
+    it('needs no purchase-expense default when every service line has its own or its category account', async () => {
+      accountingSettings.get.mockResolvedValue(makeAccountingSettings({ purchaseExpenseAccountId: null }));
+      await listeners.handlePurchaseInvoicePosted(
+        makePayload(
+          {
+            totalAmount: egp('50000'),
+            lines: [
+              { productVariantId: 'service-electricity', quantity: 1, unitPrice: egp('30000'), netAmount: egp('30000'), expenseAccountId: 'electricity-expense' },
+              { productVariantId: 'service-cat', quantity: 1, unitPrice: egp('20000'), netAmount: egp('20000') },
+            ],
+          },
+          { entityType: 'purchase_invoice', entityId: 'invoice-a3-2' },
+        ),
+      );
+
+      expect(journalEntries.createAuto).toHaveBeenCalledWith(
+        FAKE_DB,
+        expect.objectContaining({
+          lines: [
+            { accountId: 'electricity-expense', debitAmountMinorUnits: '30000', creditAmountMinorUnits: '0' },
+            { accountId: 'maintenance-expense', debitAmountMinorUnits: '20000', creditAmountMinorUnits: '0' },
+            { accountId: 'ap-account', debitAmountMinorUnits: '0', creditAmountMinorUnits: '50000' },
+          ],
+        }),
+      );
+    });
+
+    it('still refuses when a service line falls to an unset default', async () => {
+      accountingSettings.get.mockResolvedValue(makeAccountingSettings({ purchaseExpenseAccountId: null }));
+      await expect(
+        listeners.handlePurchaseInvoicePosted(
+          makePayload(
+            { totalAmount: egp('30000'), lines: [{ productVariantId: 'service-plain', quantity: 1, unitPrice: egp('30000'), netAmount: egp('30000') }] },
+            { entityType: 'purchase_invoice', entityId: 'invoice-a3-3' },
+          ),
+        ),
+      ).rejects.toThrow(/purchaseExpenseAccountId/);
+    });
+
+    it('a debit note reverses the same accounts', async () => {
+      await listeners.handlePurchaseDebitNoteIssued(
+        makePayload(
+          {
+            totalAmount: egp('50000'),
+            lines: [
+              { productVariantId: 'service-electricity', quantity: 1, netAmount: egp('30000'), expenseAccountId: 'electricity-expense' },
+              { productVariantId: 'service-plain', quantity: 1, netAmount: egp('20000') },
+            ],
+          },
+          { entityType: 'purchase_debit_note', entityId: 'debit-note-a3' },
+        ),
+      );
+
+      expect(journalEntries.createAuto).toHaveBeenCalledWith(
+        FAKE_DB,
+        expect.objectContaining({
+          lines: [
+            { accountId: 'electricity-expense', debitAmountMinorUnits: '0', creditAmountMinorUnits: '30000' },
+            { accountId: 'expense-account', debitAmountMinorUnits: '0', creditAmountMinorUnits: '20000' },
+            { accountId: 'ap-account', debitAmountMinorUnits: '50000', creditAmountMinorUnits: '0' },
           ],
         }),
       );

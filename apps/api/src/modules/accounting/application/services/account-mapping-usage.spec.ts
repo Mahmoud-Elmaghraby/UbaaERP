@@ -13,6 +13,8 @@ function fakeDb(fixtures: Record<string, unknown[]>) {
   const builder = (table: string) => {
     const chain: Record<string, unknown> = {
       select: () => chain,
+      innerJoin: () => chain,
+      distinct: () => chain,
       where: (column: unknown, op?: string, value?: unknown) => {
         if (typeof column === 'string') wheres.push(`${table}.${column} ${op} ${String(value)}`);
         return chain;

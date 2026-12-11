@@ -60,7 +60,7 @@ account (or treasury expense item) per non-stock purchase line (fixes A3), and s
 payables account (mirrors customer groups) — both built on the resolver so it can grow later.
 
 ## 4. Suggested order
-**Before go-live:** A3 (account per non-stock purchase line), A1 (void a channel settlement), A2 (landed cost void
+**Before go-live:** A3 (account per non-stock purchase line — **done 2026-12-11**, migration 0168: a service line's own account, else its category's (up the tree), else 55; a stock line is refused one; a debit note reverses the same account; built on the existing category resolver in `posting-accounts.ts` rather than a second rules table, which would have duplicated it — benchmark: Odoo's product → category → default chain, Wafeq and Zoho's account per bill line), ~~A1 (void a channel settlement)~~ (moved out 2026-12-11: only the parked clothing customer uses marketplace channels), A2 (landed cost void
 + bill link + a warning when the clearing account is empty), A7 (integrity checks for GRNI, commissions payable,
 fixed assets, and "posted without an entry").
 **Soon after:** A4 (void a sales invoice like purchases), supplier-group payables, the resolver, cost-centre levels /

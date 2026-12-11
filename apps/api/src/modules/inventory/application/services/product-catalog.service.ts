@@ -14,11 +14,13 @@ import { BusinessRuleError, ConflictError, isPostgresForeignKeyViolation, isPost
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
 import { assertPostableAccountOfType } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
 
-/** Migration 0135: a category's posting accounts and the account type each must be. */
+/** Migrations 0135 / 0168: a category's posting accounts and the account type each must be. */
 const CATEGORY_ACCOUNTS = [
   { key: 'revenueAccountId', types: ['revenue'], label: 'حساب إيرادات المبيعات' },
   { key: 'cogsAccountId', types: ['expense'], label: 'حساب تكلفة البضاعة المباعة' },
   { key: 'inventoryAccountId', types: ['asset'], label: 'حساب المخزون' },
+  // An expense, or an asset for things bought to keep (equipment, prepaid services).
+  { key: 'purchaseExpenseAccountId', types: ['expense', 'asset'], label: 'حساب مصروف المشتريات (الخدمات)' },
 ] as const;
 
 /**

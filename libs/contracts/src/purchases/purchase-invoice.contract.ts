@@ -22,6 +22,8 @@ export const purchaseInvoiceLineSchema = z.object({
   netAmount: moneySchema,
   taxes: z.array(lineTaxSchema),
   notes: z.string().nullable(),
+  /** Migration 0168: the line's own expense account (service items only; null = the category's / the default). */
+  expenseAccountId: z.string().uuid().nullable().default(null),
   createdAt: z.coerce.date(),
 })
   /** Migration 0151 (gap #71): the line's own discount; netAmount is after both discount levels. */
@@ -76,6 +78,8 @@ export const createPurchaseInvoiceLineSchema = z.object({
   unitPrice: nonNegativeMoneySchema.optional(),
   taxRuleIds: lineTaxRuleIdsSchema,
   notes: z.string().nullable().optional(),
+  /** Service items only: the expense (or asset) account; omitted / null = the category's, else the default. */
+  expenseAccountId: z.string().uuid().nullable().optional(),
   /** Lots/serials — used only when the invoice also receives the goods (Goods Receipts disabled). */
   lots: z.array(receiptLotSchema).max(1000).optional(),
 })
@@ -91,6 +95,8 @@ export const createPurchaseInvoiceDirectLineSchema = z.object({
   unitPrice: nonNegativeMoneySchema,
   taxRuleIds: lineTaxRuleIdsSchema,
   notes: z.string().nullable().optional(),
+  /** See createPurchaseInvoiceLineSchema.expenseAccountId. */
+  expenseAccountId: z.string().uuid().nullable().optional(),
   lots: z.array(receiptLotSchema).max(1000).optional(),
 }).merge(createDiscountableSchema);
 export type CreatePurchaseInvoiceDirectLineDto = z.infer<typeof createPurchaseInvoiceDirectLineSchema>;

@@ -61,6 +61,8 @@ import type { PurchaseLimitsCheckDto } from '@erp-platform/contracts';
 import { AppSettingsRepository } from '../../../../shared/app-settings/app-settings.repository';
 import { resolveBranchId } from '../../../../shared/branches/branch-resolver';
 import { assertDocumentDate } from '../../../../shared/time/document-date-guard';
+import { stockItemVariantIds } from '../../../../shared/catalog/stock-item-reader';
+import { assertPostableAccountOfType } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
 
 /**
  * Purchase Invoices (master doc §10, step 3 — Purchases, Stage 7). This
@@ -321,6 +323,7 @@ export class PurchaseInvoicesService {
       unitPrice: Money;
       taxRuleIds?: string[];
       notes: string | null | undefined;
+      expenseAccountId?: string | null;
     }
     // The invoice's document discount (gap #71), settled below once the lines are known.
     let documentDiscount: Discountable = noDiscount();
@@ -387,6 +390,7 @@ export class PurchaseInvoicesService {
         unitPrice: line.unitPrice,
         taxRuleIds: input.directLines![index]?.taxRuleIds,
         notes: undefined,
+        expenseAccountId: input.directLines![index]?.expenseAccountId ?? null,
         ...normalizeDiscount(line),
       }));
       documentDiscount = normalizeDiscount(order);
@@ -443,6 +447,7 @@ export class PurchaseInvoicesService {
           unitPrice: line.unitPrice ?? poLine.unitPrice,
           taxRuleIds: line.taxRuleIds,
           notes: line.notes,
+          expenseAccountId: line.expenseAccountId ?? null,
           // Given = the supplier's invoice; omitted = the order line's (a fixed one for the quantity invoiced).
           ...(hasDiscountFields(line) ? normalizeDiscount(line) : prorateDiscount(poLine, line.quantityInvoiced / poLine.quantity)),
         };
@@ -571,6 +576,13 @@ export class PurchaseInvoicesService {
     }
 
     await this.assertSupplierNumberUnused(trx, supplierId, input.supplierInvoiceNumber, existing?.invoice.id);
+    await this.assertLineExpenseAccounts(
+      trx,
+      resolvedLines.map((line) => ({
+        productVariantId: poLineById.get(line.purchaseOrderLineId)!.productVariantId,
+        expenseAccountId: line.expenseAccountId ?? null,
+      })),
+    );
 
     const header = {
       supplierInvoiceNumber: input.supplierInvoiceNumber ?? null,
@@ -610,6 +622,7 @@ export class PurchaseInvoicesService {
           netAmount: Money.fromMinorUnits(taxes.net, line.unitPrice.currency),
           taxes: toSnapshot(taxes.taxes),
           notes: line.notes ?? null,
+          expenseAccountId: line.expenseAccountId ?? null,
           discountType: line.discountType ?? null,
           discountPercentage: line.discountPercentage ?? null,
           discountFixedAmount: line.discountFixedAmount ?? null,
@@ -739,6 +752,8 @@ export class PurchaseInvoicesService {
             // sum of these (less exchange differences), so receipts and invoices clear it exactly.
             ledgerNetAmount: { amountMinorUnits: toLedger(line.netAmount.toMinorUnits()).toString(), currency: tenantCurrency },
             taxes: line.taxes,
+            // A service line's own expense account (migration 0168); Accounting falls back to the category / default.
+            expenseAccountId: line.expenseAccountId,
           })),
           exchangeRate: rate,
           // Inventory corrects the goods' cost by the price parts (`amount`); Accounting books the exchange parts.
@@ -749,6 +764,28 @@ export class PurchaseInvoicesService {
 
       return { ...updated, lines, ...totals, discountAmount: purchaseInvoiceDiscountAmount(updated, lines) };
     });
+  }
+
+  /**
+   * A line's own expense account (migration 0168, accounting review A3): only on a service item — a stock item's
+   * value goes to inventory through its receipt, never to an expense — and only a postable expense or asset account
+   * (an asset for equipment or a prepaid service bought on the invoice).
+   */
+  private async assertLineExpenseAccounts(
+    trx: Kysely<TenantDatabase>,
+    lines: { productVariantId: string; expenseAccountId: string | null }[],
+  ): Promise<void> {
+    const withAccount = lines.filter((line) => line.expenseAccountId);
+    if (withAccount.length === 0) return;
+    const stockItems = await stockItemVariantIds(trx, withAccount.map((line) => line.productVariantId));
+    if (withAccount.some((line) => stockItems.has(line.productVariantId))) {
+      throw new BusinessRuleError('An expense account can be set only on a service line; stock items post to inventory.', {
+        code: 'PURCHASE_INVOICE.EXPENSE_ACCOUNT_ON_STOCK_ITEM',
+      });
+    }
+    for (const accountId of new Set(withAccount.map((line) => line.expenseAccountId!))) {
+      await assertPostableAccountOfType(trx, accountId, ['expense', 'asset'], 'حساب مصروف سطر الشراء');
+    }
   }
 
   private async allocateInvoiceNumber(trx: Kysely<TenantDatabase>): Promise<string> {

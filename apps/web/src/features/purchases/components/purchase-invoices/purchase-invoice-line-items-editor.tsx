@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@erp-platform/ui';
 
@@ -71,11 +72,14 @@ export function PurchaseInvoiceLineItemsEditor({
   drafts,
   onChange,
   taxes,
+  lineExtra,
 }: {
   invoiceableLines: InvoiceablePoLine[];
   drafts: PurchaseInvoiceLineDrafts;
   onChange: (drafts: PurchaseInvoiceLineDrafts) => void;
   taxes?: LineTaxesController;
+  /** Extra controls under a line's notes (a service line's expense account). */
+  lineExtra?: (line: InvoiceablePoLine) => ReactNode;
 }) {
   const { t } = useTranslation();
   const variantIndex = useVariantIndex();
@@ -138,6 +142,7 @@ export function PurchaseInvoiceLineItemsEditor({
                       onChange={(ids) => taxes.onChange(line.purchaseOrderLineId, ids)}
                     />
                   ) : null}
+                  {lineExtra ? lineExtra(line) : null}
                 </div>
               </TableCell>
               <TableCell className="text-end text-secondary-foreground"><QuantityWithUnit quantity={line.ordered} productVariantId={line.productVariantId} unitOfMeasureId={line.unitOfMeasureId} /></TableCell>

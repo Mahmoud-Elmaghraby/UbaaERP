@@ -40,6 +40,7 @@ function setup(rate: string | null, invoiceNumber = 'PI-1') {
     netAmount: usd(10_000),
     taxes: [],
     notes: null,
+    expenseAccountId: null,
     createdAt: new Date(),
     unitOfMeasureId: null,
     unitFactor: 1,

@@ -160,6 +160,7 @@ export function DirectLinesEditor({
   pricer: salePricer,
   discounts = false,
   priceHint,
+  lineExtra,
 }: {
   lines: DirectLineDraft[];
   onChange: (lines: DirectLineDraft[]) => void;
@@ -176,6 +177,8 @@ export function DirectLinesEditor({
   discounts?: boolean;
   /** Extra info under a line's price (purchases: last purchase price); `setPrice` fills the price in. */
   priceHint?: (line: DirectLineDraft, setPrice: (price: string) => void) => ReactNode;
+  /** Extra controls under a picked line's notes (purchase invoices: a service line's expense account). */
+  lineExtra?: (line: DirectLineDraft) => ReactNode;
 }) {
   const { t } = useTranslation();
   const variants = useVariantLookupMap();
@@ -244,6 +247,7 @@ export function DirectLinesEditor({
                           onChange={(ids) => taxes.onChange(line.key, ids)}
                         />
                       ) : null}
+                      {lineExtra && line.productVariantId ? lineExtra(line) : null}
                     </div>
                   </TableCell>
                   <TableCell>

@@ -35,6 +35,7 @@ function invoiceLine(id: string, quantity: number, unitPriceMinor: number, disco
     netAmount: egp(0),
     taxes: [],
     notes: null,
+    expenseAccountId: null,
     createdAt: new Date(),
     unitOfMeasureId: null,
     unitFactor: 1,

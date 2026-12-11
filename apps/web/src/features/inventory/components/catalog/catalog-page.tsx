@@ -165,6 +165,7 @@ function CategoriesCard() {
 const REVENUE_TYPES = ['revenue'] as const;
 const EXPENSE_TYPES = ['expense'] as const;
 const ASSET_TYPES = ['asset'] as const;
+const PURCHASE_EXPENSE_TYPES = ['expense', 'asset'] as const;
 
 function CategoryForm({
   category,
@@ -187,6 +188,10 @@ function CategoryForm({
   const [revenueAccountId, setRevenueAccountId] = useState<string | null>(category?.revenueAccountId ?? null);
   const [cogsAccountId, setCogsAccountId] = useState<string | null>(category?.cogsAccountId ?? null);
   const [inventoryAccountId, setInventoryAccountId] = useState<string | null>(category?.inventoryAccountId ?? null);
+  // Migration 0168: where the category's service items go on a purchase invoice.
+  const [purchaseExpenseAccountId, setPurchaseExpenseAccountId] = useState<string | null>(
+    category?.purchaseExpenseAccountId ?? null,
+  );
 
   // A category can't be its own parent or sit under its own descendants.
   const parentOptions = useMemo(() => {
@@ -199,7 +204,15 @@ function CategoryForm({
     event.preventDefault();
     if (!name.trim()) return;
     try {
-      const input = { name: name.trim(), parentId, isActive, revenueAccountId, cogsAccountId, inventoryAccountId };
+      const input = {
+        name: name.trim(),
+        parentId,
+        isActive,
+        revenueAccountId,
+        cogsAccountId,
+        inventoryAccountId,
+        purchaseExpenseAccountId,
+      };
       if (category) await update.mutateAsync({ id: category.id, input });
       else await create.mutateAsync(input);
       toast.success(t('inventory.catalog.saved'));
@@ -253,6 +266,13 @@ function CategoryForm({
         value={inventoryAccountId}
         onChange={setInventoryAccountId}
         types={ASSET_TYPES}
+      />
+      <OptionalAccountField
+        label={t('inventory.catalog.purchaseExpenseAccount')}
+        hint={t('inventory.catalog.purchaseExpenseAccountHint')}
+        value={purchaseExpenseAccountId}
+        onChange={setPurchaseExpenseAccountId}
+        types={PURCHASE_EXPENSE_TYPES}
       />
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={isActive} onCheckedChange={(checked) => setIsActive(checked === true)} />

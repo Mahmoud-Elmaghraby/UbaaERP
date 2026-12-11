@@ -13,6 +13,8 @@ export interface CreatePurchaseInvoiceLineRow extends Discountable {
   netAmount: Money;
   taxes: LineTaxSnapshot[];
   notes: string | null;
+  /** Migration 0168 — service items only. */
+  expenseAccountId?: string | null;
   /** Line unit (migration 0079); omitted = base unit, factor 1. */
   unitOfMeasureId?: string | null;
   unitFactor?: number;

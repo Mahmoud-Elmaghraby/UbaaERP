@@ -201,3 +201,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0160–0163 | Light fleet: part 1 (the vehicle file, drivers, renewals, odometer, maintenance plans and log), part 2 (fuel, stations' bills, paid maintenance and renewals), part 3 (rent contracts and months, trips) |
 | 0146–0157 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections; reps' commissions |
 | 0164–0167 | Late-transfer days; rent month redo; the «عهد الموظفين» custody account (1110); users' last TOTP step (no code replay, security review 2026-12-09) |
+| 0168 | Purchase expense accounts: a product category's account for its service items and a purchase invoice line's own account (accounting review A3) |

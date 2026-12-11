@@ -58,7 +58,7 @@ export interface AccountMappingUsage {
 /**
  * Where an account is used as a mapping — the places an automatic journal entry looks it up:
  * the accounting settings mappings, treasuries (their linked account), expense / income items,
- * stock adjustment reasons and fixed assets.
+ * stock adjustment reasons, product categories, purchase invoice lines and fixed assets.
  *
  * mode 'deactivate' looks only at records still in use (active treasuries, items, reasons; assets
  * not disposed): deactivating an account an inactive record points at breaks nothing that can
@@ -96,10 +96,28 @@ export async function findAccountMappingUsages(
     .selectFrom('product_categories')
     .select('name')
     .where((eb) =>
-      eb.or([eb('revenue_account_id', '=', accountId), eb('cogs_account_id', '=', accountId), eb('inventory_account_id', '=', accountId)]),
+      eb.or([
+        eb('revenue_account_id', '=', accountId),
+        eb('cogs_account_id', '=', accountId),
+        eb('inventory_account_id', '=', accountId),
+        eb('purchase_expense_account_id', '=', accountId),
+      ]),
     );
   if (activeOnly) productCategories = productCategories.where('is_active', '=', true);
   for (const row of await productCategories.orderBy('name').execute()) usages.push({ label: `تصنيف أصناف: ${row.name}` });
+
+  // A purchase invoice line's own expense account (migration 0168): posting a draft looks it up, and a debit note
+  // reverses a posted line to it — so a delete looks at every invoice, a deactivation only at drafts.
+  let invoiceLines = db
+    .selectFrom('purchase_invoice_lines as l')
+    .innerJoin('purchase_invoices as i', 'i.id', 'l.purchase_invoice_id')
+    .select('i.invoice_number')
+    .distinct()
+    .where('l.expense_account_id', '=', accountId);
+  if (activeOnly) invoiceLines = invoiceLines.where('i.status', '=', 'draft');
+  for (const row of await invoiceLines.orderBy('i.invoice_number').execute()) {
+    usages.push({ label: `فاتورة شراء: ${row.invoice_number}` });
+  }
 
   let customerGroups = db.selectFrom('customer_groups').select('name').where('receivable_account_id', '=', accountId);
   if (activeOnly) customerGroups = customerGroups.where('is_active', '=', true);

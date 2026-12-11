@@ -42,6 +42,8 @@ interface InvoicedLine {
   rates: TaxRateInput[];
   /** Date of that latest posted invoice — the rate the payable entered the ledger at. */
   invoiceDate: string;
+  /** That latest invoice line's own expense account (migration 0168): the note reverses the same account. */
+  expenseAccountId: string | null;
 }
 
 /**
@@ -99,6 +101,7 @@ export class PurchaseDebitNotesService {
       net: Money;
       taxes: LineTaxSnapshot[];
       sourceInvoiceDate: string;
+      expenseAccountId: string | null;
     }[] = [];
     for (const returnLine of returnLines) {
       const poLineId = receiptLineById.get(returnLine.goodsReceiptLineId)?.purchase_order_line_id;
@@ -117,6 +120,7 @@ export class PurchaseDebitNotesService {
         net,
         taxes: toSnapshot(computeLineTaxes(net.toMinorUnits(), source.rates).taxes),
         sourceInvoiceDate: source.invoiceDate,
+        expenseAccountId: source.expenseAccountId,
       });
     }
     if (lines.length === 0) return null;
@@ -184,6 +188,7 @@ export class PurchaseDebitNotesService {
           netAmount: { amountMinorUnits: line.net.toMinorUnits().toString(), currency: line.net.currency },
           taxes: line.taxes,
           sourceInvoiceDate: line.sourceInvoiceDate,
+          expenseAccountId: line.expenseAccountId,
         })),
       },
     });
@@ -195,7 +200,7 @@ export class PurchaseDebitNotesService {
   }
 
   /**
-   * Posted invoices' net and base quantity per purchase order line, with the tax rates and date of
+   * Posted invoices' net and base quantity per purchase order line, with the tax rates, date and expense account of
    * the LATEST posted invoice line for it (a later invoice may carry a different tax rule).
    */
   private async invoicedByOrderLine(trx: Kysely<TenantDatabase>, poLineIds: string[]): Promise<Map<string, InvoicedLine>> {
@@ -204,7 +209,7 @@ export class PurchaseDebitNotesService {
     const rows = await trx
       .selectFrom('purchase_invoice_lines as l')
       .innerJoin('purchase_invoices as i', 'i.id', 'l.purchase_invoice_id')
-      .select(['l.purchase_order_line_id', 'l.quantity_invoiced', 'l.unit_factor', 'l.unit_price_amount', 'l.unit_price_currency', 'l.net_amount', 'l.taxes', 'i.invoice_date', 'i.created_at'])
+      .select(['l.purchase_order_line_id', 'l.quantity_invoiced', 'l.unit_factor', 'l.unit_price_amount', 'l.unit_price_currency', 'l.net_amount', 'l.taxes', 'l.expense_account_id', 'i.invoice_date', 'i.created_at'])
       .where('i.status', '=', 'posted')
       .where('l.purchase_order_line_id', 'in', poLineIds)
       .orderBy(sql`COALESCE(i.invoice_date, i.created_at::date)`)
@@ -235,8 +240,9 @@ export class PurchaseDebitNotesService {
         entry.baseQuantity += baseQuantity;
         entry.rates = rates;
         entry.invoiceDate = invoiceDate;
+        entry.expenseAccountId = row.expense_account_id ?? null;
       } else {
-        result.set(row.purchase_order_line_id, { net, baseQuantity, rates, invoiceDate });
+        result.set(row.purchase_order_line_id, { net, baseQuantity, rates, invoiceDate, expenseAccountId: row.expense_account_id ?? null });
       }
     }
     return result;

@@ -111,6 +111,8 @@ interface PurchaseInvoicePostedMetadata extends InvoicePostedMetadata {
     ledgerNetAmount?: { amountMinorUnits: string; currency: string };
     /** Debit note: date of the posted invoice this line reverses. */
     sourceInvoiceDate?: string;
+    /** Migration 0168: a service line's own expense account (null = its category's, else the default). */
+    expenseAccountId?: string | null;
   }[];
   /** Invoice: per matched line, the price / exchange split (see PurchasePriceDifference). */
   priceDifferences?: PurchasePriceDifference[];
@@ -543,6 +545,10 @@ export class AccountingAutoPostingListeners {
     const stockCapped = stockPartMinorUnits > netMinorUnits;
     if (stockCapped) stockPartMinorUnits = netMinorUnits;
     const expensePartMinorUnits = netMinorUnits - stockPartMinorUnits;
+    // Where the expense part goes (accounting review A3, migration 0168): each service line's own account, else its
+    // category's, else the purchase-expense default — weighted by the lines' nets.
+    const expenseWeights = await this.purchaseExpenseWeights(db, metadata, stockItems);
+    const expenseNeedsDefault = expensePartMinorUnits > 0n && (expenseWeights.size === 0 || expenseWeights.has(DEFAULT_EXPENSE));
 
     if (!settings.accountsPayableAccountId) {
       throw new BusinessRuleError(
@@ -556,7 +562,7 @@ export class AccountingAutoPostingListeners {
         params: { account: 'حساب بضاعة مستلمة لم تصل فواتيرها' },
       });
     }
-    if (expensePartMinorUnits > 0n && !settings.purchaseExpenseAccountId) {
+    if (expenseNeedsDefault && !settings.purchaseExpenseAccountId) {
       throw new BusinessRuleError(
         'Cannot auto-post purchase invoice expense: accounting_settings has no purchaseExpenseAccountId configured yet. ' +
           'Configure it via the Accounting Settings screen first.',
@@ -608,10 +614,10 @@ export class AccountingAutoPostingListeners {
         debit: exchangeDifference,
         description: `فرق عملة — ${isDebitNote ? 'إشعار خصم مورد' : 'فاتورة شراء'} ${documentNumber}`,
       },
-      {
-        accountId: convertedExpense ? this.mapped(settings.purchaseExpenseAccountId, 'purchaseExpense') : '',
-        debit: convertedExpense,
-      },
+      ...[...splitByWeights(convertedExpense, expenseWeights, DEFAULT_EXPENSE)].map(([accountId, amount]) => ({
+        accountId: !amount ? '' : accountId === DEFAULT_EXPENSE ? this.mapped(settings.purchaseExpenseAccountId, 'purchaseExpense') : accountId,
+        debit: amount,
+      })),
       { accountId: taxes.vat ? this.mapped(settings.vatInputAccountId, 'vatInput') : '', debit: taxes.vat },
       {
         accountId: taxes.table
@@ -644,6 +650,30 @@ export class AccountingAutoPostingListeners {
       sourceReferenceType: isDebitNote ? 'purchase_debit_note' : 'purchase_invoice',
       sourceReferenceId: payload.entityId,
     });
+  }
+
+  /**
+   * The expense part's accounts, weighted by the service lines' nets: a line's own account (migration 0168), else
+   * its product category's (up the tree), else DEFAULT_EXPENSE (the accounting-settings default). Zero-weight
+   * accounts are left out; no service line at all = an empty map (everything on the default).
+   */
+  private async purchaseExpenseWeights(
+    db: Kysely<TenantDatabase>,
+    metadata: PurchaseInvoicePostedMetadata,
+    stockItems: ReadonlySet<string>,
+  ): Promise<Map<string, bigint>> {
+    const serviceLines = (metadata.lines ?? []).filter((line) => !stockItems.has(line.productVariantId));
+    const needCategories = serviceLines.filter((line) => !line.expenseAccountId).map((line) => line.productVariantId);
+    const categories = needCategories.length ? await loadVariantAccounts(db, needCategories) : null;
+    const weights = new Map<string, bigint>();
+    for (const line of serviceLines) {
+      const net = lineNet(line);
+      if (net === 0n) continue;
+      const account =
+        line.expenseAccountId ?? categories?.accountFor(line.productVariantId, 'purchaseExpense', DEFAULT_EXPENSE) ?? DEFAULT_EXPENSE;
+      weights.set(account, (weights.get(account) ?? 0n) + net);
+    }
+    return weights;
   }
 
   /**
@@ -895,6 +925,9 @@ export function splitRevenue(
 }
 
 /** A purchase document line's net (document currency); lines before migration 0092: unit price × quantity. */
+/** splitByWeights key standing for accounting_settings.purchase_expense_account_id (resolved only if it gets a share). */
+const DEFAULT_EXPENSE = 'default';
+
 function lineNet(line: NonNullable<PurchaseInvoicePostedMetadata['lines']>[number]): bigint {
   if (line.netAmount) return BigInt(line.netAmount.amountMinorUnits);
   if (!line.unitPrice) return 0n;

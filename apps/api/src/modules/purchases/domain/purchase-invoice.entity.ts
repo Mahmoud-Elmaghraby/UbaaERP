@@ -33,6 +33,8 @@ export interface PurchaseInvoiceLine extends Discountable {
   /** Migration 0092: the line's taxes as computed when the invoice was created. */
   taxes: LineTaxSnapshot[];
   notes: string | null;
+  /** Migration 0168: the line's own expense account (service items only; null = category's / default). */
+  expenseAccountId: string | null;
   createdAt: Date;
   /** Unit the line is in (null = product base unit) and base units per 1 of it — migration 0079. */
   unitOfMeasureId: string | null;
@@ -91,6 +93,8 @@ export interface CreatePurchaseInvoiceLineInput extends Discountable {
   /** Omitted = defaults (product VAT + supplier withholding); [] = untaxed. */
   taxRuleIds?: string[];
   notes?: string | null;
+  /** Service items only (migration 0168): the expense / asset account; omitted = category's, else default. */
+  expenseAccountId?: string | null;
   /** Lots/serials, passed to the goods receipt created behind the scenes when Goods Receipts is off. */
   lots?: ReceiptLot[];
 }
@@ -111,6 +115,8 @@ export interface CreatePurchaseInvoiceDirectLineInput extends Discountable {
   unitPrice: Money;
   taxRuleIds?: string[];
   notes?: string | null;
+  /** See CreatePurchaseInvoiceLineInput.expenseAccountId. */
+  expenseAccountId?: string | null;
   /** See CreatePurchaseInvoiceLineInput.lots. */
   lots?: ReceiptLot[];
   /** Line unit (migration 0079); omitted = base unit. */

@@ -90,6 +90,7 @@ import { useVariantLookupMap } from '../../../inventory/api/products/queries';
 import { WhenTaxesInUse } from '../../../../components/taxes/when-taxes-in-use';
 import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
 import { LastPurchasePrice } from '../../lib/last-purchase-price';
+import { LineExpenseAccountPicker } from './line-expense-account-picker';
 import { SupplierPicker } from '../../lib/supplier-picker';
 import { draftsFromPrefill, fillMissingPrices, readPrefillLines } from '../../lib/prefill-lines';
 import { useDocumentPriceList } from '../../../sales/api/price-lists/use-document-price-list';
@@ -116,6 +117,7 @@ function prepareOrderLines(
   invoiceableLines: InvoiceablePoLine[],
   drafts: PurchaseInvoiceLineDrafts,
   taxRuleIdsFor: (line: InvoiceablePoLine) => string[],
+  expenseAccountFor: (line: InvoiceablePoLine) => string | null,
 ): CreatePurchaseInvoiceLineDto[] | null {
   const prepared: CreatePurchaseInvoiceLineDto[] = [];
   for (const line of invoiceableLines) {
@@ -142,6 +144,7 @@ function prepareOrderLines(
       unitPrice,
       taxRuleIds: taxRuleIdsFor(line),
       notes: draft.notes.trim() === '' ? undefined : draft.notes,
+      expenseAccountId: expenseAccountFor(line),
     });
   }
   return prepared.length > 0 ? prepared : null;
@@ -217,6 +220,22 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
   const directMode = editing?.source ? editing.source.direct : !purchaseOrdersEnabled;
   const needsWarehouse = editing?.source ? Boolean(editing.source.warehouseId) || !goodsReceiptsEnabled : !goodsReceiptsEnabled;
   const variantMap = useVariantLookupMap();
+  // A service line's own expense account (migration 0168), by the row's key: the direct editor's line key, or the
+  // order line id. Sent only while the row's item is a service (a product changed to a stock item drops it).
+  const [lineAccounts, setLineAccounts] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(
+      (editing?.lines ?? []).map((line) => [directMode ? `saved-${line.id}` : line.purchaseOrderLineId, line.expenseAccountId ?? null]),
+    ),
+  );
+  const serviceAccount = (key: string, productVariantId: string): string | null =>
+    variantMap.get(productVariantId)?.itemType === 'service' ? (lineAccounts[key] ?? null) : null;
+  const accountPicker = (key: string, productVariantId: string) => (
+    <LineExpenseAccountPicker
+      productVariantId={productVariantId}
+      value={lineAccounts[key]}
+      onChange={(accountId) => setLineAccounts((current) => ({ ...current, [key]: accountId }))}
+    />
+  );
 
   const { data: purchaseOrders, isLoading: ordersLoading } = usePurchaseOrders();
   // Direct mode only needs to know there is a supplier to pick (the picker searches the server, gap #59).
@@ -443,6 +462,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
           quantityInvoiced: quantity,
           lots: lotsByIndex[index],
           taxRuleIds: lineTaxes.valueFor(directLines[index]!.key, rest.productVariantId),
+          expenseAccountId: serviceAccount(directLines[index]!.key, rest.productVariantId),
         })),
       };
     } else {
@@ -450,8 +470,11 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
         form.setError('purchaseOrderId', { message: t('purchases.purchaseInvoices.purchaseOrder') });
         return;
       }
-      const preparedLines = prepareOrderLines(invoiceableLines, drafts, (line) =>
-        lineTaxes.valueFor(line.purchaseOrderLineId, line.productVariantId),
+      const preparedLines = prepareOrderLines(
+        invoiceableLines,
+        drafts,
+        (line) => lineTaxes.valueFor(line.purchaseOrderLineId, line.productVariantId),
+        (line) => serviceAccount(line.purchaseOrderLineId, line.productVariantId),
       );
       if (!preparedLines) {
         setLinesError(t('purchases.purchaseInvoices.linesError'));
@@ -719,6 +742,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
                           onUse={setPrice}
                         />
                       )}
+                      lineExtra={(line) => accountPicker(line.key, line.productVariantId)}
                     />
                   ) : invoiceableLoading ? (
                     <div className="px-5 pb-5">
@@ -730,6 +754,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
                       drafts={drafts}
                       onChange={setDrafts}
                       taxes={lineTaxes}
+                      lineExtra={(line) => accountPicker(line.purchaseOrderLineId, line.productVariantId)}
                     />
                   )}
                   {linesError ? <p className="px-5 pb-4 text-sm text-destructive">{linesError}</p> : null}
