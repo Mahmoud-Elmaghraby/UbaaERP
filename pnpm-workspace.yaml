@@ -1,3 +1,24 @@
 packages:
   - "apps/*"
   - "libs/*"
+
+overrides:
+  # minio 8.0.7 (latest) still pins fast-xml-parser ^5.3.4; 5.12.1 is in
+  # range and closes GHSA-7cfw-w2rf-f3jc / GHSA-474x-hrwr-fgx4.
+  fast-xml-parser: ^5.12.1
+
+auditConfig:
+  ignoreGhsas:
+    # Transitive through minio 8.0.7, the latest release, with no patched
+    # path: stream-json is fixed only in 3.x (ESM, and minio requires
+    # "stream-json/jsonl/Parser.js", which 3.x renamed), decode-uri-component
+    # only in 0.5.x (ESM, which query-string 7 cannot call). Both are
+    # unreachable from this app: minio uses stream-json only in
+    # listenBucketNotification (never called here) and query-string only
+    # for stringify (decode-uri-component is used by parse). Revisit on
+    # every minio release; see docs/handover/11-security-review.md.
+    - GHSA-528h-pc64-c93x
+    - GHSA-hqr4-qq8f-hg3x
+    - GHSA-mjw6-4jj6-33hc
+    - GHSA-vcc3-ghjq-m6fr
+    - GHSA-qr28-fpjm-wq7f
