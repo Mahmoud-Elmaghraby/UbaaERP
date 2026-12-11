@@ -18,6 +18,7 @@
  *  - opening                Inventory / Opening balances (equity)
  *  - landed_cost_inventory  Inventory / landed-cost clearing account
  *  - landed_cost_cogs       Cost of goods sold / landed-cost clearing account
+ *    (a landed cost made from a bill line credits that line's own account instead — migration 0169)
  */
 export const INVENTORY_VALUATION_POSTED = 'inventory.valuation.posted';
 
@@ -44,6 +45,8 @@ export type InventoryValuationSource =
   | 'opening_balance'
   | 'stock_transfer'
   | 'landed_cost'
+  /** Migration 0169: a voided landed cost — the same kinds, negative. */
+  | 'landed_cost_void'
   | 'purchase_invoice'
   | 'purchase_debit_note'
   /** Gap #88: a customer return of damaged / expired goods written off on arrival. */

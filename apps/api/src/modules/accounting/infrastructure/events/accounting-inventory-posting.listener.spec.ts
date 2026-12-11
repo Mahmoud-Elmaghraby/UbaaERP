@@ -20,14 +20,19 @@ const ACCOUNT_IDS = [
 ] as const;
 
 /** Minimal Kysely stand-in: the listener only reads chart_of_accounts to check accounts are postable. */
-function fakeDb(inactive: string[] = []): Kysely<TenantDatabase> {
-  const chain = {
-    select: () => chain,
-    where: () => chain,
-    execute: async () =>
-      ACCOUNT_IDS.map((id) => ({ id, name: id, is_active: !inactive.includes(id), is_group: false })),
+function fakeDb(inactive: string[] = [], firstRows: Record<string, unknown> = {}): Kysely<TenantDatabase> {
+  const chainFor = (table: string) => {
+    const chain = {
+      select: () => chain,
+      where: () => chain,
+      execute: async () =>
+        ACCOUNT_IDS.map((id) => ({ id, name: id, is_active: !inactive.includes(id), is_group: false })),
+      // Migration 0169: a landed cost's source bill line, and that line's own account.
+      executeTakeFirst: async () => firstRows[table],
+    };
+    return chain;
   };
-  return { selectFrom: () => chain } as unknown as Kysely<TenantDatabase>;
+  return { selectFrom: (table: string) => chainFor(table) } as unknown as Kysely<TenantDatabase>;
 }
 
 function settings(overrides: Partial<AccountingSettings> = {}): AccountingSettings {
@@ -163,6 +168,34 @@ describe('AccountingInventoryPostingListener', () => {
     expect(journalEntries.createAuto.mock.calls[0]![1].lines).toEqual([
       { accountId: 'damage-expense', debitAmountMinorUnits: '700', creditAmountMinorUnits: '0' },
       { accountId: 'adj', debitAmountMinorUnits: '300', creditAmountMinorUnits: '0' },
+      { accountId: 'inv', debitAmountMinorUnits: '0', creditAmountMinorUnits: '1000' },
+    ]);
+  });
+
+  it("credits the bill line's own account for a landed cost made from it, and reverses on void (A2)", async () => {
+    db = fakeDb([], {
+      landed_costs: { source_purchase_invoice_line_id: 'line-1' },
+      purchase_invoice_lines: { expense_account_id: 'damage-expense', product_variant_id: 'v-1' },
+    });
+    for (const [sourceType, sign] of [['landed_cost', ''], ['landed_cost_void', '-']] as const) {
+      await listener.handle(
+        payload({
+          sourceType,
+          sourceId: 'lc-1',
+          documentNumber: null,
+          entryDate: '2026-10-08',
+          description: null,
+          entries: [{ kind: 'landed_cost_inventory', amount: egp(`${sign}1000`), counterAccountId: null }],
+        }),
+      );
+    }
+    const [applied, voided] = journalEntries.createAuto.mock.calls.map((call) => call[1].lines);
+    expect(applied).toEqual([
+      { accountId: 'inv', debitAmountMinorUnits: '1000', creditAmountMinorUnits: '0' },
+      { accountId: 'damage-expense', debitAmountMinorUnits: '0', creditAmountMinorUnits: '1000' },
+    ]);
+    expect(voided).toEqual([
+      { accountId: 'damage-expense', debitAmountMinorUnits: '1000', creditAmountMinorUnits: '0' },
       { accountId: 'inv', debitAmountMinorUnits: '0', creditAmountMinorUnits: '1000' },
     ]);
   });

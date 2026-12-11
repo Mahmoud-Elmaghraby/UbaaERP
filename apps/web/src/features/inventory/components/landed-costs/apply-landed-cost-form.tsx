@@ -1,9 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { LandedCostAllocationMethodDto, StockMovementDto } from '@erp-platform/contracts';
 import {
   Button,
   Checkbox,
+  Combobox,
   Input,
   Select,
   SelectContent,
@@ -24,11 +26,11 @@ import { ProductVariantPicker } from '../../../../components/product/product-var
 import { useWarehouseLocations, useWarehouses } from '../../api/warehouses/queries';
 import { STOCK_MOVEMENTS_KEY } from '../../api/stock/queries';
 import { useDocumentPage } from '../../../../components/list/server-document-list';
-import { useApplyLandedCost } from '../../api/landed-costs/queries';
+import { useApplyLandedCost, useLandedCostSetup, useLandedCostSourceLines } from '../../api/landed-costs/queries';
 import { useTenantSettings } from '../../../settings/queries';
 import { ApiError } from '../../../../lib/api-client';
 import { DocumentReference } from '../document-reference';
-import { decimalToMinorUnits, formatMoney } from '../../../../lib/money';
+import { decimalToMinorUnits, formatMoney, minorUnitsToDecimalString } from '../../../../lib/money';
 import { useVariantIndex } from '../../../../components/product/use-variant-index';
 import { useLocationLookups } from '../../api/warehouses/queries';
 
@@ -60,6 +62,21 @@ export function ApplyLandedCostForm({ onDone }: { onDone: (landedCostId: string)
   const [referenceId, setReferenceId] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Accounting review A2 (migration 0169): the freight / customs bill line the cost comes from — Accounting then
+  // credits that line's account, so bill and cost net out. Opened from a bill's line, it comes in ?sourceLine=.
+  const [searchParams] = useSearchParams();
+  const [sourceLineId, setSourceLineId] = useState<string | null>(searchParams.get('sourceLine'));
+  const { data: sourceLines } = useLandedCostSourceLines();
+  const { data: setup } = useLandedCostSetup();
+  const openSourceLines = useMemo(
+    () => (sourceLines ?? []).filter((line) => BigInt(line.remainingAmount.amountMinorUnits) > 0n || line.purchaseInvoiceLineId === sourceLineId),
+    [sourceLines, sourceLineId],
+  );
+  const sourceLine = openSourceLines.find((line) => line.purchaseInvoiceLineId === sourceLineId);
+  // Picking a line fills the total with what is left of it (still editable, never above it — the server checks).
+  useEffect(() => {
+    if (sourceLine) setTotalCost(minorUnitsToDecimalString(sourceLine.remainingAmount.amountMinorUnits));
+  }, [sourceLine]);
 
   const { data: warehouses } = useWarehouses();
   const { data: locations } = useWarehouseLocations(filterWarehouseId);
@@ -112,6 +129,7 @@ export function ApplyLandedCostForm({ onDone }: { onDone: (landedCostId: string)
         referenceType: referenceType || undefined,
         referenceId: referenceId || undefined,
         notes: notes || undefined,
+        sourcePurchaseInvoiceLineId: sourceLineId,
       });
       toast.success(t('inventory.landedCosts.applySuccess'));
       onDone(applied.id);
@@ -123,6 +141,34 @@ export function ApplyLandedCostForm({ onDone }: { onDone: (landedCostId: string)
   return (
     <form onSubmit={handleSubmit} className="grid gap-4">
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <div className="grid gap-1.5">
+        <label className="text-sm font-medium">{t('inventory.landedCosts.sourceLine')}</label>
+        <div className="flex gap-2">
+          <Combobox
+            items={openSourceLines}
+            value={sourceLineId}
+            onValueChange={(id) => setSourceLineId(id)}
+            getValue={(line) => line.purchaseInvoiceLineId}
+            getLabel={(line) =>
+              `${line.invoiceNumber} — ${variantIndex.get(line.productVariantId)?.productName ?? ''} — ${t('inventory.landedCosts.sourceRemaining')} ${formatMoney(line.remainingAmount.amountMinorUnits, line.remainingAmount.currency)}`
+            }
+            placeholder={t('inventory.landedCosts.sourceLineNone')}
+            searchPlaceholder={t('common.search')}
+            emptyText={t('common.noResults')}
+          />
+          {sourceLineId ? (
+            <Button type="button" variant="outline" onClick={() => setSourceLineId(null)}>
+              {t('inventory.landedCosts.sourceLineClear')}
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted-foreground">{t('inventory.landedCosts.sourceLineHint')}</p>
+        {!sourceLineId && setup && !setup.clearingAccountConfigured ? (
+          <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+            {t('inventory.landedCosts.noClearingAccountWarning')}
+          </p>
+        ) : null}
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <label className="text-sm font-medium">{t('inventory.landedCosts.totalCost')}</label>

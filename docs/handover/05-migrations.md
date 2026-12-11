@@ -202,3 +202,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0146–0157 | Sales role separation and reps' own records; append-only audit log; stored document totals; list indexes; purchase discounts; purchase invoice numbers at posting; flexible purchase returns; damaged / expired returns; treasury access per user and branch default boxes; cheque history and corrections; reps' commissions |
 | 0164–0167 | Late-transfer days; rent month redo; the «عهد الموظفين» custody account (1110); users' last TOTP step (no code replay, security review 2026-12-09) |
 | 0168 | Purchase expense accounts: a product category's account for its service items and a purchase invoice line's own account (accounting review A3) |
+| 0169 | Landed costs: the source freight / customs bill line, the void (date, reason, who), and the on-hand quantity per allocation when spread (accounting review A2) |

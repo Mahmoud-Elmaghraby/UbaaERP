@@ -73,6 +73,21 @@ export class PurchaseInvoiceVoidService {
         });
       }
 
+      // A landed cost spread from one of its lines (migration 0169) credits that line's account: void it first.
+      const linkedCost = await trx
+        .selectFrom('landed_costs as c')
+        .innerJoin('purchase_invoice_lines as l', 'l.id', 'c.source_purchase_invoice_line_id')
+        .select('c.id')
+        .where('l.purchase_invoice_id', '=', id)
+        .where('c.voided_at', 'is', null)
+        .executeTakeFirst();
+      if (linkedCost) {
+        throw new BusinessRuleError(`Invoice ${invoice.invoiceNumber} was spread as a landed cost — void that first.`, {
+          code: 'PURCHASE_INVOICE.VOID_HAS_LINKED_LANDED_COST',
+          params: { number: invoice.invoiceNumber },
+        });
+      }
+
       const receipts = (await this.goodsReceipts.listMadeByInvoice(trx, id)).filter((r) => r.status === 'confirmed');
       if (receipts.length === 0) {
         throw new BusinessRuleError(`Invoice ${invoice.invoiceNumber} did not bring goods in by itself — return them from their receipt.`, {

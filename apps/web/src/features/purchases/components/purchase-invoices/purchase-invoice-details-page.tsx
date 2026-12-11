@@ -15,6 +15,7 @@ import {
   TableRow,
   toast,
   useHasFeature,
+  useHasPermission,
 } from '@erp-platform/ui';
 import { Ban, Banknote, CheckCircle2, FileQuestion, Info, Pencil, Undo2 } from 'lucide-react';
 import { VoidPaymentDialog } from '../../../../components/document/void-payment-dialog';
@@ -37,6 +38,8 @@ import {
   type ChainStep,
 } from '../../../../components/document/document-layout';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
+import { INV } from '../../../../lib/permissions';
+import { useLandedCostSourceLines } from '../../../inventory/api/landed-costs/queries';
 import { formatAmount } from '../../../../lib/money';
 import { formatDate } from '../../../../lib/format-date';
 import { LineTaxesNote } from '../../../../components/taxes/line-taxes-note';
@@ -69,6 +72,10 @@ export function PurchaseInvoiceDetailsPage() {
   const purchaseOrdersEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_PURCHASE_ORDERS);
   const goodsReceiptsEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_GOODS_RECEIPTS);
   const quotationsEnabled = useHasFeature(FEATURE_KEYS.PURCHASES_SUPPLIER_QUOTATIONS);
+  // Accounting review A2: a posted freight / customs bill's service line can be spread over goods as a landed cost.
+  const landedCostsEnabled = useHasFeature(FEATURE_KEYS.INVENTORY_LANDED_COSTS);
+  const canSpreadLandedCost = useHasPermission(INV.landedCostsManage);
+  const { data: landedSourceLines } = useLandedCostSourceLines(id, Boolean(id) && landedCostsEnabled && canSpreadLandedCost);
   // Paid / outstanding come from the supplier-payments endpoint (posted invoices only).
   const { data: supplierInvoices } = useSupplierOutstandingInvoices(
     invoice?.status === 'posted' ? order?.supplierId : null,
@@ -355,6 +362,9 @@ export function PurchaseInvoiceDetailsPage() {
                 <TableBody>
                   {invoice.lines.map((line, index) => {
                     const variant = variantIndex.get(line.productVariantId);
+                    const spreadable = landedSourceLines?.find(
+                      (source) => source.purchaseInvoiceLineId === line.id && BigInt(source.remainingAmount.amountMinorUnits) > 0n,
+                    );
                     return (
                       <TableRow key={line.id}>
                         <TableCell className="text-center text-muted-foreground">{index + 1}</TableCell>
@@ -365,6 +375,14 @@ export function PurchaseInvoiceDetailsPage() {
                               {variant?.sku}
                               {line.notes ? ` · ${line.notes}` : ''}
                             </span>
+                            {spreadable ? (
+                              <Link
+                                className="mt-1 text-xs text-primary hover:underline"
+                                to={`/inventory/landed-costs/new?sourceLine=${line.id}`}
+                              >
+                                {t('purchases.purchaseInvoices.spreadAsLandedCost')}
+                              </Link>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-end"><QuantityWithUnit quantity={line.quantityInvoiced} productVariantId={line.productVariantId} unitOfMeasureId={line.unitOfMeasureId} /></TableCell>

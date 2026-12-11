@@ -118,6 +118,27 @@ async function loadCategoryTree(db: Kysely<TenantDatabase>): Promise<Map<string,
   );
 }
 
+/**
+ * The account a purchase invoice line was debited to (migration 0168): its own, else its item category's purchase
+ * expense account, else `fallback` (the purchase-expense default). A landed cost made from that line credits it
+ * (migration 0169), so the bill and the cost net out.
+ */
+export async function purchaseLineExpenseAccount(
+  db: Kysely<TenantDatabase>,
+  purchaseInvoiceLineId: string,
+  fallback: string | null,
+): Promise<string | null> {
+  const row = await db
+    .selectFrom('purchase_invoice_lines')
+    .select(['expense_account_id', 'product_variant_id'])
+    .where('id', '=', purchaseInvoiceLineId)
+    .executeTakeFirst();
+  if (!row) return fallback;
+  if (row.expense_account_id) return row.expense_account_id;
+  const categories = await loadVariantAccounts(db, [row.product_variant_id]);
+  return categories.accountFor(row.product_variant_id, 'purchaseExpense', '') || fallback;
+}
+
 /** The customer's receivable account: its group's, else `fallback` (the settings default). */
 export async function receivableAccountFor(
   db: Kysely<TenantDatabase>,

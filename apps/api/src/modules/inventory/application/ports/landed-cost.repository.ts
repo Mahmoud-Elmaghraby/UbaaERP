@@ -12,6 +12,7 @@ export interface CreateLandedCostHeaderInput {
   referenceId?: string | null;
   notes?: string | null;
   createdBy?: string | null;
+  sourcePurchaseInvoiceLineId?: string | null;
 }
 
 export interface CreateLandedCostAllocationInput {
@@ -23,6 +24,7 @@ export interface CreateLandedCostAllocationInput {
   allocatedAmount: Money;
   expensedAmount: Money;
   resultingAverageCost: Money;
+  onHandAtApply: number;
 }
 
 export interface LandedCostRepository {
@@ -38,6 +40,12 @@ export interface LandedCostRepository {
   /** Creates the header row only — allocations are added one at a time via createAllocation(), in the same transaction. */
   createHeader(db: Kysely<TenantDatabase>, input: CreateLandedCostHeaderInput): Promise<LandedCost>;
   createAllocation(db: Kysely<TenantDatabase>, input: CreateLandedCostAllocationInput): Promise<LandedCostAllocation>;
+  /** Marks it voided unless it already is; false = it was (a concurrent void). */
+  markVoided(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: { date: string; reason: string; by: string | null },
+  ): Promise<boolean>;
 }
 
 export const LANDED_COST_REPOSITORY = Symbol('LANDED_COST_REPOSITORY');

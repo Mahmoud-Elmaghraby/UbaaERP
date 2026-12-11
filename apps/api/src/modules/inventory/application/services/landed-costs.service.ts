@@ -21,6 +21,9 @@ import { InventoryValuationEventsService, type ValuationEntryInput } from './inv
 import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
 import { moneyToDto } from '../../presentation/money.mapper';
 import { moneyShare } from '../../domain/money-share';
+import { lockRowsForUpdate } from '../../../../shared/persistence/row-locks';
+import { assertDocumentDate, toIsoDay } from '../../../../shared/time/document-date-guard';
+import { localIsoDate } from '../../../../shared/time/local-date';
 
 /**
  * Landed Cost (master doc §17 competitor research; approved 2026-08-28).
@@ -34,6 +37,10 @@ import { moneyShare } from '../../domain/money-share';
  * overstated them). Quantities never change (a landed cost is valuation
  * only). The outcome goes to Accounting via the outbox
  * ('inventory.landed_cost.posted').
+ *
+ * Accounting review A2 (migration 0169): a cost made from a posted freight / customs bill line credits that line's
+ * own account (Accounting resolves it), so bill and cost net out; linked costs never exceed the line's net. A cost
+ * can be voided: its value comes back off the stock still holding it and out of cost of goods sold for the rest.
  */
 @Injectable()
 export class LandedCostsService {
@@ -89,6 +96,7 @@ export class LandedCostsService {
 
     // withTransaction: joins the caller's transaction when there is one.
     return withTransaction(db, async (trx) => {
+      if (input.sourcePurchaseInvoiceLineId) await this.assertSourceLine(trx, input.sourcePurchaseInvoiceLineId, input.totalCost);
       const movements = await Promise.all(
         input.stockMovementIds.map((id) => this.fetchEligibleMovement(trx, id)),
       );
@@ -109,6 +117,7 @@ export class LandedCostsService {
         referenceId: input.referenceId,
         notes: input.notes,
         createdBy: input.createdBy,
+        sourcePurchaseInvoiceLineId: input.sourcePurchaseInvoiceLineId ?? null,
       });
 
       // How much of the selected receipts is still in stock, per (variant,
@@ -178,6 +187,7 @@ export class LandedCostsService {
           allocatedAmount,
           expensedAmount: expensed,
           resultingAverageCost,
+          onHandAtApply: onHand,
         });
         allocations.push(allocation);
       }
@@ -194,6 +204,7 @@ export class LandedCostsService {
           metadata: {
             referenceType: input.referenceType ?? null,
             referenceId: input.referenceId ?? null,
+            sourcePurchaseInvoiceLineId: input.sourcePurchaseInvoiceLineId ?? null,
             currency,
             totalCost: moneyToDto(input.totalCost),
             toInventory: moneyToDto(toInventory),
@@ -213,8 +224,198 @@ export class LandedCostsService {
         });
       }
 
-      return { ...header, allocations };
+      // Re-read: the response carries the source bill (number, id) the header alone doesn't.
+      return header.sourcePurchaseInvoiceLineId ? this.getById(trx, header.id) : { ...header, allocations };
     });
+  }
+
+  /**
+   * Voids a landed cost (accounting review A2): per allocation, the share that went into stock comes back off the
+   * stock value in proportion to what is still on hand of the quantity held when it was spread (rows from before
+   * migration 0169: what is on hand now), never below zero; the rest — sold since, or expensed at the time — comes
+   * back out of cost of goods sold. The reversing entry is dated `date` (default today).
+   */
+  async void(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: { reason: string; date?: string | null },
+    context: { schema: string; actorUserId?: string },
+  ): Promise<LandedCost> {
+    const reason = input.reason.trim();
+    return withTransaction(db, async (trx) => {
+      await lockRowsForUpdate(trx, 'landed_costs', [id]);
+      const landedCost = await this.getById(trx, id);
+      if (landedCost.voided) {
+        throw new BusinessRuleError(`Landed cost "${id}" is already voided.`, { code: 'LANDED_COST.ALREADY_VOIDED' });
+      }
+      const voidDate = input.date ? toIsoDay(input.date) : localIsoDate();
+      const appliedDay = toIsoDay(landedCost.createdAt);
+      if (voidDate < appliedDay) {
+        throw new BusinessRuleError(`The void date ${voidDate} is before the landed cost (${appliedDay}).`, {
+          code: 'LANDED_COST.VOID_BEFORE_APPLIED',
+          params: { date: voidDate, appliedDate: appliedDay },
+        });
+      }
+      await assertDocumentDate(trx, voidDate, { future: true });
+      await this.stockLevels.lockVariants(trx, landedCost.allocations.map((a) => a.productVariantId));
+
+      const currency = landedCost.totalCost.currency;
+      const valuationEntries: ValuationEntryInput[] = [];
+      for (const allocation of landedCost.allocations) {
+        const inStockAtApply = allocation.allocatedAmount.subtract(allocation.expensedAmount);
+        const current = await this.stockLevels.findByVariantAndLocation(trx, allocation.productVariantId, allocation.locationId);
+        const onHandNow = current ? Math.max(current.quantityOnHand, 0) : 0;
+        const heldAtApply = allocation.onHandAtApply ?? onHandNow;
+        let fromStock = inStockAtApply.isPositive() && heldAtApply > 0 && onHandNow > 0
+          ? moneyShare(inStockAtApply, Math.min(onHandNow, heldAtApply), heldAtApply)
+          : Money.zero(currency);
+        if (current && fromStock.isPositive()) {
+          // Never take the stock value below zero.
+          if (fromStock.toMinorUnits() > current.inventoryValue.toMinorUnits()) {
+            fromStock = current.inventoryValue.isPositive() ? current.inventoryValue : Money.zero(currency);
+          }
+          const inventoryValue = current.inventoryValue.subtract(fromStock);
+          await this.stockLevels.upsert(trx, {
+            productVariantId: allocation.productVariantId,
+            locationId: allocation.locationId,
+            warehouseId: allocation.warehouseId,
+            quantityOnHand: current.quantityOnHand,
+            averageCost: current.quantityOnHand > 0 ? inventoryValue.divideByQuantity(current.quantityOnHand) : current.averageCost,
+            inventoryValue,
+          });
+        }
+        const fromCogs = allocation.allocatedAmount.subtract(fromStock);
+        // Signed: the same kinds as the cost itself, negative — Accounting swaps the sides.
+        valuationEntries.push(
+          { kind: 'landed_cost_inventory', amount: Money.zero(currency).subtract(fromStock), productVariantId: allocation.productVariantId },
+          { kind: 'landed_cost_cogs', amount: Money.zero(currency).subtract(fromCogs), productVariantId: allocation.productVariantId },
+        );
+      }
+
+      const marked = await this.landedCosts.markVoided(trx, id, { date: voidDate, reason, by: context.actorUserId ?? null });
+      if (!marked) throw new BusinessRuleError(`Landed cost "${id}" is already voided.`, { code: 'LANDED_COST.ALREADY_VOIDED' });
+      await this.outboxWriter.write(trx, 'inventory.landed_cost.voided', {
+        schema: context.schema,
+        entityType: 'landed_cost',
+        entityId: id,
+        action: 'voided',
+        actorUserId: context.actorUserId ?? null,
+        metadata: { reason, date: voidDate, totalCost: moneyToDto(landedCost.totalCost) },
+        occurredAt: new Date(),
+      });
+      await this.valuationEvents?.write(trx, {
+        schema: context.schema,
+        actorUserId: context.actorUserId ?? null,
+        sourceType: 'landed_cost_void',
+        sourceId: id,
+        documentNumber: null,
+        entryDate: voidDate,
+        description: `إلغاء مصاريف شراء إضافية — ${reason}`,
+        entries: valuationEntries,
+      });
+      return this.getById(trx, id);
+    });
+  }
+
+  /**
+   * Posted service lines of purchase invoices a landed cost can come from: their net and what live linked costs
+   * took already. Optionally one invoice's lines only.
+   */
+  async sourceLines(
+    db: Kysely<TenantDatabase>,
+    filter: { purchaseInvoiceId?: string } = {},
+  ): Promise<{ purchaseInvoiceLineId: string; purchaseInvoiceId: string; invoiceNumber: string; productVariantId: string; net: Money; used: Money }[]> {
+    let query = db
+      .selectFrom('purchase_invoice_lines as l')
+      .innerJoin('purchase_invoices as i', 'i.id', 'l.purchase_invoice_id')
+      .innerJoin('product_variants as v', 'v.id', 'l.product_variant_id')
+      .innerJoin('products as p', 'p.id', 'v.product_id')
+      .select(['l.id', 'l.purchase_invoice_id', 'i.invoice_number', 'l.product_variant_id', 'l.net_amount', 'l.unit_price_amount', 'l.quantity_invoiced', 'l.unit_price_currency'])
+      .select((eb) =>
+        eb
+          .selectFrom('landed_costs as c')
+          .select((sub) => sub.fn.coalesce(sub.fn.sum<string>('c.total_cost_amount'), sub.val('0')).as('used'))
+          .whereRef('c.source_purchase_invoice_line_id', '=', 'l.id')
+          .where('c.voided_at', 'is', null)
+          .as('used'),
+      )
+      .where('i.status', '=', 'posted')
+      .where('i.voided_at', 'is', null)
+      .where('p.item_type', '=', 'service');
+    if (filter.purchaseInvoiceId) query = query.where('l.purchase_invoice_id', '=', filter.purchaseInvoiceId);
+    const rows = await query.orderBy('i.created_at', 'desc').orderBy('l.created_at').limit(500).execute();
+    return rows.map((row) => ({
+      purchaseInvoiceLineId: row.id,
+      purchaseInvoiceId: row.purchase_invoice_id,
+      invoiceNumber: row.invoice_number,
+      productVariantId: row.product_variant_id,
+      net: lineNetOf(row),
+      used: Money.fromMinorUnits(BigInt(row.used ?? '0'), row.unit_price_currency),
+    }));
+  }
+
+  /**
+   * Whether an unlinked cost has its own clearing account (accounting settings); false = it would credit purchase
+   * expense (55), which nets out only if the freight bill was booked there — the apply screen warns (A2).
+   */
+  async clearingAccountConfigured(db: Kysely<TenantDatabase>): Promise<boolean> {
+    const row = await db.selectFrom('accounting_settings').select('landed_cost_clearing_account_id').executeTakeFirst();
+    return !!row?.landed_cost_clearing_account_id;
+  }
+
+  /** The source bill line: posted, a service item, same currency, and the total within what linked costs left. */
+  private async assertSourceLine(trx: Kysely<TenantDatabase>, lineId: string, total: Money): Promise<void> {
+    // Two costs from one line at once: the second waits here and sees the first.
+    await lockRowsForUpdate(trx, 'purchase_invoice_lines', [lineId]);
+    const line = await this.sourceLine(trx, lineId);
+    if (!line) {
+      throw new BusinessRuleError('The bill line must be a service line of a posted, not cancelled purchase invoice.', {
+        code: 'LANDED_COST.SOURCE_LINE_NOT_ELIGIBLE',
+      });
+    }
+    if (line.net.currency !== total.currency) {
+      throw new BusinessRuleError(`The bill line is in ${line.net.currency}; the landed cost is in ${total.currency}.`, {
+        code: 'LANDED_COST.SOURCE_LINE_CURRENCY',
+        params: { currency: line.net.currency },
+      });
+    }
+    const remaining = line.net.subtract(line.used);
+    if (total.toMinorUnits() > remaining.toMinorUnits()) {
+      throw new BusinessRuleError(`Only ${remaining.toMinorUnits()} of the bill line is left to spread.`, {
+        code: 'LANDED_COST.EXCEEDS_SOURCE_LINE',
+        params: { remaining: remaining.toString(), invoiceNumber: line.invoiceNumber },
+      });
+    }
+  }
+
+  /** One eligible source line (none = not a service line of a posted, live bill) with what live costs took. */
+  private async sourceLine(
+    trx: Kysely<TenantDatabase>,
+    lineId: string,
+  ): Promise<{ invoiceNumber: string; net: Money; used: Money } | undefined> {
+    const row = await trx
+      .selectFrom('purchase_invoice_lines as l')
+      .innerJoin('purchase_invoices as i', 'i.id', 'l.purchase_invoice_id')
+      .innerJoin('product_variants as v', 'v.id', 'l.product_variant_id')
+      .innerJoin('products as p', 'p.id', 'v.product_id')
+      .select(['l.id', 'i.invoice_number', 'l.net_amount', 'l.unit_price_amount', 'l.quantity_invoiced', 'l.unit_price_currency'])
+      .where('l.id', '=', lineId)
+      .where('i.status', '=', 'posted')
+      .where('i.voided_at', 'is', null)
+      .where('p.item_type', '=', 'service')
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const used = await trx
+      .selectFrom('landed_costs')
+      .select((eb) => eb.fn.coalesce(eb.fn.sum<string>('total_cost_amount'), eb.val('0')).as('used'))
+      .where('source_purchase_invoice_line_id', '=', lineId)
+      .where('voided_at', 'is', null)
+      .executeTakeFirst();
+    return {
+      invoiceNumber: row.invoice_number,
+      net: lineNetOf(row),
+      used: Money.fromMinorUnits(BigInt(used?.used ?? '0'), row.unit_price_currency),
+    };
   }
 
   private async fetchEligibleMovement(trx: Kysely<TenantDatabase>, id: string): Promise<StockMovement> {
@@ -275,4 +476,11 @@ export class LandedCostsService {
 
     return shares.map((minorUnits) => Money.fromMinorUnits(minorUnits, totalCost.currency));
   }
+}
+
+/** A purchase invoice line's net (lines before migration 0092 have none: unit price × quantity). */
+function lineNetOf(row: { net_amount: string | null; unit_price_amount: string; quantity_invoiced: string; unit_price_currency: string }): Money {
+  return row.net_amount !== null
+    ? Money.fromMinorUnits(BigInt(row.net_amount), row.unit_price_currency)
+    : Money.fromMinorUnits(BigInt(row.unit_price_amount), row.unit_price_currency).multiplyByQuantity(Number(row.quantity_invoiced));
 }

@@ -15,7 +15,7 @@ import { AccountingSettingsService } from '../../application/services/accounting
 import { BusinessRuleError } from '../../application/errors';
 import type { AccountingSettings } from '../../domain/accounting-settings.entity';
 import type { CreateJournalEntryLineInput } from '../../domain/journal-entry.entity';
-import { loadVariantAccounts, type VariantAccountResolver } from '../../application/services/posting-accounts';
+import { loadVariantAccounts, purchaseLineExpenseAccount, type VariantAccountResolver } from '../../application/services/posting-accounts';
 
 type SettingKey = keyof Pick<
   AccountingSettings,
@@ -99,10 +99,18 @@ export class AccountingInventoryPostingListener {
 
     // Inventory / COGS of an entry naming a variant go to its category's account (migration 0135).
     const variantAccounts = await loadVariantAccounts(db, metadata.entries.map((entry) => entry.productVariantId));
+    const landedCredit = await this.landedCostCredit(db, settings, metadata);
     for (const entry of metadata.entries) {
       const amount = BigInt(entry.amount.amountMinorUnits);
       if (amount === 0n) continue;
-      const { debit, credit } = this.accountsFor(settings, entry.kind, entry.counterAccountId, variantAccounts, entry.productVariantId ?? null);
+      const { debit, credit } = this.accountsFor(
+        settings,
+        entry.kind,
+        entry.counterAccountId,
+        variantAccounts,
+        entry.productVariantId ?? null,
+        landedCredit,
+      );
       add(debit, amount);
       add(credit, -amount);
     }
@@ -127,6 +135,7 @@ export class AccountingInventoryPostingListener {
     counterAccountId: string | null,
     variantAccounts?: VariantAccountResolver,
     productVariantId?: string | null,
+    landedCredit?: string | null,
   ): { debit: string; credit: string } {
     const defaults = {
       inventory: this.required(settings, 'inventoryAccountId'),
@@ -150,9 +159,9 @@ export class AccountingInventoryPostingListener {
       case 'opening':
         return { debit: inventory, credit: this.required(settings, 'openingBalanceEquityAccountId') };
       case 'landed_cost_inventory':
-        return { debit: inventory, credit: this.landedCostClearing(settings) };
+        return { debit: inventory, credit: landedCredit ?? this.landedCostClearing(settings) };
       case 'landed_cost_cogs':
-        return { debit: cogs(), credit: this.landedCostClearing(settings) };
+        return { debit: cogs(), credit: landedCredit ?? this.landedCostClearing(settings) };
       case 'price_difference_inventory':
         return { debit: inventory, credit: this.required(settings, 'grniAccountId') };
       case 'price_difference_cogs':
@@ -164,6 +173,27 @@ export class AccountingInventoryPostingListener {
         throw new BusinessRuleError(`Unknown inventory valuation kind "${unknown as string}".`);
       }
     }
+  }
+
+  /**
+   * A landed cost (or its void) made from a freight / customs bill line (migration 0169) credits the account that
+   * line was debited to — its own, its category's, else the purchase-expense default — so bill and cost net out.
+   * null = not linked (the clearing account, else purchase expense).
+   */
+  private async landedCostCredit(
+    db: Kysely<TenantDatabase>,
+    settings: AccountingSettings,
+    metadata: InventoryValuationPostedMetadata,
+  ): Promise<string | null> {
+    if (metadata.sourceType !== 'landed_cost' && metadata.sourceType !== 'landed_cost_void') return null;
+    const row = await db
+      .selectFrom('landed_costs')
+      .select('source_purchase_invoice_line_id')
+      .where('id', '=', metadata.sourceId)
+      .executeTakeFirst();
+    if (!row?.source_purchase_invoice_line_id) return null;
+    const account = await purchaseLineExpenseAccount(db, row.source_purchase_invoice_line_id, settings.purchaseExpenseAccountId);
+    return account ?? this.required(settings, 'purchaseExpenseAccountId');
   }
 
   private landedCostClearing(settings: AccountingSettings): string {

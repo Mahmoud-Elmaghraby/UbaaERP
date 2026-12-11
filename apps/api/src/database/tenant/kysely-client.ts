@@ -497,6 +497,12 @@ export interface LandedCostsTable {
   notes: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
+  /** Migration 0169 — the bill line it comes from, and its void. */
+  source_purchase_invoice_line_id: Generated<string | null>;
+  voided_at: Generated<Date | null>;
+  voided_by: Generated<string | null>;
+  void_date: Generated<string | null>;
+  void_reason: Generated<string | null>;
 }
 
 export interface LandedCostAllocationsTable {
@@ -512,6 +518,8 @@ export interface LandedCostAllocationsTable {
   resulting_average_cost_currency: string;
   expensed_amount: Generated<string>;
   created_at: Generated<Date>;
+  /** Migration 0169 — quantity on hand at the (variant, location) when the cost was spread. */
+  on_hand_at_apply: Generated<string | null>;
 }
 
 export interface SuppliersTable {

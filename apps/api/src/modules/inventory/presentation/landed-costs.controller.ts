@@ -1,8 +1,13 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
 import {
   landedCostSchema,
   applyLandedCostSchema,
   landedCostQuerySchema,
+  landedCostSourceLineSchema,
+  voidLandedCostSchema,
+  type LandedCostSourceLineDto,
+  type VoidLandedCostDto,
   LIST_PAGE_DEFAULT_SIZE,
   type DocumentPageDto,
   type LandedCostQueryDto,
@@ -51,6 +56,9 @@ function landedCostToDto(landedCost: LandedCost): LandedCostDto {
       resultingAverageCost: moneyToDto(allocation.resultingAverageCost),
       createdAt: allocation.createdAt,
     })),
+    sourcePurchaseInvoiceLineId: landedCost.sourcePurchaseInvoiceLineId,
+    sourceInvoice: landedCost.sourceInvoice,
+    voided: landedCost.voided,
   });
 }
 
@@ -86,6 +94,33 @@ export class LandedCostsController {
     return landedCosts.map(landedCostToDto);
   }
 
+  /** Posted service lines of purchase invoices a cost can come from (migration 0169), optionally one invoice's. */
+  @Get('source-lines')
+  async sourceLines(
+    @CurrentTenantSchema() schema: string,
+    @Query('purchaseInvoiceId', new ZodValidationPipe(z.string().uuid().optional())) purchaseInvoiceId?: string,
+  ): Promise<LandedCostSourceLineDto[]> {
+    const db = this.connections.getClient(schema);
+    const lines = await this.service.sourceLines(db, { purchaseInvoiceId });
+    return lines.map((line) =>
+      landedCostSourceLineSchema.parse({
+        purchaseInvoiceLineId: line.purchaseInvoiceLineId,
+        purchaseInvoiceId: line.purchaseInvoiceId,
+        invoiceNumber: line.invoiceNumber,
+        productVariantId: line.productVariantId,
+        netAmount: moneyToDto(line.net),
+        usedAmount: moneyToDto(line.used),
+        remainingAmount: moneyToDto(line.net.subtract(line.used)),
+      }),
+    );
+  }
+
+  /** What the apply screen needs to warn: is the clearing account set (unlinked costs credit it, else 55)? */
+  @Get('setup')
+  async setup(@CurrentTenantSchema() schema: string): Promise<{ clearingAccountConfigured: boolean }> {
+    return { clearingAccountConfigured: await this.service.clearingAccountConfigured(this.connections.getClient(schema)) };
+  }
+
   @Get(':id')
   async getById(@CurrentTenantSchema() schema: string, @Param('id') id: string): Promise<LandedCostDto> {
     const db = this.connections.getClient(schema);
@@ -114,6 +149,25 @@ export class LandedCostsController {
       entityId: landedCost.id,
       actorUserId: user.sub,
       metadata: { stockMovementIds: body.stockMovementIds, allocationMethod: body.allocationMethod },
+    });
+    return landedCostToDto(landedCost);
+  }
+
+  /** Accounting review A2 (migration 0169): reverse the cost's value. */
+  @Post(':id/void')
+  async void(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id', new ZodValidationPipe(z.string().uuid())) id: string,
+    @Body(new ZodValidationPipe(voidLandedCostSchema)) body: VoidLandedCostDto,
+  ): Promise<LandedCostDto> {
+    const db = this.connections.getClient(schema);
+    const landedCost = await this.service.void(db, id, body, { schema, actorUserId: user.sub });
+    this.events.publish('landed_cost', 'voided', {
+      schema,
+      entityId: id,
+      actorUserId: user.sub,
+      metadata: { reason: body.reason, date: landedCost.voided?.date ?? null },
     });
     return landedCostToDto(landedCost);
   }

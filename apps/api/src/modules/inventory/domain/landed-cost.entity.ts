@@ -17,6 +17,8 @@ export interface LandedCostAllocation {
   expensedAmount: Money;
   /** The (variant, location) average cost immediately after this allocation was applied. */
   resultingAverageCost: Money;
+  /** Migration 0169: quantity on hand when it was spread (null on older rows). */
+  onHandAtApply: number | null;
   createdAt: Date;
 }
 
@@ -30,6 +32,11 @@ export interface LandedCost {
   createdBy: string | null;
   createdAt: Date;
   allocations: LandedCostAllocation[];
+  /** Migration 0169: the freight / customs bill line it comes from. */
+  sourcePurchaseInvoiceLineId: string | null;
+  /** That line's bill (read with the cost, for the link back). */
+  sourceInvoice: { id: string; invoiceNumber: string } | null;
+  voided: { date: string; reason: string; at: Date | null; by: string | null } | null;
 }
 
 export interface ApplyLandedCostInput {
@@ -46,4 +53,6 @@ export interface ApplyLandedCostInput {
   referenceId?: string | null;
   notes?: string | null;
   createdBy?: string | null;
+  /** A posted service line of the freight / customs bill (migration 0169). */
+  sourcePurchaseInvoiceLineId?: string | null;
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { moneySchema } from './money.contract';
 import { documentPageQuerySchema } from '../common/paging.contract';
+import { paymentVoidSchema, voidPaymentSchema } from '../sales/payment-received.contract';
 
 export const landedCostAllocationMethodSchema = z.enum(['by_quantity', 'by_value']);
 export type LandedCostAllocationMethodDto = z.infer<typeof landedCostAllocationMethodSchema>;
@@ -30,6 +31,12 @@ export const landedCostSchema = z.object({
   createdBy: z.string().uuid().nullable(),
   createdAt: z.coerce.date(),
   allocations: z.array(landedCostAllocationSchema),
+  /** Migration 0169: the freight / customs bill line it comes from (Accounting credits that line's account). */
+  sourcePurchaseInvoiceLineId: z.string().uuid().nullable().default(null),
+  /** The bill of that line, for the link back (null when not linked). */
+  sourceInvoice: z.object({ id: z.string().uuid(), invoiceNumber: z.string() }).nullable().default(null),
+  /** Migration 0169: set once voided (the value reversed). */
+  voided: paymentVoidSchema.nullable().default(null),
 });
 export type LandedCostDto = z.infer<typeof landedCostSchema>;
 
@@ -49,5 +56,23 @@ export const applyLandedCostSchema = z.object({
   referenceType: z.string().nullable().optional(),
   referenceId: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  /** A posted service line of the freight / customs bill; the total can't exceed what is left of its net. */
+  sourcePurchaseInvoiceLineId: z.string().uuid().nullable().optional(),
 });
 export type ApplyLandedCostDto = z.infer<typeof applyLandedCostSchema>;
+
+/** Void a landed cost (migration 0169): the reason, and the date (default today). */
+export const voidLandedCostSchema = voidPaymentSchema;
+export type VoidLandedCostDto = z.infer<typeof voidLandedCostSchema>;
+
+/** A posted bill's service line, offered as a landed cost source: its net and what linked costs already took. */
+export const landedCostSourceLineSchema = z.object({
+  purchaseInvoiceLineId: z.string().uuid(),
+  purchaseInvoiceId: z.string().uuid(),
+  invoiceNumber: z.string(),
+  productVariantId: z.string().uuid(),
+  netAmount: moneySchema,
+  usedAmount: moneySchema,
+  remainingAmount: moneySchema,
+});
+export type LandedCostSourceLineDto = z.infer<typeof landedCostSourceLineSchema>;

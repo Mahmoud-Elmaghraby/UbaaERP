@@ -61,7 +61,13 @@ payables account (mirrors customer groups) — both built on the resolver so it 
 
 ## 4. Suggested order
 **Before go-live:** A3 (account per non-stock purchase line — **done 2026-12-11**, migration 0168: a service line's own account, else its category's (up the tree), else 55; a stock line is refused one; a debit note reverses the same account; built on the existing category resolver in `posting-accounts.ts` rather than a second rules table, which would have duplicated it — benchmark: Odoo's product → category → default chain, Wafeq and Zoho's account per bill line), ~~A1 (void a channel settlement)~~ (moved out 2026-12-11: only the parked clothing customer uses marketplace channels), A2 (landed cost void
-+ bill link + a warning when the clearing account is empty), A7 (integrity checks for GRNI, commissions payable,
++ bill link + a warning when the clearing account is empty — **done 2026-12-11**, migration 0169: a cost made from a
+posted freight / customs bill's service line credits the account that line was debited to (its own, its category's,
+else 55), so bill and cost net out; linked costs can't exceed the line, and the bill can't be voided under a live cost;
+a void takes the in-stock share off stock value in proportion to what is still on hand and the rest out of cost of
+goods sold; the apply screen warns when unlinked with no clearing account — benchmark: Odoo creates the landed cost from
+the vendor bill line, Zoho adds it on the bill, Daftra spreads it on the purchase invoice; Qoyod and Wafeq are
+manual), A7 (integrity checks for GRNI, commissions payable,
 fixed assets, and "posted without an entry").
 **Soon after:** A4 (void a sales invoice like purchases), supplier-group payables, the resolver, cost-centre levels /
 projects, FX revaluation, the withholding return, a general-ledger opening-balances import.

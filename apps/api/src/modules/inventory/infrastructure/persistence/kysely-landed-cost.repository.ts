@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import { Money } from '@erp-platform/shared-kernel';
 import type {
   LandedCostsTable,
@@ -28,7 +28,13 @@ const LANDED_COST_LIST: DocumentListSpec = {
   money: { amount: 'd.total_cost_amount', currency: 'd.total_cost_currency' },
 };
 
-function headerToDomain(row: Selectable<LandedCostsTable>, allocations: LandedCostAllocation[]): LandedCost {
+type SourceInvoices = ReadonlyMap<string, { id: string; invoiceNumber: string }>;
+
+function headerToDomain(
+  row: Selectable<LandedCostsTable>,
+  allocations: LandedCostAllocation[],
+  sources: SourceInvoices = new Map(),
+): LandedCost {
   return {
     id: row.id,
     totalCost: Money.fromMinorUnits(BigInt(row.total_cost_amount), row.total_cost_currency),
@@ -39,6 +45,12 @@ function headerToDomain(row: Selectable<LandedCostsTable>, allocations: LandedCo
     createdBy: row.created_by,
     createdAt: row.created_at,
     allocations,
+    sourcePurchaseInvoiceLineId: row.source_purchase_invoice_line_id ?? null,
+    sourceInvoice: row.source_purchase_invoice_line_id ? (sources.get(row.source_purchase_invoice_line_id) ?? null) : null,
+    voided:
+      row.voided_at && row.void_date
+        ? { date: String(row.void_date).slice(0, 10), reason: row.void_reason ?? '', at: row.voided_at, by: row.voided_by ?? null }
+        : null,
   };
 }
 
@@ -56,6 +68,7 @@ function allocationToDomain(row: Selectable<LandedCostAllocationsTable>): Landed
       BigInt(row.resulting_average_cost_amount),
       row.resulting_average_cost_currency,
     ),
+    onHandAtApply: row.on_hand_at_apply === null || row.on_hand_at_apply === undefined ? null : Number(row.on_hand_at_apply),
     createdAt: row.created_at,
   };
 }
@@ -96,7 +109,8 @@ export class KyselyLandedCostRepository implements LandedCostRepository {
       allocationsByHeaderId.set(allocation.landedCostId, list);
     }
 
-    return headers.map((row) => headerToDomain(row, allocationsByHeaderId.get(row.id) ?? []));
+    const sources = await sourceInvoicesOf(db, headers);
+    return headers.map((row) => headerToDomain(row, allocationsByHeaderId.get(row.id) ?? [], sources));
   }
 
   async findById(db: Kysely<TenantDatabase>, id: string): Promise<LandedCost | null> {
@@ -109,7 +123,7 @@ export class KyselyLandedCostRepository implements LandedCostRepository {
       .where('landed_cost_id', '=', id)
       .execute();
 
-    return headerToDomain(row, allocationRows.map(allocationToDomain));
+    return headerToDomain(row, allocationRows.map(allocationToDomain), await sourceInvoicesOf(db, [row]));
   }
 
   async createHeader(db: Kysely<TenantDatabase>, input: CreateLandedCostHeaderInput): Promise<LandedCost> {
@@ -124,6 +138,7 @@ export class KyselyLandedCostRepository implements LandedCostRepository {
         reference_id: input.referenceId ?? null,
         notes: input.notes ?? null,
         created_by: input.createdBy ?? null,
+        source_purchase_invoice_line_id: input.sourcePurchaseInvoiceLineId ?? null,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -148,9 +163,37 @@ export class KyselyLandedCostRepository implements LandedCostRepository {
         expensed_amount: input.expensedAmount.toMinorUnits().toString(),
         resulting_average_cost_amount: input.resultingAverageCost.toMinorUnits().toString(),
         resulting_average_cost_currency: input.resultingAverageCost.currency,
+        on_hand_at_apply: String(input.onHandAtApply),
       })
       .returningAll()
       .executeTakeFirstOrThrow();
     return allocationToDomain(row);
   }
+
+  async markVoided(
+    db: Kysely<TenantDatabase>,
+    id: string,
+    input: { date: string; reason: string; by: string | null },
+  ): Promise<boolean> {
+    const result = await db
+      .updateTable('landed_costs')
+      .set({ voided_at: sql`now()`, voided_by: input.by, void_date: input.date, void_reason: input.reason })
+      .where('id', '=', id)
+      .where('voided_at', 'is', null)
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) === 1;
+  }
+}
+
+/** The bill (id, number) of each linked cost's source line — read-only display data from Purchases. */
+async function sourceInvoicesOf(db: Kysely<TenantDatabase>, headers: Selectable<LandedCostsTable>[]): Promise<SourceInvoices> {
+  const lineIds = [...new Set(headers.map((h) => h.source_purchase_invoice_line_id).filter((id): id is string => !!id))];
+  if (lineIds.length === 0) return new Map();
+  const rows = await db
+    .selectFrom('purchase_invoice_lines as l')
+    .innerJoin('purchase_invoices as i', 'i.id', 'l.purchase_invoice_id')
+    .select(['l.id as lineId', 'i.id as invoiceId', 'i.invoice_number'])
+    .where('l.id', 'in', lineIds)
+    .execute();
+  return new Map(rows.map((r) => [r.lineId, { id: r.invoiceId, invoiceNumber: r.invoice_number }]));
 }

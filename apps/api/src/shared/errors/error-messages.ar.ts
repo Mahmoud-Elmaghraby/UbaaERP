@@ -28,6 +28,11 @@ export const AR_MESSAGES: Record<string, string> = {
   'UNIT_OF_MEASURE.NOT_FOUND': 'لم يتم العثور على وحدة القياس المطلوبة.',
   'STOCK_LEVEL.NOT_FOUND': 'لم يتم العثور على مستوى مخزون مطابق.',
   'STOCK_MOVEMENT.NOT_FOUND': 'لم يتم العثور على حركة المخزون المطلوبة.',
+  'LANDED_COST.SOURCE_LINE_NOT_ELIGIBLE': 'سطر الفاتورة لازم يكون سطر خدمة في فاتورة شراء مرحّلة وغير ملغاة.',
+  'LANDED_COST.SOURCE_LINE_CURRENCY': 'سطر الفاتورة بعملة {currency} — المصاريف الإضافية لازم تكون بنفس العملة.',
+  'LANDED_COST.EXCEEDS_SOURCE_LINE': 'المتبقي من سطر الفاتورة {invoiceNumber} للتوزيع هو {remaining} فقط.',
+  'LANDED_COST.ALREADY_VOIDED': 'المصاريف الإضافية دي ملغاة بالفعل.',
+  'LANDED_COST.VOID_BEFORE_APPLIED': 'تاريخ الإلغاء {date} قبل تاريخ المصاريف الإضافية {appliedDate}.',
   'LANDED_COST.NOT_FOUND': 'لم يتم العثور على التكلفة الإضافية (Landed Cost) المطلوبة.',
   'STOCK_COUNT.NOT_FOUND': 'لم يتم العثور على مستند الجرد / رصيد أول المدة المطلوب.',
   'STOCK_COUNT_LINE.NOT_FOUND': 'لم يتم العثور على سطر الجرد المطلوب.',
@@ -445,6 +450,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'PURCHASE_INVOICE.NOT_EDITABLE': 'فاتورة الشراء لم تعد مسودة، فلا يمكن تعديلها. الفاتورة المرحّلة تُصحَّح بإلغائها.',
   'PURCHASE_INVOICE.SOURCE_CHANGED': 'لا يمكن تغيير مصدر فاتورة الشراء (أمر الشراء أو الفاتورة المباشرة) عند التعديل. احذف المسودة وأنشئ فاتورة جديدة.',
   'PURCHASE_INVOICE.OWN_ORDER_IN_USE': 'لا يمكن تعديل الفاتورة: أمر الشراء الخاص بها أصبح عليه مستندات أخرى.',
+  'PURCHASE_INVOICE.VOID_HAS_LINKED_LANDED_COST':
+    'الفاتورة {number} اتوزّعت كمصاريف إضافية على البضاعة — ألغِ المصاريف الإضافية الأول.',
   'PURCHASE_INVOICE.EXPENSE_ACCOUNT_ON_STOCK_ITEM':
     'حساب المصروف يُحدَّد لسطر خدمة فقط — الأصناف المخزنية تُسجَّل على حساب المخزون عند الاستلام.',
   'PURCHASE_INVOICE.PURCHASE_ORDERS_REQUIRED':

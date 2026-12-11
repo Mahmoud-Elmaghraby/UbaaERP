@@ -74,6 +74,9 @@ function makeHeader(overrides: Partial<LandedCost> = {}): LandedCost {
     createdBy: null,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     allocations: [],
+    sourcePurchaseInvoiceLineId: null,
+    sourceInvoice: null,
+    voided: null,
     ...overrides,
   };
 }
@@ -85,6 +88,7 @@ function makeMockLandedCostRepository(): jest.Mocked<LandedCostRepository> {
     findById: jest.fn(),
     createHeader: jest.fn(),
     createAllocation: jest.fn(),
+    markVoided: jest.fn(),
   };
 }
 
