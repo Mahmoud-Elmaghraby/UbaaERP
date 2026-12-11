@@ -5,7 +5,8 @@ Each entry gives the date, the decision, and the reason or benchmark behind it. 
 ## 2026-12-11: Storefront build order — Alomda's wholesale version first (owner)
 - **Decision (owner, later the same day):** build the storefront's first vertical for **Alomda's customers (wholesale)**, then restaurants and cafés (the café pilot moves to phase 1b). Same product and architecture; only the order of verticals changed.
 - **Why (proposed by Claude, accepted):** Alomda is the only client on Ubaa, so it gives real feedback; per-customer prices, credit, statement and open invoices already exist in the ERP; the MVP is smaller (no modifiers, delivery zones, hours or SMS OTP; the order lands as a draft sales order for review).
-- **Plan:** [storefront-phase1-plan.md](../product/storefront-phase1-plan.md), written for review; no code until the owner reviews it. Four small questions there (§10): invite code + password vs phone OTP, the order's branch, showing stock, a minimum order.
+- **Plan:** [storefront-phase1-plan.md](../product/storefront-phase1-plan.md), written for review; no code until the owner reviews it.
+- **Owner's answers (same day), plan approved to start:** sign-in by **both** a staff invite code and self sign-up approved and linked by staff (never auto-linked by phone without an SMS check; no SMS provider now); orders land in the customer's default branch set by staff; stock not shown in phase 1; minimum order unknown yet, not built.
 
 ## 2026-12-11: A white-label mobile storefront product — direction agreed, design not started
 - **Idea (owner):** a mobile ordering app ("a store on the phone") sold to restaurants, cafés and companies, flexible enough to sit on top of Ubaa ERP or any other system, while also serving Alomda.

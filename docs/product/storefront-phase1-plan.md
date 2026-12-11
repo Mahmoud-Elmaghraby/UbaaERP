@@ -1,6 +1,6 @@
 # Storefront phase 1: implementation plan (Alomda wholesale first)
 
-Status: **draft for the owner's review, 2026-12-11. No code has been written yet.**
+Status: **approved by the owner 2026-12-11** (answers in §10); building in the order of §8.
 Product design: [mobile-storefront-design.md](mobile-storefront-design.md). Decisions:
 [07-decisions-log.md](../handover/07-decisions-log.md) (2026-12-11).
 
@@ -77,7 +77,7 @@ server or a separate one, tied to the open hosting decision (design §9.6). It d
 | `item_overrides` | **panel-owned**; sync never overwrites it | item, hidden, featured, sort, description, extra images |
 | `price_cache` | price per (price list, item, unit) from the source | price_list_ref, item, unit, amount_minor, currency, synced_at |
 | `branches` | source branches orders may go to | source_id, name, active *(1b: hours, pickup flag)* |
-| `customers` | end customers, **own auth realm** | phone (unique), name, source_customer_id, default_branch, status `invited/active/disabled`, password_hash, invite_code_hash, invite_expires_at |
+| `customers` | end customers, **own auth realm** | phone (unique), name, shop_name, source_customer_id (null until linked), default_branch, status `invited/pending_approval/active/rejected/disabled`, origin `invite/signup`, password_hash, invite_code_hash, invite_expires_at, approved_by, approved_at |
 | `customer_sessions` | refresh tokens per device | customer, device_id, refresh_hash, push_token *(phase 2)*, last_seen, revoked_at |
 | `orders` | the order as the customer placed it | number, customer, branch, **idempotency_key** (unique per customer), status, subtotal/discount/total minor, currency, notes, source_order_id, source_order_number, **push_state** `pending/sent/failed`, push_attempts, next_attempt_at, last_error |
 | `order_lines` | | item, unit, variant, qty, unit_price_minor, line_total_minor, note |
@@ -218,8 +218,10 @@ Status mapping:
 ## 5. The storefront's own API (for the phase-2 app)
 
 `/app/v1/...`:
-- **Sign-in:**
-  - `auth/accept-invite` (phone + invite code → set password);
+- **Sign-in** (owner 2026-12-11: both paths, §10):
+  - `auth/accept-invite` (phone + invite code → set password → `active`);
+  - `auth/signup` (name, shop name, phone, password → `pending_approval`; the app shows "under review" and nothing
+    else until staff approve and link it);
   - `auth/login`;
   - `auth/refresh`;
   - `auth/logout`.
@@ -249,6 +251,10 @@ For Alomda's staff, the order review happens **in Ubaa** (the draft sales order)
   - pick an Ubaa customer (read through the connector), a phone number and a branch;
   - a one-time invite code is generated for staff to hand over;
   - disable an account.
+- **Sign-up requests:**
+  - each pending request shows the Ubaa customer(s) whose phone matches, as a suggestion only;
+  - staff link it to a customer and set the branch, or reject it;
+  - the phone is never linked automatically: without an SMS check, anyone could type a known shop's number.
 - **Orders:** the list with push state; retry a failed push.
 - **Catalogue:**
   - sync status, and "sync now";
@@ -303,17 +309,16 @@ covers the new apps from commit 2.
 | Accounting never called directly **[مستقر]** | the storefront creates a sales order only; invoices and entries follow the existing flows |
 | i18n, RTL, `<Can>` **[مستقر]** | panel and ERP tab |
 
-## 10. Questions for the owner (only these block anything)
+## 10. Owner's answers (2026-12-11)
 
-1. **Alomda's customers' sign-in:**
-   - **Proposed:** staff invite a customer with a one-time code, and the customer sets a password. No SMS provider is
-     needed now.
-   - **The other option:** phone OTP, which needs a provider and costs per message.
-2. **Which branch an app order lands in:** the customer's default branch, set by staff at invite (proposed), or does
-   the customer choose?
-3. **Stock in the app:** hide stock entirely (proposed for phase 1; the order is reviewed anyway), or show "available
-   / not available"?
-4. **Minimum order value for Alomda:** is there one, and is it one for everyone or per customer group?
+1. **Sign-in: both paths.**
+   - Staff invite a customer with a one-time code.
+   - **or** the customer signs up with a password and waits while staff approve and link the request in the panel.
+   - No SMS provider for now. An SMS check can be added on top later; that provider is still the owner's choice.
+2. **Branch:** the customer's default branch, set by staff at invite or approval.
+3. **Stock:** not shown in the app in phase 1.
+4. **Minimum order:** not known yet. No rule is built; `customer context` carries a nullable minimum so it can be
+   added without changing the app.
 
 Not blocking, still postponed from the design (§9): store accounts, pricing, hosting, clients without Ubaa, the café
 pilot's details.
