@@ -1,0 +1,176 @@
+import { z } from 'zod';
+import { moneySchema } from '../inventory/money.contract';
+
+/**
+ * The ERP's integration API v1 (docs/product/storefront-phase1-plan.md §4): what the storefront's Ubaa connector
+ * reads and writes over HTTP with a tenant's integration API key. Never used by the ERP's own web app.
+ * Every name starts with `integration` so the root `export *` can't collide with an ERP contract.
+ */
+
+export const INTEGRATION_API_VERSION = 'v1';
+export const INTEGRATION_IDEMPOTENCY_HEADER = 'Idempotency-Key';
+export const INTEGRATION_SIGNATURE_HEADER = 'X-Ubaa-Signature';
+
+export const integrationScopeSchema = z.enum([
+  'catalog:read',
+  'customers:read',
+  'orders:write',
+  'orders:read',
+  'statements:read',
+]);
+export type IntegrationScope = z.infer<typeof integrationScopeSchema>;
+
+/** Delta reads: everything changed at or after `updatedSince`, paged by an opaque cursor. */
+export const integrationDeltaQuerySchema = z.object({
+  updatedSince: z.coerce.date().optional(),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export type IntegrationDeltaQuery = z.infer<typeof integrationDeltaQuerySchema>;
+
+export const integrationCategorySchema = z.object({
+  id: z.guid(),
+  parentId: z.guid().nullable(),
+  name: z.string(),
+  updatedAt: z.coerce.date(),
+});
+
+export const integrationUnitSchema = z.object({
+  /** null = the product's base unit. */
+  unitOfMeasureId: z.guid().nullable(),
+  name: z.string(),
+  /** How many base units this unit holds (a carton of 24 = 24). */
+  factor: z.number().positive(),
+  isDefaultSaleUnit: z.boolean(),
+});
+
+export const integrationVariantSchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  sku: z.string().nullable(),
+  barcode: z.string().nullable(),
+  attributes: z.record(z.string(), z.string()),
+  active: z.boolean(),
+});
+
+export const integrationProductSchema = z.object({
+  id: z.guid(),
+  categoryId: z.guid().nullable(),
+  name: z.string(),
+  description: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+  active: z.boolean(),
+  /** The product's own default sale price, used when a customer's price list has no row for it. */
+  defaultPrice: moneySchema.nullable(),
+  units: z.array(integrationUnitSchema),
+  variants: z.array(integrationVariantSchema),
+  updatedAt: z.coerce.date(),
+});
+export type IntegrationProductDto = z.infer<typeof integrationProductSchema>;
+
+export const integrationCatalogPageSchema = z.object({
+  categories: z.array(integrationCategorySchema),
+  products: z.array(integrationProductSchema),
+  nextCursor: z.string().nullable(),
+});
+export type IntegrationCatalogPageDto = z.infer<typeof integrationCatalogPageSchema>;
+
+export const integrationPriceSchema = z.object({
+  productVariantId: z.guid(),
+  unitOfMeasureId: z.guid().nullable(),
+  price: moneySchema,
+});
+
+export const integrationPricePageSchema = z.object({
+  priceListId: z.guid(),
+  prices: z.array(integrationPriceSchema),
+  nextCursor: z.string().nullable(),
+});
+export type IntegrationPricePageDto = z.infer<typeof integrationPricePageSchema>;
+
+export const integrationBranchSchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  active: z.boolean(),
+});
+export type IntegrationBranchDto = z.infer<typeof integrationBranchSchema>;
+
+/** A minimal customer row, for staff picking whom to invite or link. */
+export const integrationCustomerSummarySchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  branchId: z.guid().nullable(),
+});
+export type IntegrationCustomerSummaryDto = z.infer<typeof integrationCustomerSummarySchema>;
+
+export const integrationCustomerContextSchema = z.object({
+  customerId: z.guid(),
+  name: z.string(),
+  /** null = the tenant's default prices. */
+  priceListId: z.guid().nullable(),
+  creditLimit: moneySchema.nullable(),
+  /** What the customer owes now (positive = owes). */
+  balance: moneySchema,
+  /** Not decided for Alomda yet (plan §10.4): always null until a rule exists. */
+  minimumOrder: moneySchema.nullable(),
+  active: z.boolean(),
+});
+export type IntegrationCustomerContextDto = z.infer<typeof integrationCustomerContextSchema>;
+
+export const integrationCreateSalesOrderSchema = z.object({
+  customerId: z.guid(),
+  branchId: z.guid(),
+  /** The storefront's order number, shown to staff and kept as the order's external reference. */
+  externalRef: z.string().min(1).max(64),
+  notes: z.string().max(2000).nullable().default(null),
+  lines: z
+    .array(
+      z.object({
+        productVariantId: z.guid(),
+        unitOfMeasureId: z.guid().nullable(),
+        quantity: z.number().positive(),
+        notes: z.string().max(500).nullable().default(null),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+export type IntegrationCreateSalesOrderInput = z.infer<typeof integrationCreateSalesOrderSchema>;
+
+export const integrationOrderStateSchema = z.enum([
+  'draft',
+  'confirmed',
+  'partially_delivered',
+  'fully_delivered',
+  'cancelled',
+]);
+
+export const integrationSalesOrderSchema = z.object({
+  id: z.guid(),
+  number: z.string(),
+  externalRef: z.string().nullable(),
+  status: integrationOrderStateSchema,
+  invoiced: z.boolean(),
+  total: moneySchema,
+  updatedAt: z.coerce.date(),
+});
+export type IntegrationSalesOrderDto = z.infer<typeof integrationSalesOrderSchema>;
+
+export const integrationWebhookEventTypeSchema = z.enum([
+  'sales.sales_order.confirmed',
+  'sales.sales_order.cancelled',
+  'sales.delivery.confirmed',
+  'sales.sales_invoice.posted',
+]);
+export type IntegrationWebhookEventType = z.infer<typeof integrationWebhookEventTypeSchema>;
+
+/** The body the ERP posts to a webhook subscription, signed with HMAC-SHA256 in INTEGRATION_SIGNATURE_HEADER. */
+export const integrationWebhookEnvelopeSchema = z.object({
+  /** The outbox event id: unique, the receiver deduplicates on it. */
+  eventId: z.guid(),
+  type: integrationWebhookEventTypeSchema,
+  occurredAt: z.coerce.date(),
+  salesOrder: integrationSalesOrderSchema,
+});
+export type IntegrationWebhookEnvelope = z.infer<typeof integrationWebhookEnvelopeSchema>;

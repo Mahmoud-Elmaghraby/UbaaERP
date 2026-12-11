@@ -16,3 +16,4 @@ export * from './statements';
 export * from './treasury';
 export * from './hr';
 export * from './fleet';
+export * from './storefront';

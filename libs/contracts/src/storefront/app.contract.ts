@@ -1,0 +1,181 @@
+import { z } from 'zod';
+import { moneySchema } from '../inventory/money.contract';
+
+/**
+ * The storefront's own API for the customer app (docs/product/storefront-phase1-plan.md §5), `/app/v1/...`.
+ * A separate auth realm from the ERP: these tokens are never accepted by the ERP, nor the reverse.
+ * Every name starts with `sf` so the root `export *` can't collide with an ERP contract.
+ */
+
+/** Egyptian mobile numbers, normalised to 01XXXXXXXXX by the server before storing or comparing. */
+export const sfPhoneSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.replace(/[\s-]/g, '').replace(/^(\+20|0020)/, '0'))
+  .pipe(z.string().regex(/^01[0125]\d{8}$/, 'invalid_phone'));
+
+export const sfPasswordSchema = z.string().min(8).max(128);
+
+export const sfCustomerStatusSchema = z.enum(['invited', 'pending_approval', 'active', 'rejected', 'disabled']);
+export type SfCustomerStatus = z.infer<typeof sfCustomerStatusSchema>;
+
+// ---- Auth ----
+
+export const sfAcceptInviteSchema = z.object({
+  phone: sfPhoneSchema,
+  inviteCode: z.string().trim().min(6).max(16),
+  password: sfPasswordSchema,
+  deviceId: z.string().min(8).max(128),
+});
+export type SfAcceptInviteInput = z.infer<typeof sfAcceptInviteSchema>;
+
+export const sfSignupSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  shopName: z.string().trim().min(2).max(160),
+  phone: sfPhoneSchema,
+  password: sfPasswordSchema,
+  deviceId: z.string().min(8).max(128),
+});
+export type SfSignupInput = z.infer<typeof sfSignupSchema>;
+
+export const sfLoginSchema = z.object({
+  phone: sfPhoneSchema,
+  password: z.string().min(1).max(128),
+  deviceId: z.string().min(8).max(128),
+});
+export type SfLoginInput = z.infer<typeof sfLoginSchema>;
+
+export const sfRefreshSchema = z.object({
+  refreshToken: z.string().min(20),
+  deviceId: z.string().min(8).max(128),
+});
+export type SfRefreshInput = z.infer<typeof sfRefreshSchema>;
+
+export const sfSessionSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  accessExpiresAt: z.coerce.date(),
+  customer: z.object({
+    id: z.guid(),
+    name: z.string(),
+    shopName: z.string().nullable(),
+    status: sfCustomerStatusSchema,
+  }),
+});
+export type SfSessionDto = z.infer<typeof sfSessionSchema>;
+
+// ---- Catalogue ----
+
+export const sfUnitSchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  factor: z.number().positive(),
+  isDefault: z.boolean(),
+  /** The customer's own price for this unit; null = not sold to this customer. */
+  price: moneySchema.nullable(),
+});
+
+export const sfItemSchema = z.object({
+  id: z.guid(),
+  categoryId: z.guid().nullable(),
+  variantId: z.guid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+  featured: z.boolean(),
+  units: z.array(sfUnitSchema),
+});
+export type SfItemDto = z.infer<typeof sfItemSchema>;
+
+export const sfCategorySchema = z.object({
+  id: z.guid(),
+  parentId: z.guid().nullable(),
+  name: z.string(),
+  sort: z.number().int(),
+});
+
+export const sfCatalogSchema = z.object({
+  categories: z.array(sfCategorySchema),
+  items: z.array(sfItemSchema),
+  syncedAt: z.coerce.date().nullable(),
+});
+export type SfCatalogDto = z.infer<typeof sfCatalogSchema>;
+
+// ---- Cart quote and orders ----
+
+export const sfCartLineSchema = z.object({
+  itemId: z.guid(),
+  unitId: z.guid(),
+  quantity: z.number().int().positive().max(100_000),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+
+export const sfQuoteRequestSchema = z.object({
+  lines: z.array(sfCartLineSchema).min(1).max(300),
+});
+export type SfQuoteRequest = z.infer<typeof sfQuoteRequestSchema>;
+
+export const sfQuotedLineSchema = z.object({
+  itemId: z.guid(),
+  unitId: z.guid(),
+  name: z.string(),
+  unitName: z.string(),
+  quantity: z.number().int().positive(),
+  unitPrice: moneySchema,
+  lineTotal: moneySchema,
+  note: z.string().nullable(),
+});
+
+export const sfQuoteSchema = z.object({
+  lines: z.array(sfQuotedLineSchema),
+  /** Cart lines dropped because the item is gone, hidden or has no price for this customer. */
+  unavailable: z.array(z.object({ itemId: z.guid(), unitId: z.guid(), reason: z.enum(['not_found', 'no_price']) })),
+  total: moneySchema.nullable(),
+  minimumOrder: moneySchema.nullable(),
+});
+export type SfQuoteDto = z.infer<typeof sfQuoteSchema>;
+
+export const sfPlaceOrderSchema = sfQuoteRequestSchema.extend({
+  notes: z.string().trim().max(2000).nullable().default(null),
+});
+export type SfPlaceOrderInput = z.infer<typeof sfPlaceOrderSchema>;
+
+export const sfOrderStatusSchema = z.enum([
+  'submitted',
+  'received',
+  'accepted',
+  'partially_delivered',
+  'delivered',
+  'invoiced',
+  'cancelled',
+  'rejected',
+]);
+export type SfOrderStatus = z.infer<typeof sfOrderStatusSchema>;
+
+export const sfOrderSummarySchema = z.object({
+  id: z.guid(),
+  number: z.string(),
+  status: sfOrderStatusSchema,
+  total: moneySchema,
+  itemCount: z.number().int(),
+  createdAt: z.coerce.date(),
+});
+export type SfOrderSummaryDto = z.infer<typeof sfOrderSummarySchema>;
+
+export const sfOrderSchema = sfOrderSummarySchema.extend({
+  notes: z.string().nullable(),
+  /** The ERP's own order number once it reached the back office. */
+  sourceOrderNumber: z.string().nullable(),
+  lines: z.array(sfQuotedLineSchema),
+  history: z.array(z.object({ status: sfOrderStatusSchema, at: z.coerce.date() })),
+});
+export type SfOrderDto = z.infer<typeof sfOrderSchema>;
+
+// ---- Account (B2B) ----
+
+export const sfAccountContextSchema = z.object({
+  creditLimit: moneySchema.nullable(),
+  balance: moneySchema,
+  minimumOrder: moneySchema.nullable(),
+});
+export type SfAccountContextDto = z.infer<typeof sfAccountContextSchema>;
