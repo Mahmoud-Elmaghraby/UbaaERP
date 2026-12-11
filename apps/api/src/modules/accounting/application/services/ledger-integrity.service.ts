@@ -7,6 +7,7 @@ import { AccountingSettingsService } from './accounting-settings.service';
 import { resolveTreasuryAccount } from './treasury-account-resolver';
 import { inventoryAccountsInUse, receivableAccountsInUse } from './posting-accounts';
 import { documentTotalMismatches } from '../../../../shared/integrity/document-totals-check';
+import { unpostedDocuments } from './unposted-documents';
 
 const MAX_LISTED = 15;
 
@@ -27,7 +28,8 @@ interface Group {
 /**
  * "فحص سلامة البيانات" (project doc journal-line-parties-2026-11-18): each control account's
  * balance in the books against what its sub-ledger says right now — customers, suppliers, cheques,
- * every treasury, stock value, employee loans, unpaid salaries. A difference means an entry is
+ * every treasury, stock value, employee loans, unpaid salaries, GRNI, commissions payable and the
+ * fixed-asset register (A7). A difference means an entry is
  * missing or extra somewhere; the manual lines that name no party are listed as the likely cause.
  */
 @Injectable()
@@ -55,7 +57,9 @@ export class LedgerIntegrityService {
     const groups = new Map<string, Group>();
     for (const check of checks) {
       let accountId: string | null;
-      if ('treasuryId' in check.account) {
+      if ('accountIds' in check.account) {
+        accountId = check.account.accountIds[0] ?? null;
+      } else if ('treasuryId' in check.account) {
         try {
           accountId = await resolveTreasuryAccount(db, settings, { treasuryId: check.account.treasuryId });
         } catch {
@@ -74,7 +78,9 @@ export class LedgerIntegrityService {
         continue;
       }
       const accountIds =
-        'setting' in check.account && extraAccounts[check.account.setting]?.length
+        'accountIds' in check.account
+          ? [...new Set(check.account.accountIds)]
+          : 'setting' in check.account && extraAccounts[check.account.setting]?.length
           ? extraAccounts[check.account.setting]!
           : accountId
             ? [accountId]
@@ -100,7 +106,14 @@ export class LedgerIntegrityService {
       rows.push(await this.row(db, group));
     }
     // Gap #82: stored document totals that no longer match their lines (migration 0148).
-    return { currency, generatedAt: new Date().toISOString(), rows, documentTotalMismatches: await documentTotalMismatches(db) };
+    return {
+      currency,
+      generatedAt: new Date().toISOString(),
+      rows,
+      documentTotalMismatches: await documentTotalMismatches(db),
+      // A7: posted documents the books never received.
+      unpostedDocuments: await unpostedDocuments(db),
+    };
   }
 
   private async row(db: Kysely<TenantDatabase>, group: Group): Promise<LedgerIntegrityRowDto> {

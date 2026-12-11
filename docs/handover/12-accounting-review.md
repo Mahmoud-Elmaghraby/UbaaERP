@@ -20,7 +20,7 @@ Gaps:
 | A4 | A posted **sales invoice** can't be cancelled (credit note only); purchases have the full-return + void pattern (backlog #69) | Inconsistent between sales and purchases |
 | A5 | **Inter-branch** movements (stock / treasury transfers) post no due-to / due-from and no in-transit step (#109) | Company totals right; branch balance sheets not |
 | A6 | No **unrealised FX revaluation** (deliberately deferred); realised FX is posted | Open foreign balances not revalued at period end |
-| A7 | The **integrity page** checks 8 sub-ledgers (customers, notes receivable, suppliers, notes payable, treasury, inventory, employee advances, salaries payable) | Not covered: GRNI vs receipts not invoiced, commissions payable vs unpaid sheets, fixed-asset register vs asset / depreciation accounts, landed-cost clearing, VAT / withholding vs documents; no "posted document without an entry" check (closing a period does refuse pending / failed outbox events) |
+| A7 (**done 2026-12-11**, see §4) | The **integrity page** checks 8 sub-ledgers (customers, notes receivable, suppliers, notes payable, treasury, inventory, employee advances, salaries payable) | Not covered: GRNI vs receipts not invoiced, commissions payable vs unpaid sheets, fixed-asset register vs asset / depreciation accounts, landed-cost clearing, VAT / withholding vs documents; no "posted document without an entry" check (closing a period does refuse pending / failed outbox events) |
 
 ## 2. Against competitors (Daftra, Qoyod, Wafeq, Odoo 18, Zoho Books — public docs)
 Already there: recurring entries, budgets vs actual, bank statement import and reconciliation, prepaid / deferred
@@ -68,7 +68,17 @@ a void takes the in-stock share off stock value in proportion to what is still o
 goods sold; the apply screen warns when unlinked with no clearing account — benchmark: Odoo creates the landed cost from
 the vendor bill line, Zoho adds it on the bill, Daftra spreads it on the purchase invoice; Qoyod and Wafeq are
 manual), A7 (integrity checks for GRNI, commissions payable,
-fixed assets, and "posted without an entry").
+fixed assets, and "posted without an entry" — **done 2026-12-11**, no migration: four new rows on «فحص سلامة البيانات» — GRNI
+against each stock order line's received (net of returns) vs invoiced (net of debit notes): received-not-billed at the
+receipts' cost, billed-not-received as a debit at the invoice value; commissions payable against approved sheets less
+treasury payments (Sales) less commissions paid through payroll (HR adds its share to the same row); fixed-asset cost
+and accumulated depreciation against the register (held assets' cost; opening accumulated + depreciation runs) on every
+asset's own accounts, whose manual purchase lines are listed only when the row is off; and a list of posted documents
+(13 kinds: sales / purchase invoices and notes, receipts and payments, financial notes, treasury vouchers except
+transfers, commission sheets / payments, payroll runs / payments) with no journal entry naming them, each with its latest
+outbox event's status and error — benchmark: Odoo reconciles GRNI only by reading the interim account's unreconciled
+items, Zoho Books has bank reconciliation only, nothing equivalent found for Daftra / Qoyod / Wafeq. Still not
+covered: landed-cost clearing and VAT / withholding vs documents).
 **Soon after:** A4 (void a sales invoice like purchases), supplier-group payables, the resolver, cost-centre levels /
 projects, FX revaluation, the withholding return, a general-ledger opening-balances import.
 **Later:** A5 inter-branch accounts and in-transit (#109), declining-balance depreciation, a full cash-flow

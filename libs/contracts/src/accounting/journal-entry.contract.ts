@@ -233,6 +233,11 @@ export const ledgerCheckKeySchema = z.enum([
   'inventory',
   'employee_advances',
   'salaries_payable',
+  // A7 (accounting review): GRNI, commissions payable, the fixed-asset register.
+  'grni',
+  'commissions_payable',
+  'fixed_assets_cost',
+  'fixed_assets_depreciation',
 ]);
 export type LedgerCheckKeyDto = z.infer<typeof ledgerCheckKeySchema>;
 
@@ -272,11 +277,44 @@ export const documentTotalMismatchSchema = z.object({
 });
 export type DocumentTotalMismatchDto = z.infer<typeof documentTotalMismatchSchema>;
 
+/**
+ * A7: a posted financial document with no journal entry of its own (source_reference_type / id), with
+ * the latest outbox event that names it — 'failed' says why, 'pending' / 'processing' = not posted yet.
+ */
+export const unpostedDocumentTypeSchema = z.enum([
+  'sales_invoice',
+  'sales_credit_note',
+  'payment_received',
+  'financial_credit_note',
+  'purchase_invoice',
+  'purchase_debit_note',
+  'supplier_payment',
+  'financial_debit_note',
+  'treasury_voucher',
+  'commission_sheet',
+  'commission_payment',
+  'hr_payroll',
+  'hr_payroll_payment',
+]);
+export type UnpostedDocumentTypeDto = z.infer<typeof unpostedDocumentTypeSchema>;
+
+export const unpostedDocumentSchema = z.object({
+  documentType: unpostedDocumentTypeSchema,
+  documentId: z.string().uuid(),
+  number: z.string().nullable(),
+  date: z.string().nullable(),
+  outboxStatus: z.enum(['pending', 'processing', 'processed', 'failed']).nullable(),
+  outboxError: z.string().nullable(),
+});
+export type UnpostedDocumentDto = z.infer<typeof unpostedDocumentSchema>;
+
 export const ledgerIntegrityReportSchema = z.object({
   currency: z.string(),
   generatedAt: z.string(),
   rows: z.array(ledgerIntegrityRowSchema),
   /** Stored document totals that differ from their lines (empty = all match). */
   documentTotalMismatches: z.array(documentTotalMismatchSchema),
+  /** A7: posted documents that have no journal entry (empty = every one is in the books). */
+  unpostedDocuments: z.array(unpostedDocumentSchema),
 });
 export type LedgerIntegrityReportDto = z.infer<typeof ledgerIntegrityReportSchema>;

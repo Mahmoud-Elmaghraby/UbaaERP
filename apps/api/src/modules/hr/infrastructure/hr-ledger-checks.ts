@@ -5,7 +5,8 @@ import { companyCurrency, LedgerCheckRegistry, type LedgerCheckRow, type LedgerC
 
 /**
  * Open employee loans (paid out − repaid, by payroll deduction or in cash) against the advances
- * account, and posted payroll not yet paid against salaries payable.
+ * account, posted payroll not yet paid against salaries payable, and (A7) commissions paid through
+ * payroll — HR's share of the commissions-payable row.
  */
 @Injectable()
 export class HrLedgerChecks implements LedgerCheckSource, OnModuleInit {
@@ -41,6 +42,14 @@ export class HrLedgerChecks implements LedgerCheckSource, OnModuleInit {
       .where('status', '=', 'posted')
       .groupBy('currency')
       .execute();
+    // A7: commissions paid through payroll clear commissions payable (Sales gives the approved sheets).
+    const viaPayroll = await db
+      .selectFrom('hr_payroll_runs as r')
+      .innerJoin('hr_payroll_lines as pl', 'pl.run_id', 'r.id')
+      .select(['r.currency', (eb) => eb.fn.sum<string>('pl.commission_minor').as('commission')])
+      .where('r.status', 'in', ['posted', 'paid'])
+      .groupBy('r.currency')
+      .execute();
     const net = BigInt(runs.find((r) => r.currency === currency)?.net ?? '0');
     const paid = BigInt(payments.find((p) => p.currency === currency)?.paid ?? '0');
 
@@ -64,6 +73,16 @@ export class HrLedgerChecks implements LedgerCheckSource, OnModuleInit {
         includesJournalLines: false,
         lineColumn: 'employee_id',
         link: '/hr/payroll',
+      },
+      {
+        key: 'commissions_payable',
+        account: { setting: 'commissionsPayableAccountId' },
+        side: 'credit',
+        subledgerMinor: -BigInt(viaPayroll.find((r) => r.currency === currency)?.commission ?? '0'),
+        foreignExcluded: 0,
+        includesJournalLines: false,
+        lineColumn: null,
+        link: '/sales/commissions',
       },
     ];
   }

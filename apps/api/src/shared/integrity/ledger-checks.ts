@@ -20,7 +20,11 @@ export type LedgerCheckKey =
   | 'treasury'
   | 'inventory'
   | 'employee_advances'
-  | 'salaries_payable';
+  | 'salaries_payable'
+  | 'grni'
+  | 'commissions_payable'
+  | 'fixed_assets_cost'
+  | 'fixed_assets_depreciation';
 
 /** Accounting-settings mapping that names the ledger account (resolved by Accounting). */
 export type LedgerCheckSetting =
@@ -30,7 +34,9 @@ export type LedgerCheckSetting =
   | 'notesPayableAccountId'
   | 'inventoryAccountId'
   | 'employeeAdvancesAccountId'
-  | 'salariesPayableAccountId';
+  | 'salariesPayableAccountId'
+  | 'grniAccountId'
+  | 'commissionsPayableAccountId';
 
 export interface LedgerCheckRow {
   key: LedgerCheckKey;
@@ -38,8 +44,9 @@ export interface LedgerCheckRow {
    * The ledger account: an accounting-settings mapping, or a treasury's own account. For the
    * inventory and receivables mappings Accounting also adds every product-category / customer-group
    * account in use (migration 0135), so the sub-ledger is compared with all of them together.
+   * `accountIds`: accounts the sub-ledger names itself (each fixed asset's own asset / accumulated account).
    */
-  account: { setting: LedgerCheckSetting } | { treasuryId: string };
+  account: { setting: LedgerCheckSetting } | { treasuryId: string } | { accountIds: string[] };
   /** Shown instead of the key's label (a treasury's name). */
   label?: string | null;
   /** 'debit' = an asset (balance = debits − credits), 'credit' = a liability. */

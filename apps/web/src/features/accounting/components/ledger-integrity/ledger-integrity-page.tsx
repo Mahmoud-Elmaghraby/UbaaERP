@@ -1,6 +1,10 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import type { DocumentTotalMismatchDto, LedgerIntegrityRowDto } from "@erp-platform/contracts";
+import type {
+  DocumentTotalMismatchDto,
+  LedgerIntegrityRowDto,
+  UnpostedDocumentDto,
+} from "@erp-platform/contracts";
 import {
   Badge,
   Button,
@@ -22,7 +26,7 @@ import { useLedgerIntegrity } from "../../api/journal-entries/queries";
 /**
  * /accounting/integrity — فحص سلامة البيانات: every control account in the books against what its
  * sub-ledger holds right now (customer and supplier balances, cheques, each treasury, stock value,
- * employee loans, unpaid salaries). A difference lists the manual entries that name no party — the
+ * employee loans, unpaid salaries, GRNI, commissions payable, the fixed-asset register). A difference lists the manual entries that name no party — the
  * usual cause — so the accountant can fix them with a reversing entry.
  */
 export function LedgerIntegrityPage() {
@@ -106,6 +110,8 @@ export function LedgerIntegrityPage() {
           </p>
           {/* Gap #82: stored document totals checked against their lines (migration 0148). */}
           <DocumentTotalsCheck mismatches={data?.documentTotalMismatches ?? []} currency={data!.currency} />
+          {/* A7: posted documents that never reached the books. */}
+          <UnpostedDocumentsCheck documents={data?.unpostedDocuments ?? []} />
         </>
       )}
     </div>
@@ -198,14 +204,12 @@ function IntegrityRow({
           )}
         </TableCell>
       </TableRow>
-      {row.unexplained.count > 0 ? (
+      {row.unexplained.count > 0 && (!ok || !MANUAL_BY_DESIGN.has(row.key)) ? (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={6} className="bg-muted/30 py-2 text-xs">
             <span className="text-muted-foreground">
               {t(
-                row.key === "notes_receivable" ||
-                  row.key === "notes_payable" ||
-                  row.key === "inventory"
+                DOCUMENTS_ONLY.has(row.key)
                   ? "accounting.integrity.manualOnLocked"
                   : "accounting.integrity.unexplained",
                 { count: row.unexplained.count },
@@ -237,6 +241,21 @@ function IntegrityRow({
     </>
   );
 }
+
+/** Accounts only documents move: any manual line on them is suspect. */
+const DOCUMENTS_ONLY = new Set<LedgerIntegrityRowDto["key"]>([
+  "notes_receivable",
+  "notes_payable",
+  "inventory",
+  "grni",
+  "commissions_payable",
+]);
+
+/** An asset's purchase is a manual entry by design: its lines are listed only when the row is off. */
+const MANUAL_BY_DESIGN = new Set<LedgerIntegrityRowDto["key"]>([
+  "fixed_assets_cost",
+  "fixed_assets_depreciation",
+]);
 
 const DOCUMENT_ROUTES: Record<DocumentTotalMismatchDto["documentType"], string> = {
   sales_invoice: "/sales/sales-invoices",
@@ -282,6 +301,64 @@ function DocumentTotalsCheck({ mismatches, currency }: { mismatches: DocumentTot
           ))}
         </ul>
       ) : null}
+    </section>
+  );
+}
+
+/** Where each kind of document opens (pages without one per document open the list). */
+const UNPOSTED_ROUTES: Record<UnpostedDocumentDto["documentType"], (id: string) => string> = {
+  sales_invoice: (id) => `/sales/sales-invoices/${id}`,
+  sales_credit_note: (id) => `/sales/sales-credit-notes/${id}`,
+  payment_received: (id) => `/sales/payments-received/${id}`,
+  financial_credit_note: (id) => `/sales/financial-credit-notes/${id}`,
+  purchase_invoice: (id) => `/purchases/purchase-invoices/${id}`,
+  purchase_debit_note: (id) => `/purchases/debit-notes/${id}`,
+  supplier_payment: (id) => `/purchases/supplier-payments/${id}`,
+  financial_debit_note: (id) => `/purchases/financial-debit-notes/${id}`,
+  treasury_voucher: () => "/treasury/vouchers",
+  commission_sheet: (id) => `/sales/commissions/${id}`,
+  commission_payment: () => "/sales/commissions",
+  hr_payroll: (id) => `/hr/payroll/${id}`,
+  hr_payroll_payment: () => "/hr/payroll",
+};
+
+/** A7: every posted financial document has its journal entry — or the ones that don't, and why. */
+function UnpostedDocumentsCheck({ documents }: { documents: UnpostedDocumentDto[] }) {
+  const { t } = useTranslation();
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-card">
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
+        {documents.length === 0 ? (
+          <CheckCircle2 className="h-4 w-4 text-success" />
+        ) : (
+          <TriangleAlert className="h-4 w-4 text-danger" />
+        )}
+        {t("accounting.integrity.unposted.title")}
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        {documents.length === 0
+          ? t("accounting.integrity.unposted.allGood")
+          : t("accounting.integrity.unposted.someOff", { count: documents.length })}
+      </p>
+      {documents.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-1 text-sm">
+          {documents.map((d) => (
+            <li key={`${d.documentType}-${d.documentId}`} className="flex flex-wrap items-baseline gap-2">
+              <Link to={UNPOSTED_ROUTES[d.documentType](d.documentId)} className="text-primary hover:underline">
+                {t(`accounting.journalEntries.sourceRef.${d.documentType}`)} {d.number ?? ""}
+              </Link>
+              {d.date ? <span className="tabular-nums text-muted-foreground">{d.date}</span> : null}
+              <Badge variant={d.outboxStatus === "failed" ? "danger" : "secondary"}>
+                {t(`accounting.integrity.unposted.status.${d.outboxStatus ?? "none"}`)}
+              </Badge>
+              {d.outboxError ? (
+                <span className="text-xs text-muted-foreground">{d.outboxError}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-3 text-xs text-muted-foreground">{t("accounting.integrity.unposted.hint")}</p>
     </section>
   );
 }

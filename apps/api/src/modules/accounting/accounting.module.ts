@@ -73,6 +73,7 @@ import { AccountingInventoryPostingListener } from './infrastructure/events/acco
 import { AccountingAutoPostingListeners } from './infrastructure/events/accounting-auto-posting.listeners';
 import { JournalTreasuryMovements } from './infrastructure/journal-treasury-movements';
 import { LedgerIntegrityService } from './application/services/ledger-integrity.service';
+import { FixedAssetLedgerChecks } from './infrastructure/fixed-asset-ledger-checks';
 import { LedgerIntegrityController } from './presentation/ledger-integrity.controller';
 
 /**
@@ -231,6 +232,7 @@ import { LedgerIntegrityController } from './presentation/ledger-integrity.contr
   providers: [
     JournalTreasuryMovements,
     LedgerIntegrityService,
+    FixedAssetLedgerChecks,
     LedgerAmountService,
     AccountingPaymentPostingListener,
     AccountingFinancialNotePostingListener,
