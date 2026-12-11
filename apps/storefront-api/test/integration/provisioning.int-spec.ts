@@ -47,7 +47,7 @@ describe('storefront tenant provisioning and migrations', () => {
     const db = createStorefrontTenantClient(databaseUrl, schemaName);
     try {
       const rows = await db.selectFrom('schema_migrations').select('migration_file').execute();
-      expect(rows.length).toBeGreaterThanOrEqual(0);
+      expect(rows.map((r) => r.migration_file)).toContain('0001_storefront_core.ts');
     } finally {
       await db.destroy();
     }

@@ -8,6 +8,7 @@ const transformIgnorePatterns = ['node_modules/(?!(?:.*/)?kysely/)'];
 /** @type {import('jest').Config} */
 module.exports = {
   maxWorkers: 2,
+  testTimeout: 30000,
   projects: [
     {
       displayName: 'unit',
@@ -26,7 +27,6 @@ module.exports = {
       transformIgnorePatterns,
       setupFiles: ['<rootDir>/test/support/load-env.ts'],
       globalSetup: '<rootDir>/test/integration/global-setup.ts',
-      testTimeout: 30000,
     },
   ],
 };

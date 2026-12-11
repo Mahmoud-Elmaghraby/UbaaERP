@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, type Generated } from 'kysely';
 import { Pool, types, type CustomTypesConfig } from 'pg';
 
 /**
@@ -12,8 +12,207 @@ export interface SchemaMigrationsTable {
   applied_at: Date;
 }
 
+// ---- 0001_storefront_core ----
+// BIGINT columns come back from pg as strings (never a JS float for money); NUMERIC too.
+
+export interface BranchesTable {
+  id: Generated<string>;
+  source_id: string;
+  name: string;
+  active: Generated<boolean>;
+  synced_at: Generated<Date>;
+}
+
+export interface CatalogCategoriesTable {
+  id: Generated<string>;
+  source_id: string;
+  parent_source_id: string | null;
+  name: string;
+  sort: Generated<number>;
+  active: Generated<boolean>;
+  synced_at: Generated<Date>;
+}
+
+export interface CatalogItemsTable {
+  id: Generated<string>;
+  source_id: string;
+  category_source_id: string | null;
+  name: string;
+  description: string | null;
+  image_url: string | null;
+  active: Generated<boolean>;
+  source_updated_at: Date | null;
+  synced_at: Generated<Date>;
+}
+
+export interface CatalogVariantsTable {
+  id: Generated<string>;
+  item_id: string;
+  source_id: string;
+  name: string;
+  sku: string | null;
+  barcode: string | null;
+  attributes: Generated<Record<string, string>>;
+  active: Generated<boolean>;
+  synced_at: Generated<Date>;
+}
+
+export interface CatalogUnitsTable {
+  id: Generated<string>;
+  item_id: string;
+  source_unit_id: string | null;
+  name: string;
+  factor: string;
+  is_default: Generated<boolean>;
+  synced_at: Generated<Date>;
+}
+
+export interface ItemOverridesTable {
+  item_id: string;
+  hidden: Generated<boolean>;
+  featured: Generated<boolean>;
+  sort: number | null;
+  description: string | null;
+  image_url: string | null;
+  updated_at: Generated<Date>;
+}
+
+export const DEFAULT_PRICE_LIST_REF = '__default__';
+
+export interface PriceCacheTable {
+  id: Generated<string>;
+  price_list_ref: string;
+  variant_id: string;
+  source_unit_id: string | null;
+  amount_minor: string;
+  currency: string;
+  synced_at: Generated<Date>;
+}
+
+export interface CustomersTable {
+  id: Generated<string>;
+  phone: string;
+  name: string;
+  shop_name: string | null;
+  origin: 'invite' | 'signup';
+  status: 'invited' | 'pending_approval' | 'active' | 'rejected' | 'disabled';
+  source_customer_id: string | null;
+  price_list_ref: string | null;
+  default_branch_id: string | null;
+  password_hash: string | null;
+  invite_code_hash: string | null;
+  invite_expires_at: Date | null;
+  approved_by: string | null;
+  approved_at: Date | null;
+  rejected_reason: string | null;
+  failed_logins: Generated<number>;
+  locked_until: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CustomerSessionsTable {
+  id: Generated<string>;
+  customer_id: string;
+  device_id: string;
+  refresh_hash: string;
+  push_token: string | null;
+  created_at: Generated<Date>;
+  last_seen_at: Generated<Date>;
+  expires_at: Date;
+  revoked_at: Date | null;
+}
+
+export type OrderStatus =
+  | 'submitted'
+  | 'received'
+  | 'accepted'
+  | 'partially_delivered'
+  | 'delivered'
+  | 'invoiced'
+  | 'cancelled'
+  | 'rejected';
+
+export interface OrdersTable {
+  id: Generated<string>;
+  number: string;
+  customer_id: string;
+  branch_id: string;
+  idempotency_key: string;
+  status: OrderStatus;
+  total_minor: string;
+  currency: string;
+  notes: string | null;
+  source_order_id: string | null;
+  source_order_number: string | null;
+  push_state: Generated<'pending' | 'sent' | 'failed'>;
+  push_attempts: Generated<number>;
+  next_push_at: Generated<Date>;
+  last_push_error: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface OrderLinesTable {
+  id: Generated<string>;
+  order_id: string;
+  line_no: number;
+  item_id: string;
+  variant_id: string;
+  unit_id: string;
+  item_name: string;
+  unit_name: string;
+  quantity: number;
+  unit_price_minor: string;
+  line_total_minor: string;
+  note: string | null;
+}
+
+export interface OrderStatusHistoryTable {
+  id: Generated<string>;
+  order_id: string;
+  from_status: OrderStatus | null;
+  to_status: OrderStatus;
+  origin: 'customer' | 'source' | 'staff' | 'system';
+  note: string | null;
+  at: Generated<Date>;
+}
+
+export interface WebhookInboxTable {
+  id: Generated<string>;
+  event_id: string;
+  type: string;
+  payload: unknown;
+  received_at: Generated<Date>;
+  processed_at: Date | null;
+  error: string | null;
+}
+
+export interface SyncRunsTable {
+  id: Generated<string>;
+  kind: 'catalog' | 'prices' | 'branches';
+  started_at: Generated<Date>;
+  finished_at: Date | null;
+  counts: unknown;
+  error: string | null;
+}
+
 export interface StorefrontTenantDatabase {
   schema_migrations: SchemaMigrationsTable;
+  branches: BranchesTable;
+  catalog_categories: CatalogCategoriesTable;
+  catalog_items: CatalogItemsTable;
+  catalog_variants: CatalogVariantsTable;
+  catalog_units: CatalogUnitsTable;
+  item_overrides: ItemOverridesTable;
+  price_cache: PriceCacheTable;
+  customers: CustomersTable;
+  customer_sessions: CustomerSessionsTable;
+  orders: OrdersTable;
+  order_lines: OrderLinesTable;
+  order_status_history: OrderStatusHistoryTable;
+  webhook_inbox: WebhookInboxTable;
+  sync_runs: SyncRunsTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
