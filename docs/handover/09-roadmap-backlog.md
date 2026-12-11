@@ -56,7 +56,7 @@
    - visits with location, routes, a live map;
    - offline use;
    - the rep records custody expenses from the phone.
-3. **The customers app:** a separate auth realm, the customer's own prices, orders, tracking, statement, offers, a stricter security review.
+3. **The customers app:** a separate auth realm, the customer's own prices, orders, tracking, statement, offers, a stricter security review. **Owner 2026-12-11:** built as the first client of a white-label mobile storefront product (one app per client under the client's brand, no online payment for now; next market restaurants and cafés, piloted at the owner's café) — see 07, 2026-12-11; design not started.
 4. A field test with real reps.
 
 ## Backlog (agreed, not scheduled)

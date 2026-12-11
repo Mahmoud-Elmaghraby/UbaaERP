@@ -2,6 +2,15 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-12-11: A white-label mobile storefront product — direction agreed, design not started
+- **Idea (owner):** a mobile ordering app ("a store on the phone") sold to restaurants, cafés and companies, flexible enough to sit on top of Ubaa ERP or any other system, while also serving Alomda.
+- **Decisions:**
+  - **One app per client**, published under the client's own name and brand (nothing under our name for now).
+  - **No online payment** for now (cash / on delivery / account).
+  - **First market after Alomda: restaurants and cafés.** The owner has a café to pilot it.
+- **Direction proposed by Claude (not yet approved as a design):** one React Native / Expo codebase built per client from config; a storefront core (catalog, prices, cart, orders, customer accounts, offers, push) in its own backend, separate from the ERP so it can serve clients without Ubaa; connectors to the source system — Ubaa first (orders land as sales orders, status back through the outbox events), later a spreadsheet connector for shops with no system; vertical add-ons (restaurants: menu, modifiers, delivery / pickup; wholesale: per-customer prices, minimum order, credit, statement). Alomda's customers app (stage B item 3) is built as this product's first client, so nothing is built twice.
+- **Still open:** competitor research (Zid, Salla, Shopify, Egyptian restaurant ordering apps) and a design document with cost and timing, before any code (CLAUDE.md §17.3: a new product).
+
 ## 2026-12-09: A dedicated «عهد الموظفين» account in the default chart — owner's yes
 - **Problem (found while fixing the fleet-costs e2e test):** a custody must post to its own account (`TREASURY.CUSTODY_ACCOUNT_SHARED`), but the default chart's only candidate was 117 «عهد وسلف موظفين», the employee-advances mapping, so every new tenant's first custody was refused until an account was added by hand.
 - **Decision:** migration 0166 adds 1110 «عهد الموظفين» under 11 and renames 117 to «سلف الموظفين» (only while it still has the template name). A new custody with no account chosen takes the account the existing custodies share, else 1110 — server-side, so it works for a user who can't see the chart too. No accounting-settings mapping (a mapped account is what a custody may not use). The simulation uses 1110 instead of adding its own account.
