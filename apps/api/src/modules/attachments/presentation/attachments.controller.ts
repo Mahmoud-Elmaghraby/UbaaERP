@@ -28,6 +28,8 @@ import {
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { assertDocumentBranch } from '../../../shared/branches/branch-access.interceptor';
+import { ownsRow, salesScopeOf, type OwnedTable } from '../../../shared/sales-scope/sales-scope';
+import { formatArMessage } from '../../../shared/errors/error-messages.ar';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { CurrentTenantSchema } from '../../../shared/auth/current-tenant-schema.decorator';
 import { CurrentUser } from '../../../shared/auth/current-user.decorator';
@@ -77,6 +79,16 @@ const ATTACHMENT_BRANCH_DOCUMENTS: Partial<Record<AttachmentEntityType, string>>
   vehicle_service: 'vehicle-services',
 };
 
+/**
+ * Attachment entity → the sales record a rep limited to their own records must own (owner decision 2026-12-11,
+ * security review decision 5: an attachment follows its document, like Odoo's attachment access).
+ */
+const ATTACHMENT_OWNED_TABLES: Partial<Record<AttachmentEntityType, OwnedTable>> = {
+  sales_invoice: 'sales_invoices',
+  sales_order: 'sales_orders',
+  customer: 'customers',
+};
+
 @UseGuards(JwtAuthGuard)
 @AuditChanges('attachments', 'attachment', { table: 'attachments' })
 @Controller('attachments')
@@ -93,10 +105,15 @@ export class AttachmentsController {
     }
   }
 
-  /** The record's branch, like the record itself (security review 2026-12-09); shared master data has none. */
+  /** The record's branch and, for a rep limited to their own records, its owner, like the record itself. */
   private async assertBranch(db: Kysely<TenantDatabase>, user: JwtAccessPayload, entityType: AttachmentEntityType, entityId: string): Promise<void> {
     const docKey = ATTACHMENT_BRANCH_DOCUMENTS[entityType];
     if (docKey) await assertDocumentBranch(db, user, docKey, entityId);
+    const scope = salesScopeOf(user);
+    const owned = ATTACHMENT_OWNED_TABLES[entityType];
+    if (scope && owned && !(await ownsRow(db, owned, entityId, scope.repId))) {
+      throw new ForbiddenException({ statusCode: 403, code: 'SALES.SCOPE_DENIED', message: formatArMessage('SALES.SCOPE_DENIED') });
+    }
   }
 
   @Get()

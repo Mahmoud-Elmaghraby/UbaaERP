@@ -1,17 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import type { Kysely } from 'kysely';
 import request from 'supertest';
 import { createE2eApp } from './app';
 import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_LIMITED_EMAIL, E2E_LIMITED_PASSWORD, E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { collectRoutes } from './route-discovery';
-import { createTestTenant, dropTestTenant, type ProvisionedTestTenant } from '../support/test-tenant';
+import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
+import { createTestTenant, dropTestTenant, mustGetTestDatabaseUrl, type ProvisionedTestTenant } from '../support/test-tenant';
+import { serializeModuleToggles } from './module-toggle-lock';
 
 /**
  * Go-live gate item 2 (docs/handover/09-roadmap-backlog.md): permanent isolation tests that run in CI on every PR.
  *  - company vs company: one tenant's token never reaches another tenant's schema, whatever the request says;
  *  - branch vs branch: a branch-limited user neither sees nor writes another branch's data;
+ *  - rep vs rep: a rep limited to their own records doesn't reach another rep's attachments;
  *  - no permission: a user without permissions calling the API directly is refused on every guarded route.
  */
 describe('Isolation (e2e): company, branch, permission', () => {
@@ -149,6 +153,51 @@ describe('Isolation (e2e): company, branch, permission', () => {
         .set(...clerk)
         .send({ code: `ISX-${s}`, name: `خزنة مرفوضة ${s}`, kind: 'cash', currency: 'EGP', branchId: hq });
       expect(created.status).toBe(403);
+    });
+  });
+
+  describe('rep vs rep (own records only)', () => {
+    let db: Kysely<TenantDatabase>;
+    beforeAll(() => {
+      db = createTenantKyselyClient(mustGetTestDatabaseUrl(), schema());
+    });
+    afterAll(async () => {
+      await db.destroy();
+    });
+    serializeModuleToggles(() => db, ['sales.reps']);
+    beforeEach(async () => {
+      await db
+        .insertInto('tenant_feature_toggles')
+        .values({ feature_key: 'sales.reps', enabled: true })
+        .onConflict((oc) => oc.column('feature_key').doUpdateSet({ enabled: true }))
+        .execute();
+      owner = await loginAs(app, schema(), E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD);
+    });
+
+    it("a rep limited to their own records neither lists nor opens another rep's customer attachments", async () => {
+      const server = app.getHttpServer();
+      const auth = authHeader(owner);
+      const s = suffix();
+      const role = (
+        await request(server).post('/roles').set(...auth).send({ name: `own rep ${s}`, permissionKeys: ['sales.view', 'sales.create'] }).expect(status(201))
+      ).body.id as string;
+      const email = `own-rep-${s}@e2e.test`;
+      const userId = (
+        await request(server).post('/users').set(...auth).send({ email, password, fullName: `Own rep ${s}`, roleId: role }).expect(status(201))
+      ).body.id as string;
+      const newRep = (code: string, user: string | null) =>
+        request(server).post('/sales-reps').set(...auth).send({ code, name: `مندوب ${code}`, userId: user }).expect(status(201)).then((r) => r.body.id as string);
+      const mine = await newRep(`OR-${s}`, userId);
+      const theirs = await newRep(`TR-${s}`, null);
+      const newCustomer = (name: string, salesRepId: string) =>
+        request(server).post('/customers').set(...auth).send({ name, defaultCurrency: 'EGP', salesRepId }).expect(status(201)).then((r) => r.body.id as string);
+      const ownCustomer = await newCustomer(`عميل مندوبي ${s}`, mine);
+      const otherCustomer = await newCustomer(`عميل مندوب آخر ${s}`, theirs);
+
+      const rep = authHeader(await loginAs(app, schema(), email, password));
+      await request(server).get(`/attachments?entityType=customer&entityId=${ownCustomer}`).set(...rep).expect(status(200));
+      const other = await request(server).get(`/attachments?entityType=customer&entityId=${otherCustomer}`).set(...rep);
+      expect([other.status, other.body.code]).toEqual([403, 'SALES.SCOPE_DENIED']);
     });
   });
 
