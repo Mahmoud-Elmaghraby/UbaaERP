@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { FileText, MoreHorizontal, Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';

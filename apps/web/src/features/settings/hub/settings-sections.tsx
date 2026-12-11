@@ -30,7 +30,7 @@ import { NumberingTab } from '../numbering-tab';
 import { TemplatesTab } from '../templates-tab';
 import { TaxesTab } from '../taxes-tab';
 import { BackgroundOperationsTab } from '../background-operations-tab';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AppSettingsSection } from './app-settings-section';
 

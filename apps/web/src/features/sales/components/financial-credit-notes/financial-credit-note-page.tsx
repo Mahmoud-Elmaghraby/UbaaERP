@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Badge, Button, Can, EmptyState, Input, Skeleton, toast } from '@erp-platform/ui';
 import { Ban, CheckCircle2, FileQuestion, Trash2 } from 'lucide-react';

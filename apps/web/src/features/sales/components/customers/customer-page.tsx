@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { CustomerAccountSummaryDto, CustomerDto, SalesInvoiceRegisterRowDto } from '@erp-platform/contracts';
 import {

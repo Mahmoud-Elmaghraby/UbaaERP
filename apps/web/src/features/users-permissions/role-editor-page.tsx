@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { RoleDto } from '@erp-platform/contracts';
 import { Button, Can, EmptyState, Input, Label, Skeleton, toast, useHasAnyPermission } from '@erp-platform/ui';

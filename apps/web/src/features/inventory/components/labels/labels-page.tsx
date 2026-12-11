@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { Printer, Tags, Trash2 } from 'lucide-react';
 import type { ProductVariantLookupDto } from '@erp-platform/contracts';
 import {

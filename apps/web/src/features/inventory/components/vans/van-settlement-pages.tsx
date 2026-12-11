@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { FileQuestion, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type {

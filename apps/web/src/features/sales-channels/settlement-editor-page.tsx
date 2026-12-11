@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import type { ChannelSettlementLineDto, SettlementLineKindDto, SettlementMatchDto } from '@erp-platform/contracts';

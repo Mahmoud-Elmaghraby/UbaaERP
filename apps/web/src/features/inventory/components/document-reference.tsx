@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 
 /** Inventory documents with their own page — references to them become links. */
 export const INVENTORY_DOCUMENT_ROUTES: Record<string, string> = {

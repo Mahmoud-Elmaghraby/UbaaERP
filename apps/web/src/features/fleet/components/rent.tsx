@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { Plus, RefreshCw } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { RentChargeDto, RentContractChangeDto, RentContractDto, VehicleCostKindDto, VehicleDto } from '@erp-platform/contracts';

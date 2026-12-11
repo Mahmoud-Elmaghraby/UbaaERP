@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router';
 import { Printer, X } from 'lucide-react';
 import type { PaperSizeDto, PrintResponseDto } from '@erp-platform/contracts';
 import { Button, Skeleton } from '@erp-platform/ui';

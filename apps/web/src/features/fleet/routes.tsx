@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Outlet, type RouteObject } from "react-router-dom";
+import { Outlet, type RouteObject } from "react-router";
 
 const VehiclesPage = lazy(() =>
   import("./components").then((m) => ({ default: m.VehiclesPage })),

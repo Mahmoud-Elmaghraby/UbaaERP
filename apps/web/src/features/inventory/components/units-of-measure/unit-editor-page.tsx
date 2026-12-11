@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button, Can, EmptyState, Skeleton, toast } from '@erp-platform/ui';
 import { FileQuestion, Trash2 } from 'lucide-react';

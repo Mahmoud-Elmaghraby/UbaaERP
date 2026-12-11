@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowRight, Printer, Truck } from 'lucide-react';
 import type { CreateStockTransferDto, StockTransferWithLinesDto } from '@erp-platform/contracts';
 import {

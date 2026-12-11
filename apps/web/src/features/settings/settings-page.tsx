@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, Input, PageHeader, cn } from '@erp-platform/ui';
 import { ArrowUpLeft, ChevronRight, Search, SearchX } from 'lucide-react';

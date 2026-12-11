@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import type { FleetAlertDto, VehicleDocumentStatusDto, VehicleServiceDueStatusDto, VehicleStatusDto } from '@erp-platform/contracts';
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, toast } from '@erp-platform/ui';
 

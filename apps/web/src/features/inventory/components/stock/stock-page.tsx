@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { Button, Can, PageHeader } from '@erp-platform/ui';

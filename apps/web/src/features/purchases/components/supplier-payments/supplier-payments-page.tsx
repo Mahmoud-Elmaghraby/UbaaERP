@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { SupplierPaymentDto, SupplierPaymentStatusDto } from '@erp-platform/contracts';

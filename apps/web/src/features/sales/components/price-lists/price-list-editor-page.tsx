@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Download, Plus, Trash2, Upload } from 'lucide-react';
 import type { PriceListCategoryRuleDto, PriceListKindDto, ProductVariantLookupDto, SavePriceListItemDto } from '@erp-platform/contracts';

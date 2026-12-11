@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { AlertTriangle, ArrowRight, ClipboardCheck, Plus, Truck } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type {

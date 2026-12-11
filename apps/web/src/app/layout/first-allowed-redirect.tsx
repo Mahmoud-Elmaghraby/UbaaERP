@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router';
 import { useFeatureChecker, usePermissions } from '@erp-platform/ui';
 
 import { hasAny } from '../../lib/permissions';

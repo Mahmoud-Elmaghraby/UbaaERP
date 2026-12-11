@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Outlet, type RouteObject } from 'react-router-dom';
+import { Outlet, type RouteObject } from 'react-router';
 
 import { FirstAllowedRedirect } from '../../app/layout/first-allowed-redirect';
 

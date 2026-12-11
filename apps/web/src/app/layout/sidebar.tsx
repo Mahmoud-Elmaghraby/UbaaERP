@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Can, cn, useFeatureChecker, usePermissions } from "@erp-platform/ui";
 import { PanelRightClose, PanelRightOpen, Settings2 } from "lucide-react";

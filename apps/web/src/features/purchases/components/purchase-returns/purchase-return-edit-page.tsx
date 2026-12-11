@@ -1,4 +1,4 @@
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, Skeleton } from '@erp-platform/ui';
 import { FileQuestion } from 'lucide-react';

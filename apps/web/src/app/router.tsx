@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router';
 
 import { ProtectedRoute } from './protected-route';
 import { PrintPage } from '../features/printing/print-page';

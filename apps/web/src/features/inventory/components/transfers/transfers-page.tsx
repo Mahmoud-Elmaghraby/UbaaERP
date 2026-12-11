@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { ArrowLeftRight, Clock, Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { StockTransferDto, StockTransferStatusDto } from '@erp-platform/contracts';

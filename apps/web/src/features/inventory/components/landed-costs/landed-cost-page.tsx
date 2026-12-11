@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { LandedCostAllocationDto } from '@erp-platform/contracts';
 import { Badge, Button, EmptyState, Skeleton, toast, useHasPermission } from '@erp-platform/ui';

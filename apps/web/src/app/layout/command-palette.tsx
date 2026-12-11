@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { hasAny } from '../../lib/permissions';
 import { Dialog, DialogContent, DialogTitle, cn, useFeatureChecker, usePermissions } from '@erp-platform/ui';

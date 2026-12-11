@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Navigate, Outlet, type RouteObject } from "react-router-dom";
+import { Navigate, Outlet, type RouteObject } from "react-router";
 
 const PartyStatementPage = lazy(() =>
   import("../statements").then((m) => ({ default: m.PartyStatementPage })),

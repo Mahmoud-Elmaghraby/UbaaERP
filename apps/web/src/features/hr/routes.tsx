@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Outlet, type RouteObject } from 'react-router-dom';
+import { Outlet, type RouteObject } from 'react-router';
 
 const EmployeesPage = lazy(() => import('./components').then((m) => ({ default: m.EmployeesPage })));
 const EmployeeEditorPage = lazy(() => import('./components').then((m) => ({ default: m.EmployeeEditorPage })));

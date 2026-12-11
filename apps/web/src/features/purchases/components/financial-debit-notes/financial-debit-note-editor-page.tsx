@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { FinancialNoteReasonDto } from '@erp-platform/contracts';
 import { financialNoteReasonSchema } from '@erp-platform/contracts';

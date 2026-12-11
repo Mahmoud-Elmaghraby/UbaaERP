@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ClipboardList, Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { StockCountDto, StockCountKindDto, StockCountStatusDto } from '@erp-platform/contracts';

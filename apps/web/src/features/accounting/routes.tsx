@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Navigate, Outlet, type RouteObject } from "react-router-dom";
+import { Navigate, Outlet, type RouteObject } from "react-router";
 import { LegacyBankAccountRedirect } from "../treasury/routes";
 
 const AmortisationSchedulesPage = lazy(() =>

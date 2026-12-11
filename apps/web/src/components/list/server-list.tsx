@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { PageCurrencyTotalsDto } from '@erp-platform/contracts';
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@erp-platform/ui';

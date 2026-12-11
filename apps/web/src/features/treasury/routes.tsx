@@ -4,7 +4,7 @@ import {
   Outlet,
   useParams,
   type RouteObject,
-} from "react-router-dom";
+} from "react-router";
 
 const TreasuriesPage = lazy(() =>
   import("./components").then((m) => ({ default: m.TreasuriesPage })),
