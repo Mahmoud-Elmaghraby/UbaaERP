@@ -1,7 +1,7 @@
 # Mobile storefront (white-label ordering app): design proposal
 
-Status: **proposal, 2026-12-11.** Not approved to build (CLAUDE.md §17.3: a new product). Implementation waits
-until after Alomda's go-live, as agreed. The owner's decisions so far are in
+Status: **approved to start, 2026-12-11** (owner): built now in parallel with Alomda's go-live, as long as it
+delays nothing there. The open questions in §9 are postponed; the build keeps room for each answer. The owner's decisions so far are in
 [07-decisions-log.md](../handover/07-decisions-log.md) (2026-12-11) and
 [09-roadmap-backlog.md](../handover/09-roadmap-backlog.md) (stage B item 3).
 
