@@ -16,6 +16,7 @@ import { DomainExceptionFilter } from './shared/errors/domain-exception.filter';
 import { UnexpectedExceptionFilter } from './shared/errors/unexpected-exception.filter';
 import { validateEnv } from './shared/config/env.validation';
 import { isDesktopMode } from './shared/config/deployment';
+import { initErrorMonitoring, reportError } from './shared/monitoring/error-monitoring';
 import { inlineScriptHashes, serveWebApp } from './shared/desktop/serve-web-app';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
@@ -32,6 +33,8 @@ async function bootstrap() {
   // Deferring the import to here guarantees validateEnv() genuinely
   // runs first and reports every problem at once.
   validateEnv();
+  // Off unless SENTRY_DSN is set; never on the desktop build (shared/monitoring/error-monitoring.ts).
+  initErrorMonitoring('api');
   const { AppModule } = await import('./app.module');
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -139,6 +142,7 @@ async function bootstrap() {
 // with it — on the desktop that closed the app's window. Logged with its stack instead.
 process.on('unhandledRejection', (reason) => {
   console.error('[api] unhandled rejection:', reason instanceof Error ? reason.stack : reason);
+  reportError(reason, { tags: { source: 'unhandledRejection' } });
 });
 
 bootstrap().catch((err: unknown) => {

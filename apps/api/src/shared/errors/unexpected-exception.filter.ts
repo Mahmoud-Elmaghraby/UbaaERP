@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import { formatArMessage } from './error-messages.ar';
+import { reportError } from '../monitoring/error-monitoring';
 
 /**
  * Last-resort net, registered AFTER DomainExceptionFilter in main.ts
@@ -50,6 +51,12 @@ export class UnexpectedExceptionFilter implements ExceptionFilter {
     // ever receives a safe, generic, Arabic message plus a stable code.
     // eslint-disable-next-line no-console
     console.error('[UnexpectedExceptionFilter] unhandled exception:', exception);
+    const request = host.switchToHttp().getRequest<{ method?: string; route?: { path?: string }; user?: { sub?: string; schema?: string } }>();
+    reportError(exception, {
+      schema: request?.user?.schema,
+      userId: request?.user?.sub,
+      tags: { route: `${request?.method ?? ''} ${request?.route?.path ?? ''}`.trim() },
+    });
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       code: 'UNEXPECTED.INTERNAL_ERROR',

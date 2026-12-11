@@ -63,6 +63,10 @@ const envSchema = z.object({
   MINIO_SECRET_KEY: z.string().min(1).optional(),
   MINIO_ATTACHMENTS_BUCKET: z.string().min(1).optional(),
 
+  // Error monitoring (shared/monitoring/error-monitoring.ts) — off when unset.
+  SENTRY_DSN: z.url('SENTRY_DSN must be a URL (the project DSN from Sentry).').optional(),
+  SENTRY_ENVIRONMENT: z.string().min(1).optional(),
+
   // Desktop build (shared/config/deployment.ts) — all optional, shape only.
   DEPLOY_MODE: z.enum(['cloud', 'desktop']).optional(),
   DESKTOP_TENANT_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]*$/, 'DESKTOP_TENANT_SCHEMA must be a valid schema name.').optional(),

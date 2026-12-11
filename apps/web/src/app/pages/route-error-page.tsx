@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@erp-platform/ui';
 import { AlertTriangle, FileQuestion } from 'lucide-react';
+import { reportClientError } from '../../lib/error-monitoring';
 
 /**
  * Rendered by react-router instead of a crashed page (errorElement). Lives inside the
@@ -11,8 +13,13 @@ import { AlertTriangle, FileQuestion } from 'lucide-react';
 export function RouteErrorPage() {
   const { t } = useTranslation();
   const error = useRouteError();
+  const notFound = isRouteErrorResponse(error) && error.status === 404;
 
-  if (isRouteErrorResponse(error) && error.status === 404) {
+  useEffect(() => {
+    if (!notFound) reportClientError(error);
+  }, [error, notFound]);
+
+  if (notFound) {
     return <NotFoundPage />;
   }
 

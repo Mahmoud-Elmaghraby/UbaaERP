@@ -9,6 +9,7 @@ import type { PrismaClient, Tenant } from '@prisma/client';
 import { createTenantKyselyClient } from './kysely-client';
 import { ensureSchemaMigrationsTable } from './schema-migrations';
 import { loadTenantMigrations } from './load-migrations';
+import { flushErrorMonitoring, initErrorMonitoring, reportError } from '../../shared/monitoring/error-monitoring';
 
 /**
  * Tenant Migration Runner (CLAUDE.md §3 [مستقر]).
@@ -74,9 +75,8 @@ export async function applyPendingMigrationsForTenant(
           `[migration-runner] tenant "${tenant.schemaName}" (${tenant.id}) failed migration ` +
             `"${migration.name}": ${message}`,
         );
-        // TODO: wire to a real alert channel (email/Slack webhook) once one
-        // is chosen — CLAUDE.md §3 requires an alert here, deliberately
-        // stubbed to a console.error + recorded row for this task.
+        // The alert CLAUDE.md §3 requires: Sentry (when SENTRY_DSN is set), besides the recorded row.
+        reportError(err, { schema: tenant.schemaName, tags: { source: 'tenant-migration', migration: migration.name } });
         await prisma.migrationFailure.create({
           data: {
             tenantId: tenant.id,
@@ -136,14 +136,17 @@ if (require.main === module) {
       process.exit(1);
     }
 
+    initErrorMonitoring('migrations');
     const prisma = new PrismaClient();
     try {
       await runTenantMigrations(prisma, databaseUrl);
     } catch (err) {
       console.error('[migration-runner] fatal error:', err);
+      reportError(err, { tags: { source: 'tenant-migration' } });
       process.exitCode = 1;
     } finally {
       await prisma.$disconnect();
+      await flushErrorMonitoring();
     }
   })();
 }

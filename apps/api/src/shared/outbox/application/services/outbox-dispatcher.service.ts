@@ -6,6 +6,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import type { DomainEventPayload } from '../../../events/domain-event';
 import { DomainError, LEGACY_ERROR_CODE } from '../../../errors/domain-errors';
 import { formatArMessage } from '../../../errors/error-messages.ar';
+import { reportError } from '../../../monitoring/error-monitoring';
 
 /** How often to poll every tenant's outbox_events table. */
 const POLL_INTERVAL_MS = 5000;
@@ -128,6 +129,7 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
             `Outbox dispatch failed for tenant schema "${tenant.schemaName}": ` +
               (err instanceof Error ? err.message : String(err)),
           );
+          reportError(err, { schema: tenant.schemaName, tags: { source: 'outbox' } });
         }
       }
     } catch (err) {
@@ -179,6 +181,10 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
             `${event.attempts + 1}: ${message}`,
         );
         await this.repository.markFailedAttempt(db, event.id, message, MAX_ATTEMPTS);
+        // Only once the event gives up: a retry that later succeeds is not an alert.
+        if (event.attempts + 1 >= MAX_ATTEMPTS) {
+          reportError(err, { schema: schemaName, tags: { source: 'outbox', event_type: event.eventType }, extra: { eventId: event.id } });
+        }
       }
     }
   }
