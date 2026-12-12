@@ -6,6 +6,7 @@ import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../src/auth/session';
 import { useCart } from '../../src/cart/cart-store';
+import { usePushNotifications } from '../../src/notifications/push';
 import { theme } from '../../src/theme/theme';
 import { cairo } from '../../src/ui/text';
 
@@ -19,6 +20,7 @@ export default function AppLayout() {
   const status = useSession((s) => s.status);
   const cartLines = useCart((s) => s.lines.length);
   const insets = useSafeAreaInsets();
+  usePushNotifications(status === 'signed_in');
   if (status === 'signed_out') return <Redirect href="/login" />;
 
   return (

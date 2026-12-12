@@ -14,6 +14,10 @@ interface ClientConfig {
   androidPackage: string;
   iosBundleId: string;
   colors: { primary: string; primaryDark: string };
+  /** The client's Expo (EAS) project id: needed for push tokens (tier A3). Unset = no notifications in this build. */
+  easProjectId?: string;
+  /** FCM config from the client's Firebase project, kept next to its json (Android push). */
+  googleServicesFile?: string;
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
@@ -29,9 +33,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     version: '0.1.0',
     orientation: 'portrait',
     userInterfaceStyle: 'light',
-    android: { package: client.androidPackage },
+    android: {
+      package: client.androidPackage,
+      ...(client.googleServicesFile ? { googleServicesFile: join('clients', client.googleServicesFile) } : {}),
+    },
     ios: { bundleIdentifier: client.iosBundleId, supportsTablet: false },
-    plugins: ['expo-router', 'expo-secure-store', 'expo-sharing', ['expo-localization', { supportsRTL: true, forcesRTL: true }]],
+    plugins: ['expo-router', 'expo-secure-store', 'expo-sharing', ['expo-notifications', { color: client.colors.primary }], ['expo-localization', { supportsRTL: true, forcesRTL: true }]],
     extra: {
       ...config.extra,
       supportsRTL: true,
@@ -39,6 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       storefrontTenant: process.env.EXPO_PUBLIC_STOREFRONT_TENANT ?? client.storefrontTenant,
       apiUrl: process.env.EXPO_PUBLIC_API_URL ?? null,
       colors: client.colors,
+      ...(client.easProjectId ? { eas: { projectId: client.easProjectId } } : {}),
     },
   };
 };

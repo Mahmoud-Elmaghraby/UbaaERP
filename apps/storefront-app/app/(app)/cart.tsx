@@ -1,4 +1,5 @@
 import { SF_IDEMPOTENCY_HEADER, sfCartChangedSchema, sfOrderSchema, sfQuoteSchema } from '@erp-platform/contracts';
+import { registerForPush } from '../../src/notifications/push';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -48,6 +49,8 @@ export default function CartScreen() {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
       notify(t('cart.placed', { number: order.number }));
+      // The moment the reason is obvious: "tell me when my order moves".
+      void registerForPush(true);
       router.navigate('/orders');
     },
     onError: (err) => {
