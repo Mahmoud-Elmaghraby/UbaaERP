@@ -193,3 +193,52 @@ export const sfAccountContextSchema = z.object({
   minimumOrder: moneySchema.nullable(),
 });
 export type SfAccountContextDto = z.infer<typeof sfAccountContextSchema>;
+
+/** A real calendar day, YYYY-MM-DD. */
+const isoDate = z.iso.date();
+
+/** A period of the customer's own statement; both ends optional (the source's defaults apply). */
+export const sfStatementQuerySchema = z
+  .object({ from: isoDate.optional(), to: isoDate.optional() })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, { message: 'from must not be after to', path: ['from'] });
+export type SfStatementQuery = z.infer<typeof sfStatementQuerySchema>;
+
+/** What moved the balance. Kinds the app has no label for fall back to `other` (the source may add kinds). */
+export const sfStatementKindSchema = z.enum(['opening_balance', 'invoice', 'credit_note', 'payment', 'payment_void', 'cheque_bounced', 'other']);
+export type SfStatementKind = z.infer<typeof sfStatementKindSchema>;
+
+export const sfStatementRowSchema = z.object({
+  date: isoDate,
+  kind: sfStatementKindSchema,
+  number: z.string(),
+  dueDate: isoDate.nullable(),
+  /** Raises what the customer owes (an invoice). */
+  debit: moneySchema,
+  /** Lowers it (a payment, a credit note). */
+  credit: moneySchema,
+  balance: moneySchema,
+});
+export type SfStatementRowDto = z.infer<typeof sfStatementRowSchema>;
+
+export const sfStatementSchema = z.object({
+  from: isoDate.nullable(),
+  to: isoDate.nullable(),
+  openingBalance: moneySchema,
+  rows: z.array(sfStatementRowSchema),
+  totalDebit: moneySchema,
+  totalCredit: moneySchema,
+  closingBalance: moneySchema,
+});
+export type SfStatementDto = z.infer<typeof sfStatementSchema>;
+
+/** An invoice the customer still owes on. */
+export const sfOpenInvoiceSchema = z.object({
+  number: z.string(),
+  invoiceDate: isoDate.nullable(),
+  dueDate: isoDate.nullable(),
+  total: moneySchema,
+  outstanding: moneySchema,
+  /** Days past due; 0 = not due yet. */
+  overdueDays: z.number().int().nonnegative(),
+});
+export type SfOpenInvoiceDto = z.infer<typeof sfOpenInvoiceSchema>;

@@ -55,6 +55,36 @@ describe('UbaaConnector', () => {
     expect(JSON.parse(sent.init.body as string)).toMatchObject({ customerId: ID(3), branchId: ID(4), externalRef: 'SF-1', lines: [{ quantity: 2 }] });
   });
 
+  it('maps the statement (period passed through, ledger kinds named, unknown kinds as other) and open invoices', async () => {
+    const m = (n: number) => ({ amountMinorUnits: String(n), currency: 'EGP' });
+    const row = (kind: string, inc: number, dec: number, bal: number) => ({ date: '2026-11-03T00:00:00.000Z', kind, documentId: null, number: `D-${kind}`, reference: null, dueDate: null, increase: m(inc), decrease: m(dec), balance: m(bal) });
+    const { impl, calls } = fakeFetch({
+      '/statement': () => [
+        200,
+        {
+          partyKind: 'customer', party: { id: ID(3), name: 'Shop', code: 'C1' }, currency: 'EGP', currencies: ['EGP'], from: '2026-11-01', to: '2026-11-30',
+          openingBalance: m(1000),
+          rows: [row('sales_invoice', 5000, 0, 6000), row('payment_received', 0, 2000, 4000), row('cheque_represented', 100, 0, 4100)],
+          totalIncrease: m(5100), totalDecrease: m(2000), closingBalance: m(4100),
+        },
+      ],
+      '/open-invoices': () => [200, [{ id: ID(7), number: 'INV-7', invoiceDate: '2026-11-03', dueDate: '2026-11-10', total: m(5000), outstanding: m(3000), overdueDays: 32 }]],
+    });
+    const c = new UbaaConnector(CONFIG, impl);
+    const s = await c.getStatement(ID(3), { from: '2026-11-01', to: '2026-11-30' });
+    expect(calls[0]!.url.pathname).toBe(`/integration/v1/customers/${ID(3)}/statement`);
+    expect(calls[0]!.url.search).toBe('?from=2026-11-01&to=2026-11-30');
+    expect(s.rows.map((r) => [r.date, r.kind, r.debit.toMinorUnits(), r.credit.toMinorUnits(), r.balance.toMinorUnits()])).toEqual([
+      ['2026-11-03', 'invoice', 5000n, 0n, 6000n],
+      ['2026-11-03', 'payment', 0n, 2000n, 4000n],
+      ['2026-11-03', 'other', 100n, 0n, 4100n],
+    ]);
+    expect([s.openingBalance.toMinorUnits(), s.closingBalance.toMinorUnits()]).toEqual([1000n, 4100n]);
+    const open = await c.listOpenInvoices(ID(3));
+    expect(open).toMatchObject([{ number: 'INV-7', dueDate: '2026-11-10', overdueDays: 32 }]);
+    expect(open[0]!.outstanding.toMinorUnits()).toBe(3000n);
+  });
+
   it('marks 5xx/429/network failures retryable and 4xx not; a missing customer is null', async () => {
     const down = new UbaaConnector(CONFIG, async () => new Response('oops', { status: 503 }));
     await expect(down.listBranches()).rejects.toMatchObject({ retryable: true });

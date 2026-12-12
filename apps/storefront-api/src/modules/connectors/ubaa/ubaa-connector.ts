@@ -7,25 +7,30 @@ import {
   integrationCatalogPageSchema,
   integrationCustomerContextSchema,
   integrationCustomerSummarySchema,
+  integrationOpenInvoiceSchema,
   integrationPricePageSchema,
   integrationSalesOrderSchema,
+  integrationStatementSchema,
   integrationWebhookEnvelopeSchema,
   integrationWhoAmISchema,
   type IntegrationSalesOrderDto,
   type IntegrationWhoAmIDto,
 } from '@erp-platform/contracts';
 import { Money } from '@erp-platform/shared-kernel';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   ConnectorError,
   DEFAULT_PRICE_LIST,
   type CatalogDelta,
   type CustomerContext,
+  type CustomerStatement,
+  type OpenInvoice,
   type OutboundOrder,
   type SourceBranch,
   type SourceCustomer,
   type SourceOrderStatus,
   type SourcePrice,
+  type StatementKind,
   type StorefrontConnector,
   type WebhookEvent,
 } from '../connector';
@@ -154,6 +159,43 @@ export class UbaaConnector implements StorefrontConnector {
     }
   }
 
+  async getStatement(sourceCustomerId: string, period: { from?: string; to?: string }): Promise<CustomerStatement> {
+    const query = new URLSearchParams();
+    if (period.from) query.set('from', period.from);
+    if (period.to) query.set('to', period.to);
+    const qs = query.size ? `?${query.toString()}` : '';
+    const s = await this.get(`customers/${encodeURIComponent(sourceCustomerId)}/statement${qs}`, integrationStatementSchema);
+    return {
+      from: s.from ? day(s.from) : null,
+      to: s.to ? day(s.to) : null,
+      openingBalance: toMoney(s.openingBalance),
+      rows: s.rows.map((r) => ({
+        date: day(r.date),
+        kind: STATEMENT_KINDS[r.kind] ?? 'other',
+        number: r.number,
+        dueDate: r.dueDate ? day(r.dueDate) : null,
+        debit: toMoney(r.increase),
+        credit: toMoney(r.decrease),
+        balance: toMoney(r.balance),
+      })),
+      totalDebit: toMoney(s.totalIncrease),
+      totalCredit: toMoney(s.totalDecrease),
+      closingBalance: toMoney(s.closingBalance),
+    };
+  }
+
+  async listOpenInvoices(sourceCustomerId: string): Promise<OpenInvoice[]> {
+    const rows = await this.get(`customers/${encodeURIComponent(sourceCustomerId)}/open-invoices`, z.array(integrationOpenInvoiceSchema));
+    return rows.map((i) => ({
+      number: i.number,
+      invoiceDate: i.invoiceDate ? day(i.invoiceDate) : null,
+      dueDate: i.dueDate ? day(i.dueDate) : null,
+      total: toMoney(i.total),
+      outstanding: toMoney(i.outstanding),
+      overdueDays: Math.max(0, i.overdueDays),
+    }));
+  }
+
   async placeOrder(order: OutboundOrder, idempotencyKey: string): Promise<{ sourceOrderId: string; number: string }> {
     const created = await this.request(
       'sales-orders',
@@ -233,6 +275,21 @@ export class UbaaConnector implements StorefrontConnector {
     return parsed.data;
   }
 }
+
+/** The ERP's ledger kinds the customer app names; the rest show as `other`. */
+const STATEMENT_KINDS: Partial<Record<string, StatementKind>> = {
+  opening_balance: 'opening_balance',
+  sales_invoice: 'invoice',
+  sales_credit_note: 'credit_note',
+  financial_credit_note: 'credit_note',
+  payment_received: 'payment',
+  payment_received_void: 'payment_void',
+  cheque_bounced: 'cheque_bounced',
+};
+
+const toMoney = (m: { amountMinorUnits: string; currency: string }) => Money.fromMinorUnits(BigInt(m.amountMinorUnits), m.currency);
+/** The calendar day of an ISO date or timestamp. */
+const day = (iso: string) => iso.slice(0, 10);
 
 function toStatus(order: IntegrationSalesOrderDto): SourceOrderStatus {
   return { sourceOrderId: order.id, number: order.number, state: order.status, invoiced: order.invoiced };

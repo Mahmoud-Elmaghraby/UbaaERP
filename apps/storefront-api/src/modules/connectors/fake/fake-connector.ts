@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { Money } from '@erp-platform/shared-kernel';
 import type {
   CatalogDelta,
   CustomerContext,
+  CustomerStatement,
+  OpenInvoice,
   OutboundOrder,
   SourceBranch,
   SourceCategory,
@@ -24,6 +27,9 @@ export class FakeConnector implements StorefrontConnector {
   prices = new Map<string, SourcePrice[]>();
   branches: SourceBranch[] = [];
   customers = new Map<string, CustomerContext & { phone: string | null }>();
+  /** Per source customer id; a customer without one gets an empty statement. */
+  statements = new Map<string, CustomerStatement>();
+  openInvoices = new Map<string, OpenInvoice[]>();
   orders = new Map<string, { order: OutboundOrder; idempotencyKey: string; status: SourceOrderStatus }>();
   readonly calls: string[] = [];
   private failures: ConnectorError[] = [];
@@ -71,6 +77,19 @@ export class FakeConnector implements StorefrontConnector {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { phone, ...context } = c;
     return context;
+  }
+
+  async getStatement(sourceCustomerId: string, period: { from?: string; to?: string }): Promise<CustomerStatement> {
+    this.call(`getStatement:${period.from ?? ''}..${period.to ?? ''}`);
+    const found = this.statements.get(sourceCustomerId);
+    if (found) return found;
+    const zero = Money.zero('EGP');
+    return { from: period.from ?? null, to: period.to ?? null, openingBalance: zero, rows: [], totalDebit: zero, totalCredit: zero, closingBalance: zero };
+  }
+
+  async listOpenInvoices(sourceCustomerId: string): Promise<OpenInvoice[]> {
+    this.call('listOpenInvoices');
+    return this.openInvoices.get(sourceCustomerId) ?? [];
   }
 
   async placeOrder(order: OutboundOrder, idempotencyKey: string): Promise<{ sourceOrderId: string; number: string }> {

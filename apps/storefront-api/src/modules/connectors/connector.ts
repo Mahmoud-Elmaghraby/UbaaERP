@@ -81,6 +81,41 @@ export interface CustomerContext {
   active: boolean;
 }
 
+/** What moved a customer's balance, in the storefront's own words; anything else the source has is `other`. */
+export type StatementKind = 'opening_balance' | 'invoice' | 'credit_note' | 'payment' | 'payment_void' | 'cheque_bounced' | 'other';
+
+export interface StatementRow {
+  /** YYYY-MM-DD. */
+  date: string;
+  kind: StatementKind;
+  number: string;
+  dueDate: string | null;
+  /** Raises what the customer owes. */
+  debit: Money;
+  /** Lowers it. */
+  credit: Money;
+  balance: Money;
+}
+
+export interface CustomerStatement {
+  from: string | null;
+  to: string | null;
+  openingBalance: Money;
+  rows: StatementRow[];
+  totalDebit: Money;
+  totalCredit: Money;
+  closingBalance: Money;
+}
+
+export interface OpenInvoice {
+  number: string;
+  invoiceDate: string | null;
+  dueDate: string | null;
+  total: Money;
+  outstanding: Money;
+  overdueDays: number;
+}
+
 export interface OutboundOrderLine {
   variantSourceId: string;
   sourceUnitId: string | null;
@@ -133,6 +168,10 @@ export interface StorefrontConnector {
   searchCustomers(query: string): Promise<SourceCustomer[]>;
   /** null when the source has no such customer. */
   getCustomerContext(sourceCustomerId: string): Promise<CustomerContext | null>;
+  /** The customer's statement for a period (YYYY-MM-DD ends, both optional). */
+  getStatement(sourceCustomerId: string, period: { from?: string; to?: string }): Promise<CustomerStatement>;
+  /** Posted invoices the customer still owes on, oldest first. */
+  listOpenInvoices(sourceCustomerId: string): Promise<OpenInvoice[]>;
   placeOrder(order: OutboundOrder, idempotencyKey: string): Promise<{ sourceOrderId: string; number: string }>;
   getOrderStatus(sourceOrderId: string): Promise<SourceOrderStatus>;
   /** null when the signature does not verify. */
