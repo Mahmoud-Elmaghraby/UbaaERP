@@ -1,8 +1,9 @@
 import type { InventorySettingsDto, ProductVariantLookupDto } from '@erp-platform/contracts';
+import { normalPriceMinor } from '@erp-platform/shared-kernel';
 
 import { fromArabicKeyboard } from '../../lib/keyboard-layout';
 import { normalizeForSearch } from '../../lib/search-normalize';
-import { minorUnitsToDecimalString, multiplyMinorUnits } from '../../lib/money';
+import { minorUnitsToDecimalString } from '../../lib/money';
 
 /** The text a variant is shown as in pickers: name, plus its options when it has any. */
 export function variantDisplayName(variant: ProductVariantLookupDto): string {
@@ -161,7 +162,8 @@ export function defaultUnitId(variant: ProductVariantLookupDto | undefined, kind
 
 /**
  * Default price for a line in a given unit: the unit's own price when set,
- * else the base price × the unit's factor. Null = leave the price to the user.
+ * else the base price × the unit's factor (shared-kernel normalPriceMinor).
+ * Null = leave the price to the user.
  */
 export function unitPriceText(
   variant: ProductVariantLookupDto | undefined,
@@ -169,11 +171,6 @@ export function unitPriceText(
   kind: 'sale' | 'purchase',
   currency: string,
 ): string | null {
-  const unit = findUnit(variant, unitOfMeasureId);
-  if (!unit) return variant ? defaultPriceText(variant, kind, currency) : null;
-  const own = kind === 'sale' ? unit.salePrice : unit.purchasePrice;
-  if (own && (!currency || own.currency === currency)) return minorUnitsToDecimalString(own.amountMinorUnits);
-  const base = kind === 'sale' ? variant?.salePrice : variant?.purchasePrice;
-  if (!base || (currency && base.currency !== currency)) return null;
-  return minorUnitsToDecimalString(multiplyMinorUnits(base.amountMinorUnits, String(unit.factor)));
+  const minor = normalPriceMinor(variant, unitOfMeasureId, kind, currency);
+  return minor === null ? null : minorUnitsToDecimalString(minor);
 }
