@@ -119,7 +119,7 @@ describe('placing an order', () => {
     await http().get(`/app/v1/orders/${mine.body.id}`).set(H()).auth(bob, { type: 'bearer' }).expect(404);
     await http().post(`/app/v1/orders/${mine.body.id}/reorder`).set(H()).auth(bob, { type: 'bearer' }).expect(404);
     const bobs = await http().get('/app/v1/orders').set(H()).auth(bob, { type: 'bearer' }).expect(200);
-    expect(bobs.body.map((o: { id: string }) => o.id)).toEqual([theirs.body.id]);
+    expect(bobs.body).toEqual({ orders: [expect.objectContaining({ id: theirs.body.id })], nextCursor: null });
   });
 
   it('reorder returns a fresh quote of the same lines', async () => {
@@ -131,6 +131,24 @@ describe('placing an order', () => {
     // The placed order keeps the price the customer saw.
     const kept = await http().get(`/app/v1/orders/${order.body.id}`).set(H()).auth(alice, { type: 'bearer' }).expect(200);
     expect(kept.body.total.amountMinorUnits).toBe('66150');
+  });
+  it('lists the customer own orders newest first, a page at a time', async () => {
+    const pageOf = async (query: Record<string, string | number>) => (await http().get('/app/v1/orders').query(query).set(H()).auth(alice, { type: 'bearer' }).expect(200)).body as { orders: { id: string; createdAt: string }[]; nextCursor: string | null };
+    const all = (await pageOf({ limit: 50 })).orders;
+    expect(all.length).toBeGreaterThan(2);
+    const walked: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const p = await pageOf({ limit: 2, ...(cursor ? { cursor } : {}) });
+      expect(p.orders.length).toBeLessThanOrEqual(2);
+      walked.push(...p.orders.map((o) => o.id));
+      cursor = p.nextCursor;
+    } while (cursor);
+    expect(walked).toEqual(all.map((o) => o.id));
+    const times = all.map((o) => Date.parse(o.createdAt));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    await http().get('/app/v1/orders').query({ limit: 51 }).set(H()).auth(alice, { type: 'bearer' }).expect(400);
+    await http().get('/app/v1/orders').query({ cursor: '-1' }).set(H()).auth(alice, { type: 'bearer' }).expect(400);
   });
 });
 
@@ -149,7 +167,7 @@ describe('push to the source', () => {
     expect(await push.pushDue(tenant())).toEqual({ sent: 0, retried: 0, failed: 0 });
 
     const orders = await http().get('/app/v1/orders').set(H()).auth(alice, { type: 'bearer' }).expect(200);
-    const detail = await http().get(`/app/v1/orders/${orders.body.at(-1).id}`).set(H()).auth(alice, { type: 'bearer' }).expect(200);
+    const detail = await http().get(`/app/v1/orders/${orders.body.orders.at(-1).id}`).set(H()).auth(alice, { type: 'bearer' }).expect(200);
     expect(detail.body.status).toBe('received');
     expect(detail.body.sourceOrderNumber).toMatch(/^SO-/);
     expect(detail.body.history.map((h: { status: string }) => h.status)).toEqual(['submitted', 'received']);

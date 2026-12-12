@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { sfIdempotencyKeySchema, sfPlaceOrderSchema, sfPushStateSchema, type SfPlaceOrderInput } from '@erp-platform/contracts';
+import { sfIdempotencyKeySchema, sfOrdersPageQuerySchema, sfPlaceOrderSchema, sfPushStateSchema, type SfOrdersPageQuery, type SfPlaceOrderInput } from '@erp-platform/contracts';
 import { CustomerAuthGuard, StaffAuthGuard } from '../../../shared/auth/auth.guards';
 import { AppError } from '../../../shared/errors/app-error';
 import { CurrentCustomer, CurrentTenant, type AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
@@ -31,9 +31,10 @@ export class AppOrdersController {
     return order;
   }
 
+  /** `?cursor=&limit=`: newest first, a page at a time. */
   @Get()
-  list(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
-    return this.orders.list(tenant, customer);
+  list(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Query(new ZodValidationPipe(sfOrdersPageQuerySchema)) query: SfOrdersPageQuery) {
+    return this.orders.list(tenant, customer, query);
   }
 
   /** Declared before `:id` so the path is not read as an order id. */

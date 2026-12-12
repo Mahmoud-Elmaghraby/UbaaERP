@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { SfOpenInvoiceDto, SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto, SfSuggestedBasketDto } from '@erp-platform/contracts';
+import type { SfOpenInvoiceDto, SfOrderDto, SfOrdersPageDto, SfOrdersPageQuery, SfPlaceOrderInput, SfQuoteDto, SfSuggestedBasketDto } from '@erp-platform/contracts';
 import { Money } from '@erp-platform/shared-kernel';
 import { sql, type Kysely } from 'kysely';
 import type { StorefrontTenantDatabase } from '../../../database/tenant/kysely-client';
@@ -9,6 +9,7 @@ import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { CatalogReadService, toMoneyDto } from '../../catalog/application/catalog-read.service';
 import { CheckoutRulesService } from '../../catalog/application/checkout-rules.service';
+import { nextCursor, offsetFromCursor } from '../../catalog/domain/catalog-search';
 import { toOpenInvoiceDto } from '../../account/application/account.service';
 import { ConnectorRegistry } from '../../connectors/connector-registry';
 import { ordersInWindow, suggestBasket, type PastOrderLine } from '../domain/suggested-basket';
@@ -111,7 +112,9 @@ export class OrdersService {
     }
   }
 
-  async list(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfOrderSummaryDto[]> {
+  /** The customer's own orders, newest first, a page at a time. */
+  async list(tenant: ResolvedTenant, customer: AuthenticatedCustomer, query: SfOrdersPageQuery): Promise<SfOrdersPageDto> {
+    const offset = offsetFromCursor(query.cursor);
     const rows = await this.connections
       .getClient(tenant.schemaName)
       .selectFrom('orders as o')
@@ -121,9 +124,11 @@ export class OrdersService {
       .where('o.customer_id', '=', customer.id)
       .groupBy('o.id')
       .orderBy('o.created_at', 'desc')
-      .limit(100)
+      .orderBy('o.id', 'desc')
+      .limit(query.limit + 1)
+      .offset(offset)
       .execute();
-    return rows.map((r) => ({
+    const orders = rows.slice(0, query.limit).map((r) => ({
       id: r.id,
       number: r.number,
       status: r.status,
@@ -131,6 +136,7 @@ export class OrdersService {
       itemCount: Number(r.item_count),
       createdAt: r.created_at,
     }));
+    return { orders, nextCursor: nextCursor(offset, query.limit, rows.length) };
   }
 
   /** Another customer's order id is simply not found. */

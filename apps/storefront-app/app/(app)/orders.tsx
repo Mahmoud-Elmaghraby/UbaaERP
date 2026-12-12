@@ -1,10 +1,9 @@
-import { sfOrderSummarySchema } from '@erp-platform/contracts';
+import { sfOrdersPageSchema } from '@erp-platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Pressable, View } from 'react-native';
 import { Text } from '../../src/ui/text';
-import { z } from 'zod';
 import { api } from '../../src/api/api';
 import { formatDateTime, formatMoney } from '../../src/lib/format';
 import { STATUS_COLOR } from '../../src/orders/status';
@@ -15,7 +14,7 @@ export default function OrdersScreen() {
   const { t } = useTranslation();
   const orders = useQuery({
     queryKey: ['orders'],
-    queryFn: () => api.get('/app/v1/orders', { schema: z.array(sfOrderSummarySchema) }),
+    queryFn: () => api.get('/app/v1/orders?limit=50', { schema: sfOrdersPageSchema }).then((p) => p.orders),
   });
 
   if (orders.isPending) return <Loading />;
