@@ -130,7 +130,7 @@ describe('Integration API orders and webhooks (e2e)', () => {
     const idem = randomUUID();
     const first = await order(key, idem, body).expect(201);
     expect(first.body).toMatchObject({ externalRef: `SF-${suffix}-1`, status: 'draft', invoiced: false, total: { amountMinorUnits: String(2 * 10200 + 3 * 900), currency: 'EGP' } });
-    const audit = await db.selectFrom('audit_logs').select(['user_id', 'metadata']).where('entity_id', '=', first.body.id).where('action', '=', 'create').executeTakeFirstOrThrow();
+    const audit = await db.selectFrom('audit_logs').select(['user_id', 'metadata']).where('entity_id', '=', first.body.id).where('action', '=', 'created').executeTakeFirstOrThrow();
     expect(audit).toMatchObject({ user_id: null, metadata: { via: 'integration', externalRef: `SF-${suffix}-1` } });
     const again = await order(key, idem, body).expect(200);
     expect(again.body.id).toBe(first.body.id);

@@ -92,7 +92,7 @@ export class IntegrationOrdersService {
         .values({
           id: randomUUID(),
           user_id: null,
-          action: 'create',
+          action: 'created',
           entity_type: 'sales_order',
           entity_id: order.id,
           metadata: JSON.stringify({ via: 'integration', integrationKeyId, externalRef: input.externalRef, soNumber: order.soNumber }),
