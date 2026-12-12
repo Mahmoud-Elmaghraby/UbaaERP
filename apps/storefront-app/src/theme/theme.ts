@@ -27,9 +27,20 @@ export const theme = {
     // Amber, not the brand orange (logo only, docs/brand/README.md).
     warning: '#8A5300',
     warningBg: '#FFF4DE',
+    primarySoft: '#E7F1FB',
+    /** Orange for the one main action (the cart bar's "order now"): the owner approved it in the 2026-12-13 design. */
+    accent: '#FF8A00',
+    skeleton: '#E4E9EF',
+    onDark: '#FFFFFF',
+    onDarkMuted: 'rgba(255,255,255,0.72)',
   },
   spacing: (n: number) => n * 4,
-  radius: { sm: 6, md: 10, lg: 16 },
+  radius: { sm: 6, md: 10, lg: 16, xl: 22, pill: 999 },
+  /** Soft navy shadows (boxShadow works on iOS, Android and web with the new architecture). */
+  shadow: {
+    card: { boxShadow: '0px 2px 10px rgba(11, 45, 77, 0.07)' },
+    raised: { boxShadow: '0px -4px 18px rgba(11, 45, 77, 0.12)' },
+  },
   // Cairo (brand UI font), loaded in app/_layout.tsx; weights map to families in src/ui/text.tsx.
-  font: { regular: 'Cairo_400Regular', semibold: 'Cairo_600SemiBold', bold: 'Cairo_700Bold', size: { sm: 13, md: 15, lg: 18, xl: 22 } },
+  font: { regular: 'Cairo_400Regular', semibold: 'Cairo_600SemiBold', bold: 'Cairo_700Bold', size: { xs: 11, sm: 13, md: 15, lg: 18, xl: 22, xxl: 28 } },
 } as const;

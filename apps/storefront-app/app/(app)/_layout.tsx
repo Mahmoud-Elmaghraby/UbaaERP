@@ -1,9 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, Tabs } from 'expo-router';
-import type { ComponentProps } from 'react';
+import { useEffect, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { prefetchFirstScreens } from '../../src/startup/prefetch';
 import { useSession } from '../../src/auth/session';
 import { useCart } from '../../src/cart/cart-store';
 import { usePushNotifications } from '../../src/notifications/push';
@@ -20,12 +22,18 @@ export default function AppLayout() {
   const status = useSession((s) => s.status);
   const cartLines = useCart((s) => s.lines.length);
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   usePushNotifications(status === 'signed_in');
+  useEffect(() => {
+    if (status === 'signed_in') prefetchFirstScreens(queryClient);
+  }, [status, queryClient]);
   if (status === 'signed_out') return <Redirect href="/login" />;
 
   return (
     <Tabs
       screenOptions={{
+        // A tab out of sight does not re-render (cart and favourites changes wake only the visible one).
+        freezeOnBlur: true,
         headerStyle: { backgroundColor: theme.colors.primaryDark },
         headerTintColor: '#fff',
         headerTitleStyle: cairo('700'),

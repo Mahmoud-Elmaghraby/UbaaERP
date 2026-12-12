@@ -29,7 +29,9 @@ export default function RootLayout() {
           queries: {
             // Never retry a refusal (4xx); retry network and server errors twice.
             retry: (count, err) => count < 2 && !(err instanceof ApiError && err.status >= 400 && err.status < 500),
-            staleTime: 30_000,
+            // Tabs show what they already have at once and refresh quietly behind it.
+            staleTime: 60_000,
+            gcTime: 30 * 60_000,
           },
         },
       }),
