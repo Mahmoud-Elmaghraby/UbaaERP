@@ -17,6 +17,15 @@ const envSchema = z.object({
   STOREFRONT_PUSH_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
   /** AES-256-GCM key (32 bytes, base64) for clients' connector settings; needed once a client is connected. */
   STOREFRONT_SECRETS_KEY: z.string().optional(),
+  /**
+   * Browser origins allowed to call the API, comma-separated. Empty = no CORS: the native app and the panel (same
+   * origin) don't need it; it is for the customer app's web build in development (http://localhost:8081).
+   */
+  STOREFRONT_CORS_ORIGINS: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(',').map((o) => o.trim()).filter(Boolean))
+    .pipe(z.array(z.url())),
 });
 export type StorefrontEnv = z.infer<typeof envSchema>;
 

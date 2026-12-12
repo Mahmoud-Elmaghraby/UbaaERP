@@ -14,7 +14,17 @@ describe('validateEnv', () => {
       STOREFRONT_AUTH_THROTTLE_LIMIT: 20,
       STOREFRONT_SYNC_INTERVAL_SECONDS: 900,
       STOREFRONT_PUSH_INTERVAL_SECONDS: 5,
+      STOREFRONT_CORS_ORIGINS: [],
     });
+  });
+
+  it('splits the CORS origins and rejects one that is not a URL', () => {
+    const base = { STOREFRONT_DATABASE_URL: 'postgresql://u:p@localhost/s', STOREFRONT_JWT_SECRET: SECRET };
+    expect(validateEnv({ ...base, STOREFRONT_CORS_ORIGINS: 'http://localhost:8081, http://127.0.0.1:8081' }).STOREFRONT_CORS_ORIGINS).toEqual([
+      'http://localhost:8081',
+      'http://127.0.0.1:8081',
+    ]);
+    expect(() => validateEnv({ ...base, STOREFRONT_CORS_ORIGINS: 'localhost' })).toThrow(/STOREFRONT_CORS_ORIGINS/);
   });
 
   it('lists every problem at once', () => {
