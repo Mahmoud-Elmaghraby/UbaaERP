@@ -3,6 +3,7 @@ import {
   sfItemOverrideSchema,
   sfQuoteRequestSchema,
   type SfItemOverrideInput,
+  type SfPanelItemDto,
   type SfQuoteRequest,
   type SfSourceCustomerDto,
 } from '@erp-platform/contracts';
@@ -56,6 +57,35 @@ export class PanelCatalogController {
   @Get('catalog/sync-runs')
   runs(@CurrentTenant() tenant: ResolvedTenant) {
     return this.sync.recentRuns(tenant);
+  }
+
+  /** Every synced item with the panel's override, for hiding, featuring and photos. Optional name filter. */
+  @Get('catalog/items')
+  async items(@CurrentTenant() tenant: ResolvedTenant, @Query('q') q?: string): Promise<SfPanelItemDto[]> {
+    let query = this.connections
+      .getClient(tenant.schemaName)
+      .selectFrom('catalog_items as i')
+      .leftJoin('item_overrides as o', 'o.item_id', 'i.id')
+      .leftJoin('catalog_categories as c', 'c.source_id', 'i.category_source_id')
+      .select([
+        'i.id',
+        'i.name',
+        'c.name as categoryName',
+        'i.active',
+        'i.image_url as sourceImageUrl',
+        'i.description as sourceDescription',
+        'o.hidden',
+        'o.featured',
+        'o.sort',
+        'o.description',
+        'o.image_url as imageUrl',
+      ])
+      .orderBy('i.name')
+      .limit(1000);
+    const term = (q ?? '').trim();
+    if (term) query = query.where('i.name', 'ilike', `%${term.replace(/[%_\\]/g, (ch) => `\\${ch}`)}%`);
+    const rows = await query.execute();
+    return rows.map((r) => ({ ...r, hidden: r.hidden ?? false, featured: r.featured ?? false, sort: r.sort ?? null, description: r.description ?? null, imageUrl: r.imageUrl ?? null }));
   }
 
   @Put('catalog/items/:id/override')

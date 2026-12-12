@@ -1,0 +1,169 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens — نظام التصميم (claude/ui-redesign-plan.md).
+ *
+ * كل ألوان الهوية (primary / ring / accent / sidebar-accent / brand-*) مشتقة
+ * من لون أساسي واحد. القيم هنا هي الافتراضية (كحلي Ubaa #0B2D4D، ومعه الأزرق
+ * #0F77C8 للتظليل وللوضع الداكن — docs/brand/README.md) فقط حتى لا
+ * يظهر وميض قبل تحميل JS؛ ThemeProvider (apps/web/src/app/theme) يعيد
+ * حسابها وقت التشغيل من لون الهوية المختار، فتغيير لون واحد يعيد تلوين
+ * النظام كله. الألوان المحايدة رمادية باردة ثابتة لا تتغير مع الهوية.
+ */
+@layer base {
+  :root {
+    --background: 220 14% 97%;
+    --foreground: 211 28% 13%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 211 28% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 211 28% 13%;
+
+    /* الهوية — يعاد حسابها من ThemeProvider */
+    --primary: 209 75% 17%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 209 75% 17%;
+    --accent: 208 66% 94%;
+    --accent-foreground: 209 76% 13%;
+    --brand-50: 210 15% 95%;
+    --brand-100: 207 15% 88%;
+    --brand-200: 210 16% 75%;
+    --brand-300: 209 16% 59%;
+    --brand-400: 209 26% 38%;
+    --brand-500: 209 75% 17%;
+    --brand-600: 209 74% 15%;
+    --brand-700: 209 75% 12%;
+    --brand-800: 208 75% 9%;
+    --brand-900: 209 76% 6%;
+
+    /* محايد */
+    --secondary: 216 15% 94%;
+    --secondary-foreground: 216 14% 24%;
+    --muted: 216 15% 94%;
+    --muted-foreground: 215 9% 46%;
+    --subtle: 220 14% 98%;
+    --border: 214 12% 90%;
+    --input: 216 11% 85%;
+
+    /* حالات */
+    --destructive: 4 76% 40%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 60% 25%;
+    --success-soft: 138 40% 94%;
+    --warning: 30 86% 30%;
+    --warning-soft: 38 83% 94%;
+    --info: 219 70% 39%;
+    --info-soft: 218 67% 95%;
+    --danger: 4 76% 40%;
+    --danger-soft: 5 82% 95%;
+
+    --radius: 0.5rem;
+
+    /* اللون التاني للهوية (برتقالي Ubaa) — ثابت مش مشتق من لون الهوية، وبيتستخدم بالقليل */
+    --highlight: 33 100% 50%;
+    --highlight-foreground: 209 75% 12%;
+
+    /* الشريط الجانبي — سطح الهوية الكبير: نسخة غامقة من لون الهوية بنص فاتح (يعاد حسابه من ThemeProvider) */
+    --sidebar-background: 209 75% 17%;
+    --sidebar-foreground: 210 15% 95%;
+    --sidebar-muted-foreground: 210 16% 75%;
+    --sidebar-accent: 209 40% 28%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 209 42% 27%;
+
+    /* كثافة الجداول — يغيّرها data-density على <html> */
+    --row-h: 3rem;
+    --cell-px: 1rem;
+  }
+
+  :root[data-density='compact'] {
+    --row-h: 2.25rem;
+    --cell-px: 0.75rem;
+  }
+
+  .dark {
+    --background: 216 20% 8%;
+    --foreground: 214 20% 92%;
+
+    --card: 216 18% 11%;
+    --card-foreground: 214 20% 92%;
+    --popover: 216 18% 12%;
+    --popover-foreground: 214 20% 92%;
+
+    --primary: 206 63% 60%;
+    --primary-foreground: 206 86% 8%;
+    --ring: 206 63% 60%;
+    --accent: 209 60% 16%;
+    --accent-foreground: 206 62% 74%;
+
+    --secondary: 216 15% 16%;
+    --secondary-foreground: 214 20% 88%;
+    --muted: 216 15% 16%;
+    --muted-foreground: 215 12% 62%;
+    --subtle: 216 18% 10%;
+    --border: 216 14% 20%;
+    --input: 216 14% 26%;
+
+    --destructive: 4 70% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 50% 55%;
+    --success-soft: 142 30% 15%;
+    --warning: 35 85% 60%;
+    --warning-soft: 35 40% 15%;
+    --info: 217 80% 68%;
+    --info-soft: 218 40% 17%;
+    --danger: 4 75% 65%;
+    --danger-soft: 4 40% 17%;
+
+    --sidebar-background: 211 57% 13%;
+    --sidebar-foreground: 210 8% 95%;
+    --sidebar-muted-foreground: 213 8% 74%;
+    --sidebar-accent: 211 27% 24%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 210 27% 23%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-background text-sm text-foreground;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-semibold tracking-tight;
+    line-height: 1.35;
+  }
+
+  /* المبالغ والأرقام في الجداول تصطف عموديًا */
+  td,
+  th,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: hsl(var(--brand-200));
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+}

@@ -137,3 +137,20 @@ export const sfConnectorStatusSchema = z.object({
     .nullable(),
 });
 export type SfConnectorStatus = z.infer<typeof sfConnectorStatusSchema>;
+
+/** An item as staff see it in the panel: the synced data and the panel's own override. */
+export const sfPanelItemSchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  categoryName: z.string().nullable(),
+  /** From the source; inactive items are never shown in the app. */
+  active: z.boolean(),
+  sourceImageUrl: z.string().nullable(),
+  sourceDescription: z.string().nullable(),
+  hidden: z.boolean(),
+  featured: z.boolean(),
+  sort: z.number().int().nullable(),
+  description: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+});
+export type SfPanelItemDto = z.infer<typeof sfPanelItemSchema>;

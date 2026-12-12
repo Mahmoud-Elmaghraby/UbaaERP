@@ -143,6 +143,13 @@ describe('catalogue', () => {
     // The override survives a sync.
     await syncNow();
     expect((await catalog(plain)).items.map((i) => i.name)).toEqual(['Bar']);
+    // The panel still lists every item, with its override.
+    const panel = (await http().get('/panel/v1/catalog/items').set(H()).auth(staffToken, { type: 'bearer' }).expect(200)).body as { name: string; hidden: boolean; featured: boolean; description: string | null }[];
+    expect(panel.map((i) => i.name)).toEqual(['Bar', 'Juice', 'Unpriced']);
+    expect(panel.find((i) => i.name === 'Juice')).toMatchObject({ hidden: true, featured: false });
+    expect(panel.find((i) => i.name === 'Bar')).toMatchObject({ hidden: false, featured: true, description: 'Best seller' });
+    const searched = (await http().get('/panel/v1/catalog/items?q=jui').set(H()).auth(staffToken, { type: 'bearer' }).expect(200)).body as { name: string }[];
+    expect(searched.map((i) => i.name)).toEqual(['Juice']);
     await http().put(`/panel/v1/catalog/items/${mango.id}/override`).set(H()).auth(staffToken, { type: 'bearer' }).send({ hidden: false }).expect(200);
   });
 });
