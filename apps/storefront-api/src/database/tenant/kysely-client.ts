@@ -121,6 +121,8 @@ export interface CustomerSessionsTable {
   last_seen_at: Generated<Date>;
   expires_at: Date;
   revoked_at: Date | null;
+  /** 0002: the hash this session's last rotation replaced (replay detection). */
+  previous_refresh_hash: string | null;
 }
 
 export type OrderStatus =
@@ -197,6 +199,20 @@ export interface SyncRunsTable {
   error: string | null;
 }
 
+// ---- 0002_staff_and_session_rotation ----
+
+export interface StaffUsersTable {
+  id: Generated<string>;
+  email: string;
+  name: string;
+  password_hash: string;
+  active: Generated<boolean>;
+  failed_logins: Generated<number>;
+  locked_until: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface StorefrontTenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   branches: BranchesTable;
@@ -213,6 +229,7 @@ export interface StorefrontTenantDatabase {
   order_status_history: OrderStatusHistoryTable;
   webhook_inbox: WebhookInboxTable;
   sync_runs: SyncRunsTable;
+  staff_users: StaffUsersTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;

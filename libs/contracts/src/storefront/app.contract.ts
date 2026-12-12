@@ -34,9 +34,11 @@ export const sfSignupSchema = z.object({
   shopName: z.string().trim().min(2).max(160),
   phone: sfPhoneSchema,
   password: sfPasswordSchema,
-  deviceId: z.string().min(8).max(128),
 });
 export type SfSignupInput = z.infer<typeof sfSignupSchema>;
+
+/** A sign-up gets no session: the account waits for staff to approve and link it (owner 2026-12-11). */
+export const sfSignupResultSchema = z.object({ status: z.literal('pending_approval') });
 
 export const sfLoginSchema = z.object({
   phone: sfPhoneSchema,

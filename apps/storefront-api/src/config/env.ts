@@ -4,6 +4,13 @@ import { z } from 'zod';
 const envSchema = z.object({
   STOREFRONT_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres connection string'),
   STOREFRONT_PORT: z.coerce.number().int().min(1).max(65535).default(3100),
+  /** Signs the storefront's own tokens (customers + panel staff). Never the ERP's JWT_ACCESS_SECRET. */
+  STOREFRONT_JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  STOREFRONT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  STOREFRONT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(60),
+  STOREFRONT_STAFF_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(28800),
+  /** Requests per minute per client IP on each sign-in route (brute force is also capped by the account lockout). */
+  STOREFRONT_AUTH_THROTTLE_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
 });
 export type StorefrontEnv = z.infer<typeof envSchema>;
 
