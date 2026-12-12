@@ -174,5 +174,7 @@ import { InventoryLedgerChecks } from './infrastructure/inventory-ledger-checks'
     DeliveryStockListener,
     SalesReturnStockListener,
   ],
+  // Read by the integration API (modules/integrations) for catalogue image URLs.
+  exports: [ProductImagesService],
 })
 export class InventoryModule {}

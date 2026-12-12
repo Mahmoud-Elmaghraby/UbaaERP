@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { partyStatementQuerySchema, partyStatementSchema } from '../statements/party-statement.contract';
 
 /**
  * The ERP's integration API v1 (docs/product/storefront-phase1-plan.md §4): what the storefront's Ubaa connector
@@ -32,6 +33,7 @@ export const integrationCategorySchema = z.object({
   id: z.guid(),
   parentId: z.guid().nullable(),
   name: z.string(),
+  active: z.boolean(),
   updatedAt: z.coerce.date(),
 });
 
@@ -81,8 +83,18 @@ export const integrationPriceSchema = z.object({
   price: moneySchema,
 });
 
+/** `price-lists/default/prices` = the tenant's normal prices (no list). */
+export const INTEGRATION_DEFAULT_PRICE_LIST = 'default';
+
+/**
+ * Every variant × unit of one list, priced by the ERP's own rules (shared-kernel buildPricer) at the base quantity,
+ * so quantity breaks above it are not in the feed. Always the full list (paged): a price depends on the list, its
+ * category rules and the item and unit prices, so there is no cheap delta.
+ */
 export const integrationPricePageSchema = z.object({
-  priceListId: z.guid(),
+  /** null = the tenant's normal prices. */
+  priceListId: z.guid().nullable(),
+  currency: z.string(),
   prices: z.array(integrationPriceSchema),
   nextCursor: z.string().nullable(),
 });
@@ -104,6 +116,13 @@ export const integrationCustomerSummarySchema = z.object({
 });
 export type IntegrationCustomerSummaryDto = z.infer<typeof integrationCustomerSummarySchema>;
 
+export const integrationCustomerSearchQuerySchema = z.object({
+  /** Name, code or phone (part of it). */
+  q: z.string().trim().min(1).max(100),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type IntegrationCustomerSearchQuery = z.infer<typeof integrationCustomerSearchQuerySchema>;
+
 export const integrationCustomerContextSchema = z.object({
   customerId: z.guid(),
   name: z.string(),
@@ -117,6 +136,25 @@ export const integrationCustomerContextSchema = z.object({
   active: z.boolean(),
 });
 export type IntegrationCustomerContextDto = z.infer<typeof integrationCustomerContextSchema>;
+
+/** A customer's statement: the ERP's own party statement, in the customer's currency unless asked. */
+export const integrationStatementQuerySchema = partyStatementQuerySchema;
+export type IntegrationStatementQuery = z.infer<typeof integrationStatementQuerySchema>;
+export const integrationStatementSchema = partyStatementSchema;
+export type IntegrationStatementDto = z.infer<typeof integrationStatementSchema>;
+
+/** A posted invoice the customer still owes on. */
+export const integrationOpenInvoiceSchema = z.object({
+  id: z.guid(),
+  number: z.string(),
+  invoiceDate: z.string().nullable(),
+  dueDate: z.string().nullable(),
+  total: moneySchema,
+  outstanding: moneySchema,
+  /** Days past due (0 = not due yet). */
+  overdueDays: z.number().int(),
+});
+export type IntegrationOpenInvoiceDto = z.infer<typeof integrationOpenInvoiceSchema>;
 
 export const integrationCreateSalesOrderSchema = z.object({
   customerId: z.guid(),

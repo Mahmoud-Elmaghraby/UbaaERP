@@ -1,5 +1,6 @@
 import { PriceListsController, PurchasePriceListsController } from './presentation/price-lists.controller';
 import { PriceListsService } from './application/services/price-lists.service';
+import { SalePricingService } from './application/services/sale-pricing.service';
 import { SalesChannelsController } from './presentation/sales-channels.controller';
 import { CustomerGroupsController } from './presentation/customer-groups.controller';
 import { CustomerGroupsService } from './application/services/customer-groups.service';
@@ -264,6 +265,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     CommissionMovements,
     SalesAnalysisService,
     PriceListsService,
+    SalePricingService,
     ChannelSettlementsService,
     CustomerLedgerSource,
     SalesRegisterService,
@@ -317,5 +319,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesInvoiceInstallmentsService,
     SalesEventPublisher,
   ],
+  // Read by the integration API (modules/integrations): same prices as the web.
+  exports: [SalePricingService, CustomerLedgerSource, SalesRegisterService],
 })
 export class SalesModule {}
