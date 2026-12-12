@@ -2,6 +2,7 @@
 export const ar = {
   app: {
     retry: 'حاول تاني',
+    cancel: 'إلغاء',
     loading: 'جاري التحميل...',
   },
   currency: { EGP: 'ج.م' },
@@ -24,6 +25,17 @@ export const ar = {
     invalidPhone: 'رقم الموبايل مش صحيح.',
     passwordTooShort: 'كلمة السر لازم تكون 8 حروف على الأقل.',
     codeTooShort: 'الكود مش صحيح.',
+    noAccount: 'أول مرة تتعامل مع المحل؟',
+    signupLink: 'اعمل حساب جديد',
+    signupTitle: 'حساب جديد',
+    signupHint: 'اكتب بياناتك، والمحل هيراجع طلبك ويفعّل حسابك.',
+    name: 'اسمك',
+    shopName: 'اسم المحل',
+    signup: 'ابعت الطلب',
+    nameRequired: 'اكتب اسمك.',
+    shopRequired: 'اكتب اسم المحل.',
+    pendingTitle: 'طلبك تحت المراجعة',
+    pendingBody: 'المحل هيراجع بياناتك ويفعّل حسابك. أول ما يتفعّل تقدر تدخل برقم موبايلك وكلمة السر.',
   },
   tabs: { catalog: 'الأصناف', cart: 'السلة', orders: 'طلباتي', account: 'حسابي' },
   catalog: {
@@ -51,6 +63,12 @@ export const ar = {
   orders: {
     empty: 'لسه ما عملتش طلبات.',
     items: '{{count}} صنف',
+    reorder: 'اطلب تاني نفس الطلب',
+    replaceCart: 'السلة فيها أصناف. عايز تبدّلها بأصناف الطلب ده؟',
+    replace: 'بدّل',
+    someUnavailable: '{{count}} صنف من الطلب مش متاح دلوقتي واتشال.',
+    sourceNumber: 'رقمه عند المحل: {{number}}',
+    notes: 'ملاحظاتك: {{notes}}',
     status: {
       submitted: 'اتبعت',
       received: 'وصل للمحل',
@@ -82,6 +100,8 @@ export const ar = {
     invalid_invite: 'رقم الموبايل أو كود الدعوة غلط.',
     invite_expired: 'كود الدعوة انتهى. اطلب كود جديد من المحل.',
     branch_unavailable: 'الفرع بتاعك مش متاح دلوقتي. كلّم المحل.',
+    phone_taken: 'الرقم ده عليه حساب بالفعل. سجّل دخول أو كلّم المحل.',
+    order_not_found: 'الطلب ده مش موجود.',
     http_429: 'محاولات كتير. استنى دقيقة وحاول تاني.',
     generic: 'حصلت مشكلة. حاول تاني.',
   },

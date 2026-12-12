@@ -46,6 +46,10 @@ export default function LoginScreen() {
             <Link href="/invite" style={{ color: theme.colors.primary, fontWeight: '700', fontSize: theme.font.size.md }}>
               {t('auth.acceptInvite')}
             </Link>
+            <Text style={[styles.muted, { marginTop: theme.spacing(3) }]}>{t('auth.noAccount')}</Text>
+            <Link href="/signup" style={{ color: theme.colors.primary, fontWeight: '700', fontSize: theme.font.size.md }}>
+              {t('auth.signupLink')}
+            </Link>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

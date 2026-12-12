@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { api } from '../../src/api/api';
 import { ApiError } from '../../src/api/api-error';
 import { lineKey, toRequestLines } from '../../src/cart/cart-logic';
@@ -11,6 +11,7 @@ import { useCart } from '../../src/cart/cart-store';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
 import { Button, Centered, ErrorText, Stepper, styles } from '../../src/ui/components';
+import { notify } from '../../src/ui/confirm';
 
 export default function CartScreen() {
   const { t } = useTranslation();
@@ -40,9 +41,7 @@ export default function CartScreen() {
       setNotes('');
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
-      const msg = t('cart.placed', { number: order.number });
-      if (Platform.OS === 'web') globalThis.alert?.(msg);
-      else Alert.alert(msg);
+      notify(t('cart.placed', { number: order.number }));
       router.navigate('/orders');
     },
     onError: (err) => {
