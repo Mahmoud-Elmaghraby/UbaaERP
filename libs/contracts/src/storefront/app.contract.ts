@@ -104,6 +104,34 @@ export const sfCatalogSchema = z.object({
 });
 export type SfCatalogDto = z.infer<typeof sfCatalogSchema>;
 
+/**
+ * GET /app/v1/catalog/items: one page of the customer's catalogue, filtered and searched on the server (the app never
+ * loads the whole catalogue). `q` matches every word in the name (Arabic-tolerant), or a barcode / SKU exactly.
+ */
+export const sfCatalogPageQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  categoryId: z.guid().optional(),
+  favourites: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  /** Opaque: the `nextCursor` of the previous page. */
+  cursor: z.string().regex(/^\d{1,6}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(60).default(30),
+});
+export type SfCatalogPageQuery = z.infer<typeof sfCatalogPageQuerySchema>;
+
+export const sfCatalogPageSchema = z.object({
+  items: z.array(sfItemSchema),
+  /** null = this was the last page. */
+  nextCursor: z.string().nullable(),
+});
+export type SfCatalogPageDto = z.infer<typeof sfCatalogPageSchema>;
+
+/** GET /app/v1/catalog/categories: the active categories, and when the catalogue was last synced. */
+export const sfCategoriesSchema = sfCatalogSchema.pick({ categories: true, syncedAt: true });
+export type SfCategoriesDto = z.infer<typeof sfCategoriesSchema>;
+
 // ---- Cart quote and orders ----
 
 /** One sellable entry is an item variant; units belong to the item, prices to the variant + unit. */
@@ -209,6 +237,15 @@ export const sfOrderSchema = sfOrderSummarySchema.extend({
   history: z.array(z.object({ status: sfOrderStatusSchema, at: z.coerce.date() })),
 });
 export type SfOrderDto = z.infer<typeof sfOrderSchema>;
+
+/** GET /app/v1/orders?cursor=: newest first, a page at a time. */
+export const sfOrdersPageQuerySchema = z.object({
+  cursor: z.string().regex(/^\d{1,6}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type SfOrdersPageQuery = z.infer<typeof sfOrdersPageQuerySchema>;
+export const sfOrdersPageSchema = z.object({ orders: z.array(sfOrderSummarySchema), nextCursor: z.string().nullable() });
+export type SfOrdersPageDto = z.infer<typeof sfOrdersPageSchema>;
 
 // ---- Favourites and the suggested basket (tier A5) ----
 

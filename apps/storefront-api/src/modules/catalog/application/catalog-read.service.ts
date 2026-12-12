@@ -1,15 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import type { MoneyDto, SfCatalogDto, SfItemDto, SfQuoteDto, SfQuoteRequest } from '@erp-platform/contracts';
+import type { MoneyDto, SfCatalogDto, SfCatalogPageDto, SfCatalogPageQuery, SfCategoriesDto, SfItemDto, SfQuoteDto, SfQuoteRequest } from '@erp-platform/contracts';
 import { Money } from '@erp-platform/shared-kernel';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { DEFAULT_PRICE_LIST_REF, type StorefrontTenantDatabase } from '../../../database/tenant/kysely-client';
 import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
 import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-connection-manager';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { CheckoutRulesService } from './checkout-rules.service';
+import { foldSql, nextCursor, offsetFromCursor, searchPatterns } from '../domain/catalog-search';
 import { candidateKey, priceCart, type CartPricing, type PricedUnitCandidate } from '../domain/cart-pricing';
 
 type Db = Kysely<StorefrontTenantDatabase>;
+type ItemRow = {
+  item_id: string;
+  item_name: string;
+  category_source_id: string | null;
+  description: string | null;
+  image_url: string | null;
+  variant_id: string;
+  variant_name: string;
+  featured: boolean | null;
+  sort: number | null;
+  o_description: string | null;
+  o_image_url: string | null;
+};
 
 export const toMoneyDto = (m: Money): MoneyDto => ({ amountMinorUnits: m.toMinorUnits().toString(), currency: m.currency });
 
@@ -27,11 +41,99 @@ export class CatalogReadService {
 
   async catalog(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfCatalogDto> {
     const db = this.connections.getClient(tenant.schemaName);
+    const { categories, syncedAt } = await this.categories(tenant);
+    const rows = await this.itemRows(db).execute();
+    const items = await this.toItems(db, customer, rows, await this.categoryIdsBySource(db));
+    items.sort((a, b) => Number(b.featured) - Number(a.featured) || (a.sort ?? 1e9) - (b.sort ?? 1e9) || a.name.localeCompare(b.name, 'ar'));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    return { categories, items: items.map(({ sort, ...item }) => item), syncedAt };
+  }
+
+  /**
+   * One page of the catalogue (the app pages it instead of loading it all): only what this customer can buy, filtered
+   * by category (with its sub-categories), favourites and a search on name, barcode or SKU, in the shop's order.
+   */
+  async page(tenant: ResolvedTenant, customer: AuthenticatedCustomer, query: SfCatalogPageQuery): Promise<SfCatalogPageDto> {
+    const db = this.connections.getClient(tenant.schemaName);
+    const offset = offsetFromCursor(query.cursor);
+    const lists = this.priceLists(customer);
+    let q = this.itemRows(db).where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('price_cache as p')
+          .innerJoin('catalog_units as pu', (j) => j.onRef('pu.item_id', '=', 'i.id').on('pu.active', '=', true).on(sql<boolean>`p.source_unit_id is not distinct from pu.source_unit_id`))
+          .select(sql<number>`1`.as('one'))
+          .whereRef('p.variant_id', '=', 'v.id')
+          .where('p.price_list_ref', 'in', lists),
+      ),
+    );
+
+    if (query.categoryId) {
+      const categories = await db.selectFrom('catalog_categories').select(['id', 'source_id', 'parent_source_id']).where('active', '=', true).execute();
+      const root = categories.find((c) => c.id === query.categoryId);
+      if (!root) return { items: [], nextCursor: null };
+      const sources = new Set([root.source_id]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const c of categories) {
+          if (c.parent_source_id && sources.has(c.parent_source_id) && !sources.has(c.source_id)) {
+            sources.add(c.source_id);
+            grew = true;
+          }
+        }
+      }
+      q = q.where('i.category_source_id', 'in', [...sources]);
+    }
+    if (query.favourites) {
+      q = q.innerJoin('customer_favourites as f', (j) => j.onRef('f.variant_id', '=', 'v.id').on('f.customer_id', '=', customer.id));
+    }
+    const patterns = searchPatterns(query.q);
+    if (patterns.length > 0) {
+      const raw = query.q!.trim();
+      const folded = sql.raw(foldSql(`i.name || ' ' || v.name`));
+      q = q.where((eb) =>
+        eb.or([
+          eb.and(patterns.map((p) => sql<boolean>`${folded} like ${p} escape '\\'`)),
+          eb('v.barcode', '=', raw),
+          eb(sql<string>`lower(v.sku)`, '=', raw.toLowerCase()),
+        ]),
+      );
+    }
+
+    const rows = await q
+      .orderBy(sql`coalesce(o.featured, false)`, 'desc')
+      .orderBy(sql`o.sort asc nulls last`)
+      .orderBy('i.name')
+      .orderBy('v.name')
+      .orderBy('v.id')
+      .limit(query.limit + 1)
+      .offset(offset)
+      .execute();
+    const items = await this.toItems(db, customer, rows.slice(0, query.limit), await this.categoryIdsBySource(db));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    return { items: items.map(({ sort, ...item }) => item), nextCursor: nextCursor(offset, query.limit, rows.length) };
+  }
+
+  /** The active categories (the app's tiles and chips), and when the catalogue was last synced. */
+  async categories(tenant: ResolvedTenant): Promise<SfCategoriesDto> {
+    const db = this.connections.getClient(tenant.schemaName);
     const categories = await db.selectFrom('catalog_categories').selectAll().where('active', '=', true).orderBy('sort').orderBy('name').execute();
     const categoryIds = new Map(categories.map((c) => [c.source_id, c.id]));
-    const candidates = await this.candidates(db, customer);
+    const lastSync = await db.selectFrom('sync_runs').select('finished_at').where('kind', '=', 'catalog').where('error', 'is', null).orderBy('started_at', 'desc').executeTakeFirst();
+    return {
+      categories: categories.map((c) => ({
+        id: c.id,
+        parentId: c.parent_source_id ? (categoryIds.get(c.parent_source_id) ?? null) : null,
+        name: c.name,
+        sort: c.sort,
+      })),
+      syncedAt: lastSync?.finished_at ?? null,
+    };
+  }
 
-    const rows = await db
+  /** Active variants of active items the shop has not hidden. */
+  private itemRows(db: Db) {
+    return db
       .selectFrom('catalog_items as i')
       .innerJoin('catalog_variants as v', 'v.item_id', 'i.id')
       .leftJoin('item_overrides as o', 'o.item_id', 'i.id')
@@ -50,12 +152,24 @@ export class CatalogReadService {
       ])
       .where('i.active', '=', true)
       .where('v.active', '=', true)
-      .where((eb) => eb.or([eb('o.hidden', 'is', null), eb('o.hidden', '=', false)]))
-      .execute();
-    const variantsPerItem = new Map<string, number>();
-    for (const r of rows) variantsPerItem.set(r.item_id, (variantsPerItem.get(r.item_id) ?? 0) + 1);
+      .where((eb) => eb.or([eb('o.hidden', 'is', null), eb('o.hidden', '=', false)]));
+  }
 
-    const units = await db.selectFrom('catalog_units').select(['id', 'item_id', 'name', 'factor', 'is_default']).where('active', '=', true).orderBy('factor').execute();
+  private async categoryIdsBySource(db: Db): Promise<Map<string, string>> {
+    const rows = await db.selectFrom('catalog_categories').select(['id', 'source_id']).where('active', '=', true).execute();
+    return new Map(rows.map((c) => [c.source_id, c.id]));
+  }
+
+  /** The customer's view of some item rows: their units with this customer's prices; rows with nothing to buy are dropped. */
+  private async toItems(db: Db, customer: AuthenticatedCustomer, rows: ItemRow[], categoryIds: Map<string, string>): Promise<(SfItemDto & { sort: number | null })[]> {
+    if (rows.length === 0) return [];
+    const itemIds = [...new Set(rows.map((r) => r.item_id))];
+    const [candidates, units, variantCounts] = await Promise.all([
+      this.candidates(db, customer, [...new Set(rows.map((r) => r.variant_id))]),
+      db.selectFrom('catalog_units').select(['id', 'item_id', 'name', 'factor', 'is_default']).where('active', '=', true).where('item_id', 'in', itemIds).orderBy('factor').execute(),
+      db.selectFrom('catalog_variants').select(['item_id', (eb) => eb.fn.countAll<string>().as('n')]).where('active', '=', true).where('item_id', 'in', itemIds).groupBy('item_id').execute(),
+    ]);
+    const variantsPerItem = new Map(variantCounts.map((c) => [c.item_id, Number(c.n)]));
     const unitsByItem = new Map<string, typeof units>();
     for (const u of units) unitsByItem.set(u.item_id, [...(unitsByItem.get(u.item_id) ?? []), u]);
 
@@ -79,20 +193,11 @@ export class CatalogReadService {
         sort: r.sort ?? null,
       });
     }
-    items.sort((a, b) => Number(b.featured) - Number(a.featured) || (a.sort ?? 1e9) - (b.sort ?? 1e9) || a.name.localeCompare(b.name, 'ar'));
+    return items;
+  }
 
-    const lastSync = await db.selectFrom('sync_runs').select('finished_at').where('kind', '=', 'catalog').where('error', 'is', null).orderBy('started_at', 'desc').executeTakeFirst();
-    return {
-      categories: categories.map((c) => ({
-        id: c.id,
-        parentId: c.parent_source_id ? (categoryIds.get(c.parent_source_id) ?? null) : null,
-        name: c.name,
-        sort: c.sort,
-      })),
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      items: items.map(({ sort, ...item }) => item),
-      syncedAt: lastSync?.finished_at ?? null,
-    };
+  private priceLists(customer: AuthenticatedCustomer): string[] {
+    return [...new Set([customer.priceListRef, DEFAULT_PRICE_LIST_REF].filter((r): r is string => r !== null))];
   }
 
   async quote(tenant: ResolvedTenant, customer: AuthenticatedCustomer, request: SfQuoteRequest): Promise<SfQuoteDto> {
@@ -141,7 +246,7 @@ export class CatalogReadService {
     const rows = await q.execute();
     if (rows.length === 0) return new Map();
 
-    const lists = [...new Set([customer.priceListRef, DEFAULT_PRICE_LIST_REF].filter((r): r is string => r !== null))];
+    const lists = this.priceLists(customer);
     let pq = db.selectFrom('price_cache').select(['price_list_ref', 'variant_id', 'source_unit_id', 'amount_minor', 'currency']).where('price_list_ref', 'in', lists);
     if (variantIds) pq = pq.where('variant_id', 'in', variantIds);
     const prices = new Map<string, Money>();

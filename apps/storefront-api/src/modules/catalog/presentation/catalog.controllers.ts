@@ -1,7 +1,9 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
+  sfCatalogPageQuerySchema,
   sfItemOverrideSchema,
   sfQuoteRequestSchema,
+  type SfCatalogPageQuery,
   type SfItemOverrideInput,
   type SfPanelItemDto,
   type SfQuoteRequest,
@@ -19,7 +21,7 @@ import { CatalogReadService } from '../application/catalog-read.service';
 import { CatalogSyncService } from '../application/catalog-sync.service';
 import { FavouritesService } from '../application/favourites.service';
 
-/** `/app/v1`: the catalogue with the customer's own prices, and a cart quote (plan §5). */
+/** `/app/v1`: the catalogue with the customer's own prices (whole, or a page at a time), and a cart quote (plan §5). */
 @Controller('app/v1')
 @UseGuards(CustomerAuthGuard)
 export class AppCatalogController {
@@ -28,6 +30,17 @@ export class AppCatalogController {
   @Get('catalog')
   get(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
     return this.catalog.catalog(tenant, customer);
+  }
+
+  /** One page of the catalogue: `?q=&categoryId=&favourites=true&cursor=&limit=`. */
+  @Get('catalog/items')
+  items(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Query(new ZodValidationPipe(sfCatalogPageQuerySchema)) query: SfCatalogPageQuery) {
+    return this.catalog.page(tenant, customer, query);
+  }
+
+  @Get('catalog/categories')
+  categories(@CurrentTenant() tenant: ResolvedTenant) {
+    return this.catalog.categories(tenant);
   }
 
   @Post('orders/quote')
