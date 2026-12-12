@@ -61,3 +61,37 @@ export const sfPanelCustomerSchema = z.object({
   createdAt: z.coerce.date(),
 });
 export type SfPanelCustomerDto = z.infer<typeof sfPanelCustomerSchema>;
+
+// ---- Catalogue (panel) ----
+
+/** Panel-owned presentation of an item; a sync never overwrites it. Omitted fields stay as they are. */
+export const sfItemOverrideSchema = z
+  .object({
+    hidden: z.boolean(),
+    featured: z.boolean(),
+    sort: z.number().int().min(0).max(1_000_000).nullable(),
+    description: z.string().trim().max(4000).nullable(),
+    imageUrl: z.url().max(2000).nullable(),
+  })
+  .partial();
+export type SfItemOverrideInput = z.infer<typeof sfItemOverrideSchema>;
+
+export const sfSyncRunSchema = z.object({
+  id: z.guid(),
+  kind: z.enum(['catalog', 'prices', 'branches']),
+  startedAt: z.coerce.date(),
+  finishedAt: z.coerce.date().nullable(),
+  counts: z.record(z.string(), z.number()).nullable(),
+  error: z.string().nullable(),
+});
+export type SfSyncRunDto = z.infer<typeof sfSyncRunSchema>;
+
+/** A source (ERP) customer, for staff choosing whom to invite or link. */
+export const sfSourceCustomerSchema = z.object({
+  sourceCustomerId: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  /** Already linked to an app account. */
+  linked: z.boolean(),
+});
+export type SfSourceCustomerDto = z.infer<typeof sfSourceCustomerSchema>;

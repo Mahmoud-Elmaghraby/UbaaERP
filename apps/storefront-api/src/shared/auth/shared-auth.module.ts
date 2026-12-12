@@ -1,4 +1,6 @@
 import { Global, Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { ConnectorErrorFilter } from '../errors/connector-error.filter';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { STOREFRONT_ENV, storefrontEnvProvider } from '../../config/env.provider';
@@ -37,6 +39,7 @@ import { TokenService } from './token.service';
     TokenService,
     CustomerAuthGuard,
     StaffAuthGuard,
+    { provide: APP_FILTER, useClass: ConnectorErrorFilter },
   ],
   exports: [STOREFRONT_ENV, PrismaService, StorefrontConnectionManager, TenantResolverService, TenantGuard, TokenService, CustomerAuthGuard, StaffAuthGuard, ThrottlerModule],
 })

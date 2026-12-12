@@ -11,6 +11,8 @@ const envSchema = z.object({
   STOREFRONT_STAFF_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(28800),
   /** Requests per minute per client IP on each sign-in route (brute force is also capped by the account lockout). */
   STOREFRONT_AUTH_THROTTLE_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
+  /** How often connected clients' catalogue and prices are re-synced; 0 turns the worker off (tests). */
+  STOREFRONT_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86400).default(900),
 });
 export type StorefrontEnv = z.infer<typeof envSchema>;
 

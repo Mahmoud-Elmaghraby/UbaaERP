@@ -105,8 +105,10 @@ export type SfCatalogDto = z.infer<typeof sfCatalogSchema>;
 
 // ---- Cart quote and orders ----
 
+/** One sellable entry is an item variant; units belong to the item, prices to the variant + unit. */
 export const sfCartLineSchema = z.object({
   itemId: z.guid(),
+  variantId: z.guid(),
   unitId: z.guid(),
   quantity: z.number().int().positive().max(100_000),
   note: z.string().trim().max(500).nullable().default(null),
@@ -119,6 +121,7 @@ export type SfQuoteRequest = z.infer<typeof sfQuoteRequestSchema>;
 
 export const sfQuotedLineSchema = z.object({
   itemId: z.guid(),
+  variantId: z.guid(),
   unitId: z.guid(),
   name: z.string(),
   unitName: z.string(),
@@ -131,7 +134,9 @@ export const sfQuotedLineSchema = z.object({
 export const sfQuoteSchema = z.object({
   lines: z.array(sfQuotedLineSchema),
   /** Cart lines dropped because the item is gone, hidden or has no price for this customer. */
-  unavailable: z.array(z.object({ itemId: z.guid(), unitId: z.guid(), reason: z.enum(['not_found', 'no_price']) })),
+  unavailable: z.array(
+    z.object({ itemId: z.guid(), variantId: z.guid(), unitId: z.guid(), reason: z.enum(['not_found', 'no_price']) }),
+  ),
   total: moneySchema.nullable(),
   minimumOrder: moneySchema.nullable(),
 });

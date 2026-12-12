@@ -1,13 +1,12 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Test } from '@nestjs/testing';
 import { sql } from 'kysely';
 import request from 'supertest';
-import { AppModule } from '../../src/app.module';
 import { PrismaClient } from '../../src/database/public/prisma-client';
 import { createStaffUser } from '../../src/modules/customers/infrastructure/create-staff.command';
 import { CUSTOMER_AUDIENCE, TOKEN_ISSUER } from '../../src/shared/auth/token.service';
+import { addSourceCustomer, createAppWithFakeConnectors } from '../support/fake-storefront-app';
 import { provisionTestStorefront, type TestStorefront } from '../support/storefront-tenant';
 
 /**
@@ -54,9 +53,11 @@ beforeAll(async () => {
   branchId = (await sf.db.insertInto('branches').values({ source_id: 'b-1', name: 'Main' }).returning('id').executeTakeFirstOrThrow()).id;
   await createStaffUser(sf.db, STAFF);
   await createStaffUser(other.db, STAFF);
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = moduleRef.createNestApplication();
-  await app.init();
+  const created = await createAppWithFakeConnectors();
+  app = created.app;
+  const fake = created.fakeFor(sf.schemaName);
+  // Every source customer the tests link; erp-c-11 stays unknown to the source.
+  for (const n of [1, 2, 3, 4, 10, 20, 30, 31, 32, 33, 50, 51, 52]) addSourceCustomer(fake, `erp-c-${n}`, n === 1 ? 'pl-gold' : null);
   staffToken = await staffLogin();
 });
 
@@ -73,6 +74,7 @@ describe('staff invite', () => {
     const { inviteCode, customerId } = await invite('01000000001', 'erp-c-1');
     const stored = await sf.db.selectFrom('customers').selectAll().where('id', '=', customerId).executeTakeFirstOrThrow();
     expect(stored.status).toBe('invited');
+    expect(stored.price_list_ref).toBe('pl-gold');
     expect(stored.invite_code_hash).not.toContain(inviteCode);
 
     await http().post('/app/v1/auth/accept-invite').set(as(sf.slug)).send({ phone: '01000000001', inviteCode: '00000000', password: 'customer-pass', deviceId: 'device-0001' }).expect(401);
@@ -113,6 +115,13 @@ describe('staff invite', () => {
       .send({ phone: '01000000004', name: 'Other', shopName: null, sourceCustomerId: 'erp-c-4', defaultBranchId: '00000000-0000-4000-8000-000000000000' })
       .expect(422);
     expect(badBranch.body.code).toBe('unknown_branch');
+    const unknown = await http()
+      .post('/panel/v1/customers/invites')
+      .set(as(sf.slug))
+      .auth(staffToken, { type: 'bearer' })
+      .send({ phone: '01000000004', name: 'Other', shopName: null, sourceCustomerId: 'erp-c-11', defaultBranchId: branchId })
+      .expect(422);
+    expect(unknown.body.code).toBe('unknown_source_customer');
   });
 });
 

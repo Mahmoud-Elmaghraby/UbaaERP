@@ -10,6 +10,7 @@ import { AppError, isUniqueViolation } from '../../../shared/errors/app-error';
 import { hashSecret, newInviteCode } from '../../../shared/auth/secrets';
 import type { AuthenticatedStaff } from '../../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
+import { ConnectorRegistry } from '../../connectors/connector-registry';
 import { canApply, inviteExpiry, type StaffAction } from '../domain/account-policy';
 import { CustomerAccountsRepository, type CustomerRow } from '../infrastructure/customer-accounts.repository';
 
@@ -22,7 +23,10 @@ type Db = ReturnType<CustomerAccountsRepository['db']>;
  */
 @Injectable()
 export class CustomerAdminService {
-  constructor(private readonly repo: CustomerAccountsRepository) {}
+  constructor(
+    private readonly repo: CustomerAccountsRepository,
+    private readonly connectors: ConnectorRegistry,
+  ) {}
 
   async list(tenant: ResolvedTenant, status?: SfCustomerStatus): Promise<SfPanelCustomerDto[]> {
     return (await this.repo.list(this.repo.db(tenant), status)).map(toPanelDto);
@@ -31,6 +35,7 @@ export class CustomerAdminService {
   async invite(tenant: ResolvedTenant, staff: AuthenticatedStaff, input: SfInviteCustomerInput): Promise<SfInviteIssuedDto> {
     const db = this.repo.db(tenant);
     await this.assertBranch(db, input.defaultBranchId);
+    const priceListRef = await this.sourcePriceList(tenant, input.sourceCustomerId);
     const code = newInviteCode();
     const expiresAt = inviteExpiry(new Date());
     try {
@@ -41,7 +46,7 @@ export class CustomerAdminService {
         origin: 'invite',
         status: 'invited',
         source_customer_id: input.sourceCustomerId,
-        price_list_ref: null,
+        price_list_ref: priceListRef,
         default_branch_id: input.defaultBranchId,
         password_hash: null,
         invite_code_hash: await hashSecret(code),
@@ -69,12 +74,14 @@ export class CustomerAdminService {
   }
 
   async approve(tenant: ResolvedTenant, staff: AuthenticatedStaff, customerId: string, input: SfApproveCustomerInput): Promise<SfPanelCustomerDto> {
+    const priceListRef = await this.sourcePriceList(tenant, input.sourceCustomerId);
     try {
       return await this.transition(tenant, customerId, 'approve', async (db, c) => {
         await this.assertBranch(db, input.defaultBranchId);
         return this.repo.update(db, c.id, {
           status: 'active',
           source_customer_id: input.sourceCustomerId,
+          price_list_ref: priceListRef,
           default_branch_id: input.defaultBranchId,
           approved_by: staff.id,
           approved_at: new Date(),
@@ -121,6 +128,13 @@ export class CustomerAdminService {
         return apply(trx, current);
       });
     return toPanelDto(row);
+  }
+
+  /** The source must know the customer (and not have switched it off); its price list is kept for pricing. */
+  private async sourcePriceList(tenant: ResolvedTenant, sourceCustomerId: string): Promise<string | null> {
+    const context = await this.connectors.forTenant(tenant).getCustomerContext(sourceCustomerId);
+    if (!context || !context.active) throw new AppError(422, 'unknown_source_customer');
+    return context.priceListRef;
   }
 
   private async assertBranch(db: Db, branchId: string): Promise<void> {

@@ -65,6 +65,8 @@ export interface CatalogUnitsTable {
   factor: string;
   is_default: Generated<boolean>;
   synced_at: Generated<Date>;
+  /** 0003 */
+  active: Generated<boolean>;
 }
 
 export interface ItemOverridesTable {
