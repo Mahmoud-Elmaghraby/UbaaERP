@@ -12,6 +12,6 @@ import { PublicDocumentsController } from './public-documents.controller';
   imports: [SettingsModule],
   controllers: [PrintController, PublicDocumentsController],
   providers: [PrintRegistry, PrintService, DocumentShareService],
-  exports: [PrintRegistry, DocumentShareService],
+  exports: [PrintRegistry, PrintService, DocumentShareService],
 })
 export class PrintingModule {}

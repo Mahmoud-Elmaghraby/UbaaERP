@@ -281,3 +281,20 @@ describe('shop rules at checkout (minimum order, credit limit, overdue invoices)
     rules({ mode: 'off' });
   });
 });
+
+describe("an order's invoices", () => {
+  it('lists them live from the source once the order is there; only to its own customer', async () => {
+    const order = await place(alice, 'inv-order-1', 1).expect(201);
+    const invoices = () => http().get(`/app/v1/orders/${order.body.id}/invoices`).set(H()).auth(alice, { type: 'bearer' });
+    expect((await invoices().expect(200)).body).toEqual([]); // not in the source yet
+    await push.pushDue(tenant());
+    const { source_order_id } = await sf.db.selectFrom('orders').select('source_order_id').where('id', '=', order.body.id).executeTakeFirstOrThrow();
+    fake.orderInvoices.set(source_order_id!, [
+      { sourceInvoiceId: 'inv-9', number: 'INV-9', invoiceDate: '2026-12-01', dueDate: null, total: egp(10000), outstanding: egp(0), overdueDays: 0 },
+    ]);
+    expect((await invoices().expect(200)).body).toEqual([
+      { id: 'inv-9', number: 'INV-9', invoiceDate: '2026-12-01', dueDate: null, total: { amountMinorUnits: '10000', currency: 'EGP' }, outstanding: { amountMinorUnits: '0', currency: 'EGP' }, overdueDays: 0 },
+    ]);
+    await http().get(`/app/v1/orders/${order.body.id}/invoices`).set(H()).auth(bob, { type: 'bearer' }).expect(404);
+  });
+});

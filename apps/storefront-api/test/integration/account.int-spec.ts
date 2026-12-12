@@ -1,3 +1,4 @@
+import type { PrintResponseDto } from '@erp-platform/contracts';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaClient } from '../../src/database/public/prisma-client';
@@ -22,6 +23,28 @@ async function customerToken(phone: string, sourceCustomerId: string) {
   return (await http().post('/app/v1/auth/accept-invite').set(H()).send({ phone, inviteCode: inv.body.inviteCode, password: 'customer-pass', deviceId: 'device-0001' }).expect(200)).body.accessToken as string;
 }
 
+const dto = (minor: number) => ({ amountMinorUnits: String(minor), currency: 'EGP' });
+
+function printedInvoice(number: string): PrintResponseDto {
+  return {
+    document: {
+      documentType: 'sales_invoice', id: number, title: 'فاتورة مبيعات', number, status: 'posted', statusLabel: 'مرحّلة',
+      date: '2026-11-03', dueDate: '2026-11-10', currency: 'EGP',
+      company: { name: 'Alomda', address: null, taxRegistrationNumber: null, commercialRegister: null, phone: null, email: null, website: null, logoUrl: null },
+      party: { roleLabel: 'العميل', name: 'Alice' },
+      fields: [],
+      lines: [{ description: 'Bar', quantity: 10, unit: 'carton', unitPrice: dto(10_000), amount: dto(100_000) }],
+      totals: { totalAmount: dto(100_000) },
+      notes: null,
+      paperSizes: ['a4'],
+    },
+    template: {
+      paperSize: 'a4', title: null, showLogo: true, accentColor: '#0f77c8', showSku: true, showUnit: true, showTaxDetails: true,
+      showAmountInWords: true, showSignatures: true, headerNote: null, termsText: null, footerText: null,
+    },
+  };
+}
+
 beforeAll(async () => {
   process.env.STOREFRONT_AUTH_THROTTLE_LIMIT = '1000';
   sf = await provisionTestStorefront(prisma);
@@ -39,8 +62,10 @@ beforeAll(async () => {
     rows: [{ date: '2026-11-03', kind: 'invoice', number: 'INV-1', dueDate: '2026-11-10', debit: egp(100_000), credit: egp(0), balance: egp(120_000) }],
     totalDebit: egp(100_000), totalCredit: egp(0), closingBalance: egp(120_000),
   });
-  fake.openInvoices.set('src-alice', [{ number: 'INV-1', invoiceDate: '2026-11-03', dueDate: '2026-11-10', total: egp(100_000), outstanding: egp(100_000), overdueDays: 32 }]);
-  fake.openInvoices.set('src-bob', [{ number: 'BOB-1', invoiceDate: null, dueDate: null, total: egp(1), outstanding: egp(1), overdueDays: 0 }]);
+  fake.openInvoices.set('src-alice', [{ sourceInvoiceId: 'inv-1', number: 'INV-1', invoiceDate: '2026-11-03', dueDate: '2026-11-10', total: egp(100_000), outstanding: egp(100_000), overdueDays: 32 }]);
+  fake.openInvoices.set('src-bob', [{ sourceInvoiceId: 'bob-1', number: 'BOB-1', invoiceDate: null, dueDate: null, total: egp(1), outstanding: egp(1), overdueDays: 0 }]);
+  fake.invoiceDocuments.set('inv-1', { sourceCustomerId: 'src-alice', printed: printedInvoice('INV-1') });
+  fake.invoiceDocuments.set('bob-1', { sourceCustomerId: 'src-bob', printed: printedInvoice('BOB-1') });
   staff = (await http().post('/panel/v1/auth/login').set(H()).send({ email: 'staff@x.test', password: 'staff-password-1' }).expect(200)).body.accessToken;
   await http().post('/panel/v1/catalog/sync').set(H()).auth(staff, { type: 'bearer' });
   alice = await customerToken('01000000001', 'src-alice');
@@ -83,7 +108,16 @@ describe('app/v1/account', () => {
 
   it("returns only the customer's own open invoices", async () => {
     const res = await http().get('/app/v1/account/open-invoices').set(H()).auth(alice, { type: 'bearer' }).expect(200);
-    expect(res.body.map((i: { number: string }) => i.number)).toEqual(['INV-1']);
+    expect(res.body.map((i: { id: string; number: string }) => [i.id, i.number])).toEqual([['inv-1', 'INV-1']]);
+  });
+
+  it("opens the customer's own invoice as the source prints it, never another's", async () => {
+    const res = await http().get('/app/v1/account/invoices/inv-1').set(H()).auth(alice, { type: 'bearer' }).expect(200);
+    expect(res.body.document).toMatchObject({ documentType: 'sales_invoice', number: 'INV-1', totals: { totalAmount: { amountMinorUnits: '100000' } } });
+    expect(res.body.template).toMatchObject({ accentColor: '#0f77c8' });
+    const other = await http().get('/app/v1/account/invoices/bob-1').set(H()).auth(alice, { type: 'bearer' }).expect(404);
+    expect(other.body.code).toBe('invoice_not_found');
+    await http().get(`/app/v1/account/invoices/${'x'.repeat(101)}`).set(H()).auth(alice, { type: 'bearer' }).expect(400);
   });
 
   it('answers 502 source_unavailable when the source is down', async () => {

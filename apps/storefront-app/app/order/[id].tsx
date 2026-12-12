@@ -1,8 +1,11 @@
-import { sfOrderSchema } from '@erp-platform/contracts';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { sfOpenInvoiceSchema, sfOrderSchema } from '@erp-platform/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, Stack, router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { z } from 'zod';
+import { formatDay } from '../../src/account/account-logic';
 import { Text, cairo } from '../../src/ui/text';
 import { api } from '../../src/api/api';
 import { useSession } from '../../src/auth/session';
@@ -23,6 +26,12 @@ export default function OrderScreen() {
     enabled: status === 'signed_in',
   });
   const reorder = useReorder();
+  // Read live from the shop's system, only once the order is there (it has the shop's number).
+  const invoices = useQuery({
+    queryKey: ['order-invoices', id],
+    queryFn: () => api.get(`/app/v1/orders/${encodeURIComponent(id)}/invoices`, { schema: z.array(sfOpenInvoiceSchema) }),
+    enabled: status === 'signed_in' && !!order.data?.sourceOrderNumber && order.data.status !== 'cancelled' && order.data.status !== 'rejected',
+  });
 
   if (status === 'signed_out') return <Redirect href="/login" />;
 
@@ -101,6 +110,32 @@ export default function OrderScreen() {
           </View>
           {o.notes && <Text style={[styles.muted, { marginTop: theme.spacing(2) }]}>{t('orders.notes', { notes: o.notes })}</Text>}
         </View>
+
+        {invoices.isSuccess && (
+          <View style={[styles.card, { gap: theme.spacing(2) }]}>
+            <Text style={styles.title}>{t('invoice.invoices')}</Text>
+            {invoices.data.length === 0 ? (
+              <Text style={styles.muted}>{t('invoice.notYet')}</Text>
+            ) : (
+              invoices.data.map((inv) => (
+                <Pressable
+                  key={inv.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('invoice.open')}
+                  onPress={() => router.push(`/invoice/${encodeURIComponent(inv.id)}`)}
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3) }, pressed && { opacity: 0.6 }]}
+                >
+                  <Ionicons name="document-text-outline" size={22} color={theme.colors.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: theme.colors.text, fontWeight: '700', textAlign: theme.textStart }}>{inv.number}</Text>
+                    {inv.invoiceDate && <Text style={styles.muted}>{formatDay(inv.invoiceDate)}</Text>}
+                  </View>
+                  <Text style={{ color: theme.colors.primaryDark, fontWeight: '700' }}>{formatMoney(inv.total)}</Text>
+                </Pressable>
+              ))
+            )}
+          </View>
+        )}
 
         <ErrorText error={reorder.error} />
         <Button title={t('orders.reorder')} onPress={() => reorder.mutate(o.id)} loading={reorder.isPending} />

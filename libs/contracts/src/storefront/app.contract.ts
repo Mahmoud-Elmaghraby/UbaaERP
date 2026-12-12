@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { moneySchema } from '../inventory/money.contract';
+import { printResponseSchema } from '../printing/print.contract';
 
 /**
  * The storefront's own API for the customer app (docs/product/storefront-phase1-plan.md §5), `/app/v1/...`.
@@ -262,6 +263,8 @@ export type SfStatementDto = z.infer<typeof sfStatementSchema>;
 
 /** An invoice the customer still owes on. */
 export const sfOpenInvoiceSchema = z.object({
+  /** The source's invoice id: opens the invoice (app/v1/invoices/:id). */
+  id: z.string().min(1).max(100),
   number: z.string(),
   invoiceDate: isoDate.nullable(),
   dueDate: isoDate.nullable(),
@@ -271,3 +274,7 @@ export const sfOpenInvoiceSchema = z.object({
   overdueDays: z.number().int().nonnegative(),
 });
 export type SfOpenInvoiceDto = z.infer<typeof sfOpenInvoiceSchema>;
+
+/** One posted invoice of the customer, exactly as the source prints it, with the shop's template (tier A4). */
+export const sfInvoiceDocumentSchema = printResponseSchema;
+export type SfInvoiceDocumentDto = z.infer<typeof sfInvoiceDocumentSchema>;

@@ -21,6 +21,7 @@ import {
   type IntegrationStatementDto,
   type IntegrationStatementQuery,
   type IntegrationWhoAmIDto,
+  type PrintResponseDto,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
 import { NoAudit } from '../../../shared/audit/audit-changes.interceptor';
@@ -73,6 +74,13 @@ export class IntegrationV1Controller {
   @RequireIntegrationScope('orders:read')
   getOrder(@CurrentIntegration() principal: IntegrationPrincipal, @Param('id', new ParseUUIDPipe()) id: string): Promise<IntegrationSalesOrderDto> {
     return this.orders.get(this.connections.getClient(principal.schema), id);
+  }
+
+  /** The order's posted invoices (none until staff invoice it). */
+  @Get('sales-orders/:id/invoices')
+  @RequireIntegrationScope('orders:read')
+  orderInvoices(@CurrentIntegration() principal: IntegrationPrincipal, @Param('id', new ParseUUIDPipe()) id: string): Promise<IntegrationOpenInvoiceDto[]> {
+    return this.reads.orderInvoices(this.connections.getClient(principal.schema), id);
   }
 
   @Get('me')
@@ -135,6 +143,17 @@ export class IntegrationV1Controller {
     @Query(new ZodValidationPipe(integrationStatementQuerySchema)) query: IntegrationStatementQuery,
   ): Promise<IntegrationStatementDto> {
     return this.reads.statement(this.connections.getClient(principal.schema), id, query);
+  }
+
+  /** One posted invoice of this customer, as the ERP prints it. */
+  @Get('customers/:id/invoices/:invoiceId/print')
+  @RequireIntegrationScope('statements:read')
+  invoicePrint(
+    @CurrentIntegration() principal: IntegrationPrincipal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('invoiceId', new ParseUUIDPipe()) invoiceId: string,
+  ): Promise<PrintResponseDto> {
+    return this.reads.customerInvoicePrint(this.connections.getClient(principal.schema), id, invoiceId);
   }
 
   @Get('customers/:id/open-invoices')

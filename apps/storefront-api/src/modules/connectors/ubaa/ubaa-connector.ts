@@ -13,6 +13,9 @@ import {
   integrationStatementSchema,
   integrationWebhookEnvelopeSchema,
   integrationWhoAmISchema,
+  printResponseSchema,
+  type PrintResponseDto,
+  type IntegrationOpenInvoiceDto,
   type IntegrationSalesOrderDto,
   type IntegrationWhoAmIDto,
 } from '@erp-platform/contracts';
@@ -193,14 +196,24 @@ export class UbaaConnector implements StorefrontConnector {
 
   async listOpenInvoices(sourceCustomerId: string): Promise<OpenInvoice[]> {
     const rows = await this.get(`customers/${encodeURIComponent(sourceCustomerId)}/open-invoices`, z.array(integrationOpenInvoiceSchema));
-    return rows.map((i) => ({
-      number: i.number,
-      invoiceDate: i.invoiceDate ? day(i.invoiceDate) : null,
-      dueDate: i.dueDate ? day(i.dueDate) : null,
-      total: toMoney(i.total),
-      outstanding: toMoney(i.outstanding),
-      overdueDays: Math.max(0, i.overdueDays),
-    }));
+    return rows.map(toOpenInvoice);
+  }
+
+  async listOrderInvoices(sourceOrderId: string): Promise<OpenInvoice[]> {
+    const rows = await this.get(`sales-orders/${encodeURIComponent(sourceOrderId)}/invoices`, z.array(integrationOpenInvoiceSchema));
+    return rows.map(toOpenInvoice);
+  }
+
+  async getInvoiceDocument(sourceCustomerId: string, sourceInvoiceId: string): Promise<PrintResponseDto | null> {
+    try {
+      return await this.get(
+        `customers/${encodeURIComponent(sourceCustomerId)}/invoices/${encodeURIComponent(sourceInvoiceId)}/print`,
+        printResponseSchema,
+      );
+    } catch (err) {
+      if (err instanceof ConnectorError && (err.code === 'not_found' || err.code === 'invalid_input')) return null;
+      throw err;
+    }
   }
 
   async placeOrder(order: OutboundOrder, idempotencyKey: string): Promise<{ sourceOrderId: string; number: string }> {
@@ -297,6 +310,15 @@ const STATEMENT_KINDS: Partial<Record<string, StatementKind>> = {
 const toMoney = (m: { amountMinorUnits: string; currency: string }) => Money.fromMinorUnits(BigInt(m.amountMinorUnits), m.currency);
 /** The calendar day of an ISO date or timestamp. */
 const day = (iso: string) => iso.slice(0, 10);
+const toOpenInvoice = (i: IntegrationOpenInvoiceDto): OpenInvoice => ({
+  sourceInvoiceId: i.id,
+  number: i.number,
+  invoiceDate: i.invoiceDate ? day(i.invoiceDate) : null,
+  dueDate: i.dueDate ? day(i.dueDate) : null,
+  total: toMoney(i.total),
+  outstanding: toMoney(i.outstanding),
+  overdueDays: Math.max(0, i.overdueDays),
+});
 
 function toStatus(order: IntegrationSalesOrderDto): SourceOrderStatus {
   return { sourceOrderId: order.id, number: order.number, state: order.status, invoiced: order.invoiced };

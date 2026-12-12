@@ -12,6 +12,7 @@ import type {
   IntegrationProductDto,
   IntegrationStatementDto,
   IntegrationStatementQuery,
+  PrintResponseDto,
 } from '@erp-platform/contracts';
 import type { TenantDatabase } from '../../../database/tenant/kysely-client';
 import { entityNotFound } from '../../../shared/errors/entity-errors';
@@ -22,8 +23,20 @@ import { SalesRegisterService } from '../../sales/application/services/sales-reg
 import { CustomerLedgerSource } from '../../sales/infrastructure/statements/customer-ledger.source';
 import { CustomerCreditService } from '../../sales/application/services/customer-credit.service';
 import { AppSettingsRepository } from '../../../shared/app-settings/app-settings.repository';
+import { PrintService } from '../../../shared/printing/print.service';
 
 const money = (minor: bigint | string, currency: string) => ({ amountMinorUnits: minor.toString(), currency });
+
+type InvoiceRegisterRow = Awaited<ReturnType<SalesRegisterService['invoices']>>[number];
+const toInvoiceDto = (row: InvoiceRegisterRow): IntegrationOpenInvoiceDto => ({
+  id: row.id,
+  number: row.invoiceNumber,
+  invoiceDate: row.invoiceDate,
+  dueDate: row.dueDate,
+  total: money(row.totalMinorUnits, row.currency),
+  outstanding: money(row.outstandingMinorUnits, row.currency),
+  overdueDays: row.overdueDays,
+});
 
 /** Opaque page cursor: the last id of the previous page. */
 function encodeCursor(id: string): string {
@@ -49,6 +62,7 @@ export class IntegrationReadService {
     private readonly images: ProductImagesService,
     private readonly credit: CustomerCreditService,
     private readonly settings: AppSettingsRepository,
+    private readonly print: PrintService,
   ) {}
 
   /**
@@ -278,18 +292,35 @@ export class IntegrationReadService {
     return getPartyStatement(db, this.ledger, customerId, query);
   }
 
+  /** The posted invoices of one sales order (a storefront order's invoice, tier A4), oldest first. */
+  async orderInvoices(db: Kysely<TenantDatabase>, salesOrderId: string): Promise<IntegrationOpenInvoiceDto[]> {
+    const order = await db.selectFrom('sales_orders').select('id').where('id', '=', salesOrderId).executeTakeFirst();
+    if (!order) throw entityNotFound('SALES_ORDER', salesOrderId);
+    const rows = await this.register.invoices(db, { salesOrderIds: [salesOrderId], status: 'posted', sort: 'oldest' });
+    return rows.map(toInvoiceDto);
+  }
+
+  /**
+   * A posted invoice's print data — the same document staff print and the WhatsApp share link shows — only when it
+   * belongs to this customer; anything else answers not found, so a storefront can't read another customer's invoice.
+   */
+  async customerInvoicePrint(db: Kysely<TenantDatabase>, customerId: string, invoiceId: string): Promise<PrintResponseDto> {
+    const owned = await db
+      .selectFrom('sales_invoices as i')
+      .innerJoin('sales_orders as o', 'o.id', 'i.sales_order_id')
+      .select('i.id')
+      .where('i.id', '=', invoiceId)
+      .where('i.status', '=', 'posted')
+      .where('o.customer_id', '=', customerId)
+      .executeTakeFirst();
+    if (!owned) throw entityNotFound('SALES_INVOICE', invoiceId);
+    return this.print.renderAuthorized(db, 'sales_invoice', invoiceId);
+  }
+
   async openInvoices(db: Kysely<TenantDatabase>, customerId: string): Promise<IntegrationOpenInvoiceDto[]> {
     const exists = await db.selectFrom('customers').select('id').where('id', '=', customerId).executeTakeFirst();
     if (!exists) throw entityNotFound('CUSTOMER', customerId);
     const rows = await this.register.invoices(db, { customerId, openOnly: true });
-    return rows.map((row) => ({
-      id: row.id,
-      number: row.invoiceNumber,
-      invoiceDate: row.invoiceDate,
-      dueDate: row.dueDate,
-      total: money(row.totalMinorUnits, row.currency),
-      outstanding: money(row.outstandingMinorUnits, row.currency),
-      overdueDays: row.overdueDays,
-    }));
+    return rows.map(toInvoiceDto);
   }
 }

@@ -1,3 +1,4 @@
+import type { PrintResponseDto } from '@erp-platform/contracts';
 import type { Money } from '@erp-platform/shared-kernel';
 import { DEFAULT_PRICE_LIST_REF } from '../../database/tenant/kysely-client';
 
@@ -116,6 +117,7 @@ export interface CustomerStatement {
 }
 
 export interface OpenInvoice {
+  sourceInvoiceId: string;
   number: string;
   invoiceDate: string | null;
   dueDate: string | null;
@@ -180,6 +182,10 @@ export interface StorefrontConnector {
   getStatement(sourceCustomerId: string, period: { from?: string; to?: string }): Promise<CustomerStatement>;
   /** Posted invoices the customer still owes on, oldest first. */
   listOpenInvoices(sourceCustomerId: string): Promise<OpenInvoice[]>;
+  /** One order's posted invoices, oldest first (none until the source invoices it). */
+  listOrderInvoices(sourceOrderId: string): Promise<OpenInvoice[]>;
+  /** A posted invoice of this customer as the source prints it; null when it is not his (or not posted). */
+  getInvoiceDocument(sourceCustomerId: string, sourceInvoiceId: string): Promise<PrintResponseDto | null>;
   placeOrder(order: OutboundOrder, idempotencyKey: string): Promise<{ sourceOrderId: string; number: string }>;
   getOrderStatus(sourceOrderId: string): Promise<SourceOrderStatus>;
   /** null when the signature does not verify. */

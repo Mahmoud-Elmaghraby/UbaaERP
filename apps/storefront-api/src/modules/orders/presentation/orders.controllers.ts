@@ -41,6 +41,11 @@ export class AppOrdersController {
     return this.orders.get(tenant, customer, id);
   }
 
+  @Get(':id/invoices')
+  invoices(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.orders.invoices(tenant, customer, id);
+  }
+
   @Post(':id/reorder')
   @HttpCode(200)
   reorder(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Param('id', new ParseUUIDPipe()) id: string) {

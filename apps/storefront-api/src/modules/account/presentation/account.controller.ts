@@ -1,5 +1,5 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { sfStatementQuerySchema, type SfStatementQuery } from '@erp-platform/contracts';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { sfOpenInvoiceSchema, sfStatementQuerySchema, type SfStatementQuery } from '@erp-platform/contracts';
 import { CustomerAuthGuard } from '../../../shared/auth/auth.guards';
 import { CurrentCustomer, CurrentTenant, type AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
@@ -29,5 +29,14 @@ export class AppAccountController {
   @Get('open-invoices')
   openInvoices(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
     return this.account.openInvoices(tenant, customer);
+  }
+
+  @Get('invoices/:id')
+  invoice(
+    @CurrentTenant() tenant: ResolvedTenant,
+    @CurrentCustomer() customer: AuthenticatedCustomer,
+    @Param('id', new ZodValidationPipe(sfOpenInvoiceSchema.shape.id)) id: string,
+  ) {
+    return this.account.invoice(tenant, customer, id);
   }
 }

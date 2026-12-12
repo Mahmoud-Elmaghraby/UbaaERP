@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { z } from 'zod';
 import { availableCredit, balanceState, formatDay } from '../../src/account/account-logic';
 import { api } from '../../src/api/api';
@@ -68,7 +68,7 @@ export default function AccountScreen() {
         ) : invoices.data.length === 0 ? (
           <Text style={styles.muted}>{t('account.noOpenInvoices')}</Text>
         ) : (
-          invoices.data.map((inv) => <InvoiceRow key={inv.number} invoice={inv} />)
+          invoices.data.map((inv) => <InvoiceRow key={inv.id} invoice={inv} />)
         )}
       </View>
 
@@ -111,7 +111,12 @@ function InvoiceRow({ invoice }: { invoice: SfOpenInvoiceDto }) {
   const { t } = useTranslation();
   const overdue = invoice.overdueDays > 0;
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing(2), gap: theme.spacing(1) }}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('invoice.open')}
+      onPress={() => router.push(`/invoice/${encodeURIComponent(invoice.id)}`)}
+      style={({ pressed }) => [{ borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing(2), gap: theme.spacing(1) }, pressed && { opacity: 0.6 }]}
+    >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ color: theme.colors.text, fontWeight: '700' }}>{invoice.number}</Text>
         <Text style={{ color: theme.colors.primaryDark, fontWeight: '700' }}>{formatMoney(invoice.outstanding)}</Text>
@@ -127,7 +132,7 @@ function InvoiceRow({ invoice }: { invoice: SfOpenInvoiceDto }) {
       {invoice.outstanding.amountMinorUnits !== invoice.total.amountMinorUnits && (
         <Text style={styles.muted}>{t('account.ofTotal', { total: formatMoney(invoice.total) })}</Text>
       )}
-    </View>
+    </Pressable>
   );
 }
 

@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     userInterfaceStyle: 'light',
     android: { package: client.androidPackage },
     ios: { bundleIdentifier: client.iosBundleId, supportsTablet: false },
-    plugins: ['expo-router', 'expo-secure-store', ['expo-localization', { supportsRTL: true, forcesRTL: true }]],
+    plugins: ['expo-router', 'expo-secure-store', 'expo-sharing', ['expo-localization', { supportsRTL: true, forcesRTL: true }]],
     extra: {
       ...config.extra,
       supportsRTL: true,

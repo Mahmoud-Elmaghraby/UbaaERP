@@ -211,4 +211,42 @@ describe('Integration API orders and webhooks (e2e)', () => {
 
     await http().delete(`/integrations/webhooks/${sub.body.id}`).set(...authHeader(owner)).expect(204);
   });
+
+  it("gives an order's posted invoices, and an invoice's print data to its own customer only", async () => {
+    await storefrontOn();
+    const key = await newKey(['orders:write', 'orders:read', 'statements:read']);
+    const read = (path: string) => http().get(`/integration/v1/${path}`).set('Authorization', `Bearer ${key}`);
+    const placed = await order(key, randomUUID(), {
+      customerId: ids.customer, branchId: await mainBranch(), externalRef: `SF-${suffix}-inv`,
+      lines: [{ productVariantId: ids.variant, unitOfMeasureId: null, quantity: 4, notes: null }],
+    }).expect(201);
+    await read(`sales-orders/${placed.body.id}/invoices`).expect(200, []);
+
+    await http().post(`/sales-orders/${placed.body.id}/confirm`).set(...authHeader(owner)).send({}).expect(201);
+    const lines = (await http().get(`/sales-orders/${placed.body.id}`).set(...authHeader(owner)).expect(200)).body.lines as { id: string }[];
+    const invoiceId = (
+      await http()
+        .post('/sales-invoices')
+        .set(...authHeader(owner))
+        .send({ salesOrderId: placed.body.id, lines: [{ salesOrderLineId: lines[0]!.id, quantityInvoiced: 4 }] })
+        .expect(201)
+    ).body.id as string;
+    // A draft invoice is not the customer's yet.
+    await read(`sales-orders/${placed.body.id}/invoices`).expect(200, []);
+    await read(`customers/${ids.customer}/invoices/${invoiceId}/print`).expect(404);
+
+    await http().post(`/sales-invoices/${invoiceId}/post`).set(...authHeader(owner)).expect(201);
+    const invoices = await read(`sales-orders/${placed.body.id}/invoices`).expect(200);
+    expect(invoices.body).toEqual([
+      expect.objectContaining({ id: invoiceId, total: { amountMinorUnits: String(4 * 900), currency: 'EGP' }, outstanding: { amountMinorUnits: String(4 * 900), currency: 'EGP' } }),
+    ]);
+    const print = await read(`customers/${ids.customer}/invoices/${invoiceId}/print`).expect(200);
+    expect(print.body.document).toMatchObject({ documentType: 'sales_invoice', number: invoices.body[0].number });
+
+    // Another customer, an unknown order, or a key without the scope: nothing.
+    await read(`customers/${randomUUID()}/invoices/${invoiceId}/print`).expect(404);
+    await read(`sales-orders/${randomUUID()}/invoices`).expect(404);
+    const ordersOnly = await newKey(['orders:read']);
+    await http().get(`/integration/v1/customers/${ids.customer}/invoices/${invoiceId}/print`).set('Authorization', `Bearer ${ordersOnly}`).expect(403);
+  });
 });

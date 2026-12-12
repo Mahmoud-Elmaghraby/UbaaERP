@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto } from '@erp-platform/contracts';
+import type { SfOpenInvoiceDto, SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto } from '@erp-platform/contracts';
 import { Money } from '@erp-platform/shared-kernel';
 import { sql, type Kysely } from 'kysely';
 import type { StorefrontTenantDatabase } from '../../../database/tenant/kysely-client';
@@ -9,6 +9,8 @@ import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { CatalogReadService, toMoneyDto } from '../../catalog/application/catalog-read.service';
 import { CheckoutRulesService } from '../../catalog/application/checkout-rules.service';
+import { toOpenInvoiceDto } from '../../account/application/account.service';
+import { ConnectorRegistry } from '../../connectors/connector-registry';
 
 type Db = Kysely<StorefrontTenantDatabase>;
 
@@ -27,6 +29,7 @@ export class OrdersService {
     private readonly connections: StorefrontConnectionManager,
     private readonly catalog: CatalogReadService,
     private readonly checkout: CheckoutRulesService,
+    private readonly connectors: ConnectorRegistry,
   ) {}
 
   async place(tenant: ResolvedTenant, customer: AuthenticatedCustomer, idempotencyKey: string, input: SfPlaceOrderInput): Promise<{ order: SfOrderDto; replayed: boolean }> {
@@ -130,6 +133,16 @@ export class OrdersService {
   }
 
   /** Another customer's order id is simply not found. */
+  /** The order's invoices, read live from the source (tier A4); none before it reaches the source or is invoiced. */
+  async invoices(tenant: ResolvedTenant, customer: AuthenticatedCustomer, orderId: string): Promise<SfOpenInvoiceDto[]> {
+    const db = this.connections.getClient(tenant.schemaName);
+    const o = await db.selectFrom('orders').select('source_order_id').where('id', '=', orderId).where('customer_id', '=', customer.id).executeTakeFirst();
+    if (!o) throw new AppError(404, 'order_not_found');
+    if (!o.source_order_id) return [];
+    const rows = await (await this.connectors.forTenant(tenant)).listOrderInvoices(o.source_order_id);
+    return rows.map(toOpenInvoiceDto);
+  }
+
   async get(tenant: ResolvedTenant, customer: AuthenticatedCustomer, orderId: string): Promise<SfOrderDto> {
     const db = this.connections.getClient(tenant.schemaName);
     const o = await db.selectFrom('orders').selectAll().where('id', '=', orderId).where('customer_id', '=', customer.id).executeTakeFirst();

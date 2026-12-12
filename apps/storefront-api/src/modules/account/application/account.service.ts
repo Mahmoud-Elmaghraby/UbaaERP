@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { SfAccountContextDto, SfOpenInvoiceDto, SfStatementDto, SfStatementQuery } from '@erp-platform/contracts';
+import type { SfAccountContextDto, SfInvoiceDocumentDto, SfOpenInvoiceDto, SfStatementDto, SfStatementQuery } from '@erp-platform/contracts';
+import type { OpenInvoice } from '../../connectors/connector';
 import { AppError } from '../../../shared/errors/app-error';
 import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
@@ -56,13 +57,25 @@ export class AccountService {
 
   async openInvoices(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfOpenInvoiceDto[]> {
     const rows = await (await this.connectors.forTenant(tenant)).listOpenInvoices(customer.sourceCustomerId);
-    return rows.map((i) => ({
-      number: i.number,
-      invoiceDate: i.invoiceDate,
-      dueDate: i.dueDate,
-      total: toMoneyDto(i.total),
-      outstanding: toMoneyDto(i.outstanding),
-      overdueDays: i.overdueDays,
-    }));
+    return rows.map(toOpenInvoiceDto);
   }
+
+  /** One of the customer's posted invoices as the source prints it (tier A4); the source checks it is his. */
+  async invoice(tenant: ResolvedTenant, customer: AuthenticatedCustomer, sourceInvoiceId: string): Promise<SfInvoiceDocumentDto> {
+    const doc = await (await this.connectors.forTenant(tenant)).getInvoiceDocument(customer.sourceCustomerId, sourceInvoiceId);
+    if (!doc) throw new AppError(404, 'invoice_not_found');
+    return doc;
+  }
+}
+
+export function toOpenInvoiceDto(i: OpenInvoice): SfOpenInvoiceDto {
+  return {
+    id: i.sourceInvoiceId,
+    number: i.number,
+    invoiceDate: i.invoiceDate,
+    dueDate: i.dueDate,
+    total: toMoneyDto(i.total),
+    outstanding: toMoneyDto(i.outstanding),
+    overdueDays: i.overdueDays,
+  };
 }
