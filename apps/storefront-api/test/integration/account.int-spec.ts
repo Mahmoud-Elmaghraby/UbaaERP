@@ -62,6 +62,7 @@ describe('app/v1/account', () => {
     expect(res.body).toEqual({
       creditLimit: { amountMinorUnits: '500000', currency: 'EGP' },
       balance: { amountMinorUnits: '120000', currency: 'EGP' },
+      availableCredit: { amountMinorUnits: '380000', currency: 'EGP' },
       minimumOrder: null,
     });
   });

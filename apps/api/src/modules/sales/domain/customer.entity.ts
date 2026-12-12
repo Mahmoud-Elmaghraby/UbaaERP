@@ -43,6 +43,8 @@ export interface Customer {
   customerGroupId: string | null;
   /** Migration 0109 — credit limit in minor units of defaultCurrency; null = unlimited. */
   creditLimitMinor: bigint | null;
+  /** Migration 0172 — storefront minimum order in minor units of defaultCurrency; null = the shop default. */
+  minimumOrderMinor: bigint | null;
   customFields: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
@@ -67,6 +69,7 @@ export interface CreateCustomerInput {
   salesRepId?: string | null;
   customerGroupId?: string | null;
   creditLimitMinor?: bigint | null;
+  minimumOrderMinor?: bigint | null;
   customFields?: Record<string, unknown>;
 }
 
@@ -88,5 +91,6 @@ export interface UpdateCustomerInput {
   salesRepId?: string | null;
   customerGroupId?: string | null;
   creditLimitMinor?: bigint | null;
+  minimumOrderMinor?: bigint | null;
   customFields?: Record<string, unknown>;
 }

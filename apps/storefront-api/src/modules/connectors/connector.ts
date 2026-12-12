@@ -76,8 +76,16 @@ export interface CustomerContext {
   priceListRef: string | null;
   creditLimit: Money | null;
   balance: Money;
-  /** Not decided for Alomda (plan §10.4): null until a rule exists. */
+  /** The customer's own storefront minimum, else the shop's; null = none. */
   minimumOrder: Money | null;
+  /** The shop's credit rules and what the source already counts besides the balance (confirmed, not invoiced). */
+  credit: {
+    mode: 'off' | 'warn' | 'block';
+    committed: Money;
+    overdueMode: 'off' | 'warn' | 'block';
+    overdueCount: number;
+    overdueAmount: Money;
+  };
   active: boolean;
 }
 

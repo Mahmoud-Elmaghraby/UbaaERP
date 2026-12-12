@@ -216,3 +216,68 @@ describe('status webhooks', () => {
     expect((await status(o.body.id)).status).toBe('cancelled');
   });
 });
+
+describe('shop rules at checkout (minimum order, credit limit, overdue invoices)', () => {
+  let carol: string;
+  const quote = (quantity: number) =>
+    http().post('/app/v1/orders/quote').set(H()).auth(carol, { type: 'bearer' }).send({ lines: [{ ...line, quantity }] }).expect(200);
+  const rules = (patch: Partial<{ mode: 'off' | 'warn' | 'block'; overdueMode: 'off' | 'warn' | 'block'; overdueCount: number }>) => {
+    const c = fake.customers.get('c-carol')!;
+    c.credit = { ...c.credit, ...patch };
+  };
+
+  beforeAll(async () => {
+    addSourceCustomer(fake, 'c-carol');
+    carol = await customerToken('01000000003', 'c-carol');
+    fake.prices.set('__default__', [{ variantSourceId: 'v-bar', sourceUnitId: 'u-carton', price: egp(10000) }]);
+    await http().post('/panel/v1/catalog/sync').set(H()).auth(staff, { type: 'bearer' }).expect(200);
+  });
+
+  it('quotes the minimum order and refuses a cart below it', async () => {
+    fake.customers.get('c-carol')!.minimumOrder = egp(25000);
+    const q = await quote(2);
+    expect(q.body.minimumOrder).toEqual({ amountMinorUnits: '25000', currency: 'EGP' });
+    expect(q.body.checks).toMatchObject({ belowMinimum: true, blocked: true, creditMode: 'off', creditLimit: null, availableCredit: null });
+    const refused = await place(carol, 'carol-min-1', 2).expect(409);
+    expect(refused.body.code).toBe('checkout_blocked');
+    expect(refused.body.quote.checks.belowMinimum).toBe(true);
+    await place(carol, 'carol-min-2', 3).expect(201);
+    fake.customers.get('c-carol')!.minimumOrder = null;
+  });
+
+  it('counts unconfirmed app orders against the limit; warn lets it through, block refuses', async () => {
+    const c = fake.customers.get('c-carol')!;
+    c.creditLimit = egp(100000);
+    c.balance = egp(20000);
+    c.credit.committed = egp(10000);
+    rules({ mode: 'warn' });
+    // 30,000 owed or committed + the 30,000 order placed above = 40,000 left.
+    const q = await quote(5);
+    expect(q.body.checks).toMatchObject({ availableCredit: { amountMinorUnits: '40000', currency: 'EGP' }, overLimit: true, blocked: false });
+    expect((await quote(4)).body.checks.overLimit).toBe(false);
+    await place(carol, 'carol-credit-1', 5).expect(201);
+
+    rules({ mode: 'block' });
+    const refused = await place(carol, 'carol-credit-2', 1).expect(409); // -10,000 left now
+    expect(refused.body.quote.checks).toMatchObject({ availableCredit: { amountMinorUnits: '-10000' }, overLimit: true, blocked: true });
+    rules({ mode: 'off' });
+    await place(carol, 'carol-credit-3', 1).expect(201);
+  });
+
+  it('applies the overdue-invoice rule', async () => {
+    rules({ overdueMode: 'warn', overdueCount: 2 });
+    expect((await quote(1)).body.checks).toMatchObject({ hasOverdue: true, overdueCount: 2, blocked: false });
+    rules({ overdueMode: 'block' });
+    expect((await place(carol, 'carol-overdue-1', 1).expect(409)).body.code).toBe('checkout_blocked');
+    rules({ overdueMode: 'off', overdueCount: 0 });
+  });
+
+  it('takes the order as a draft when the source cannot be reached (staff check at confirm)', async () => {
+    rules({ mode: 'block' });
+    fake.failNext(1);
+    await place(carol, 'carol-down-1', 1).expect(201);
+    fake.failNext(1);
+    expect((await quote(1)).body.checks).toBeNull();
+    rules({ mode: 'off' });
+  });
+});

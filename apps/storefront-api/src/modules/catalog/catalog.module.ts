@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CatalogReadService } from './application/catalog-read.service';
+import { CheckoutRulesService } from './application/checkout-rules.service';
 import { CatalogSyncService } from './application/catalog-sync.service';
 import { CatalogSyncWorker } from './application/catalog-sync.worker';
 import { AppCatalogController, PanelCatalogController } from './presentation/catalog.controllers';
@@ -7,7 +8,7 @@ import { AppCatalogController, PanelCatalogController } from './presentation/cat
 /** Catalogue cache, panel overrides, sync from the source, and cart pricing (plan §2.2, §5). */
 @Module({
   controllers: [AppCatalogController, PanelCatalogController],
-  providers: [CatalogReadService, CatalogSyncService, CatalogSyncWorker],
-  exports: [CatalogReadService, CatalogSyncService],
+  providers: [CatalogReadService, CatalogSyncService, CatalogSyncWorker, CheckoutRulesService],
+  exports: [CatalogReadService, CatalogSyncService, CheckoutRulesService],
 })
 export class CatalogModule {}

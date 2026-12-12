@@ -5,6 +5,8 @@ import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-cont
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { toMoneyDto } from '../../catalog/application/catalog-read.service';
 import { ConnectorRegistry } from '../../connectors/connector-registry';
+import { CheckoutRulesService } from '../../catalog/application/checkout-rules.service';
+import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-connection-manager';
 
 /**
  * The customer's own account, read live from the source (plan §5 screen 6): balance and credit, the statement and
@@ -13,14 +15,20 @@ import { ConnectorRegistry } from '../../connectors/connector-registry';
  */
 @Injectable()
 export class AccountService {
-  constructor(private readonly connectors: ConnectorRegistry) {}
+  constructor(
+    private readonly connectors: ConnectorRegistry,
+    private readonly checkout: CheckoutRulesService,
+    private readonly connections: StorefrontConnectionManager,
+  ) {}
 
   async context(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfAccountContextDto> {
     const c = await (await this.connectors.forTenant(tenant)).getCustomerContext(customer.sourceCustomerId);
     if (!c) throw new AppError(404, 'source_customer_missing');
+    const rules = await this.checkout.evaluate(this.connections.getClient(tenant.schemaName), customer, c, null);
     return {
       creditLimit: c.creditLimit ? toMoneyDto(c.creditLimit) : null,
       balance: toMoneyDto(c.balance),
+      availableCredit: rules.checks.availableCredit,
       minimumOrder: c.minimumOrder ? toMoneyDto(c.minimumOrder) : null,
     };
   }

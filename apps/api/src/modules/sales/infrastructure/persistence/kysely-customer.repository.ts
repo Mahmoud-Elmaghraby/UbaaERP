@@ -44,6 +44,7 @@ function toDomain(row: Selectable<CustomersTable>): Customer {
     salesRepId: row.sales_rep_id,
     customerGroupId: row.customer_group_id ?? null,
     creditLimitMinor: row.credit_limit_amount === null ? null : BigInt(row.credit_limit_amount),
+    minimumOrderMinor: row.minimum_order_amount === null ? null : BigInt(row.minimum_order_amount),
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -99,6 +100,7 @@ export class KyselyCustomerRepository implements CustomerRepository {
         sales_rep_id: input.salesRepId ?? null,
         customer_group_id: input.customerGroupId ?? null,
         credit_limit_amount: input.creditLimitMinor == null ? null : input.creditLimitMinor.toString(),
+        minimum_order_amount: input.minimumOrderMinor == null ? null : input.minimumOrderMinor.toString(),
         custom_fields: JSON.stringify(input.customFields ?? {}),
       })
       .returningAll()
@@ -128,6 +130,9 @@ export class KyselyCustomerRepository implements CustomerRepository {
         ...(input.customerGroupId !== undefined ? { customer_group_id: input.customerGroupId } : {}),
         ...(input.creditLimitMinor !== undefined
           ? { credit_limit_amount: input.creditLimitMinor === null ? null : input.creditLimitMinor.toString() }
+          : {}),
+        ...(input.minimumOrderMinor !== undefined
+          ? { minimum_order_amount: input.minimumOrderMinor === null ? null : input.minimumOrderMinor.toString() }
           : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),
         updated_at: new Date(),

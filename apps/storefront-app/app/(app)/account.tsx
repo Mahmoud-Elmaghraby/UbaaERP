@@ -89,7 +89,7 @@ export default function AccountScreen() {
 function BalanceBlock({ context }: { context: z.infer<typeof sfAccountContextSchema> }) {
   const { t } = useTranslation();
   const { state, amount } = balanceState(context.balance);
-  const available = availableCredit(context.creditLimit, context.balance);
+  const available = availableCredit(context.availableCredit);
   return (
     <View style={{ gap: theme.spacing(2) }}>
       {state === 'settled' ? (
@@ -102,6 +102,7 @@ function BalanceBlock({ context }: { context: z.infer<typeof sfAccountContextSch
       )}
       {context.creditLimit && <Row label={t('account.creditLimit')} value={formatMoney(context.creditLimit)} />}
       {available && <Row label={t('account.availableCredit')} value={formatMoney(available)} strong />}
+      {context.minimumOrder && <Row label={t('checkout.minimumOrder')} value={formatMoney(context.minimumOrder)} />}
     </View>
   );
 }

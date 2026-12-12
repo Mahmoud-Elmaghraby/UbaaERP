@@ -21,7 +21,12 @@ export const theme = {
     textMuted: '#5B6B7C',
     border: '#DDE3EA',
     danger: '#C62828',
+    dangerBg: '#FDECEC',
     success: '#2E7D32',
+    successBg: '#EAF5EA',
+    // Amber, not the brand orange (logo only, docs/brand/README.md).
+    warning: '#8A5300',
+    warningBg: '#FFF4DE',
   },
   spacing: (n: number) => n * 4,
   radius: { sm: 6, md: 10, lg: 16 },

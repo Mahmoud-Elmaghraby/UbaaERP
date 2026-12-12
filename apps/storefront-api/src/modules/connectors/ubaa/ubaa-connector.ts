@@ -151,6 +151,13 @@ export class UbaaConnector implements StorefrontConnector {
         creditLimit: money(c.creditLimit),
         balance: money(c.balance)!,
         minimumOrder: money(c.minimumOrder),
+        credit: {
+          mode: c.credit.mode,
+          committed: money(c.credit.committed)!,
+          overdueMode: c.credit.overdueMode,
+          overdueCount: c.credit.overdueCount,
+          overdueAmount: money(c.credit.overdueAmount)!,
+        },
         active: c.active,
       };
     } catch (err) {

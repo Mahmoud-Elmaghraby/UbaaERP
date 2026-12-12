@@ -123,6 +123,9 @@ export const integrationCustomerSearchQuerySchema = z.object({
 });
 export type IntegrationCustomerSearchQuery = z.infer<typeof integrationCustomerSearchQuerySchema>;
 
+export const creditRuleModeSchema = z.enum(['off', 'warn', 'block']);
+export type CreditRuleMode = z.infer<typeof creditRuleModeSchema>;
+
 export const integrationCustomerContextSchema = z.object({
   customerId: z.guid(),
   name: z.string(),
@@ -131,8 +134,20 @@ export const integrationCustomerContextSchema = z.object({
   creditLimit: moneySchema.nullable(),
   /** What the customer owes now (positive = owes). */
   balance: moneySchema,
-  /** Not decided for Alomda yet (plan §10.4): always null until a rule exists. */
+  /** Smallest storefront order: the customer's own (migration 0172), else the shop default; null = none. */
   minimumOrder: moneySchema.nullable(),
+  /**
+   * The shop's credit rules ('sales.creditLimitMode' / 'sales.overdueInvoiceMode') and what already counts against the
+   * limit besides the balance, so the storefront applies the same rule the ERP applies when staff confirm.
+   */
+  credit: z.object({
+    mode: creditRuleModeSchema,
+    /** Confirmed orders not invoiced yet + his cheques still in hand (0 when the check is off). */
+    committed: moneySchema,
+    overdueMode: creditRuleModeSchema,
+    overdueCount: z.number().int().nonnegative(),
+    overdueAmount: moneySchema,
+  }),
   active: z.boolean(),
 });
 export type IntegrationCustomerContextDto = z.infer<typeof integrationCustomerContextSchema>;

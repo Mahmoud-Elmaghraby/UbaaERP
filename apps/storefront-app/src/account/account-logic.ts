@@ -10,11 +10,11 @@ export function balanceState(balance: MoneyDto): { state: BalanceState; amount: 
   return { state, amount: { amountMinorUnits: abs.toString(), currency: balance.currency } };
 }
 
-/** What is left to order on credit: limit − balance (a credit balance adds to it), never below zero. null = no limit. */
-export function availableCredit(creditLimit: MoneyDto | null, balance: MoneyDto): MoneyDto | null {
-  if (!creditLimit) return null;
-  const left = BigInt(creditLimit.amountMinorUnits) - BigInt(balance.amountMinorUnits);
-  return { amountMinorUnits: (left > 0n ? left : 0n).toString(), currency: creditLimit.currency };
+/** What is left to order on credit, as the server computes it (negative = over the limit), shown never below zero. */
+export function availableCredit(serverAvailable: MoneyDto | null): MoneyDto | null {
+  if (!serverAvailable) return null;
+  const left = BigInt(serverAvailable.amountMinorUnits);
+  return { amountMinorUnits: (left > 0n ? left : 0n).toString(), currency: serverAvailable.currency };
 }
 
 export type StatementPeriod = 'month' | 'quarter' | 'year' | 'all';

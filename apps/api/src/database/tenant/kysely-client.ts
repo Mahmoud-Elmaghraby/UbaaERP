@@ -577,6 +577,8 @@ export interface CustomersTable {
   opening_balance_date: string | null;
   /** Migration 0109 — minor units of default_currency; NULL = unlimited. */
   credit_limit_amount: Generated<string | null>;
+  /** Migration 0172 — storefront minimum order, minor units of default_currency; NULL = the shop default. */
+  minimum_order_amount: Generated<string | null>;
   /** Migration 0110 — default sales rep. */
   sales_rep_id: Generated<string | null>;
   /** Migration 0135 — its customer group (receivable account). */

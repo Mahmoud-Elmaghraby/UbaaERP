@@ -8,11 +8,16 @@ import { Text } from '../../src/ui/text';
 import { api } from '../../src/api/api';
 import { ApiError } from '../../src/api/api-error';
 import { lineKey, toRequestLines } from '../../src/cart/cart-logic';
+import { CheckoutPanel } from '../../src/cart/checkout-panel';
+import { checkoutView } from '../../src/cart/checkout-view';
 import { useCart } from '../../src/cart/cart-store';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
 import { Button, Centered, ErrorText, Stepper, styles } from '../../src/ui/components';
 import { notify } from '../../src/ui/confirm';
+
+/** Submit refusals answered with a fresh quote (sfCartChangedSchema): shown through the quote, not as an error. */
+const HANDLED = new Set(['cart_changed', 'checkout_blocked']);
 
 export default function CartScreen() {
   const { t } = useTranslation();
@@ -46,9 +51,10 @@ export default function CartScreen() {
       router.navigate('/orders');
     },
     onError: (err) => {
-      // The server re-priced the cart: show the new quote and let the customer confirm again.
-      if (err instanceof ApiError && err.code === 'cart_changed' && sfCartChangedSchema.safeParse(err.body).success) {
-        setNotice('cart.pricesChanged');
+      // The server re-priced the cart, or its rules refuse it now (balance or settings changed since the quote):
+      // show the new quote and let the customer act on it.
+      if (err instanceof ApiError && HANDLED.has(err.code) && sfCartChangedSchema.safeParse(err.body).success) {
+        setNotice(err.code === 'cart_changed' ? 'cart.pricesChanged' : 'cart.rulesChanged');
         void quote.refetch();
       }
     },
@@ -65,8 +71,7 @@ export default function CartScreen() {
   const quoted = new Map((quote.data?.lines ?? []).map((l) => [lineKey(l), l]));
   const unavailable = new Set((quote.data?.unavailable ?? []).map(lineKey));
   const total = quote.data?.total;
-  const belowMinimum =
-    total && quote.data?.minimumOrder ? BigInt(total.amountMinorUnits) < BigInt(quote.data.minimumOrder.amountMinorUnits) : false;
+  const rules = quote.data ? checkoutView(quote.data) : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -119,17 +124,15 @@ export default function CartScreen() {
             {quote.isFetching && !total ? t('cart.quoting') : total ? formatMoney(total) : '—'}
           </Text>
         </View>
-        {belowMinimum && quote.data?.minimumOrder && (
-          <Text style={styles.error}>{t('cart.minimumOrder', { amount: formatMoney(quote.data.minimumOrder) })}</Text>
-        )}
+        {rules && <CheckoutPanel view={rules} />}
         {notice && <ErrorText error={notice} />}
         {quote.isError && <ErrorText error={quote.error} />}
-        {place.isError && !(place.error instanceof ApiError && place.error.code === 'cart_changed') && <ErrorText error={place.error} />}
+        {place.isError && !(place.error instanceof ApiError && HANDLED.has(place.error.code)) && <ErrorText error={place.error} />}
         <Button
           title={place.isPending ? t('cart.placing') : t('cart.placeOrder')}
           onPress={() => place.mutate()}
           loading={place.isPending}
-          disabled={!total || quote.isFetching || belowMinimum || (quote.data?.lines.length ?? 0) === 0}
+          disabled={!total || quote.isFetching || (rules?.blocked ?? false) || (quote.data?.lines.length ?? 0) === 0}
         />
       </View>
     </View>

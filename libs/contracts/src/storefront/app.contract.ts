@@ -131,6 +131,25 @@ export const sfQuotedLineSchema = z.object({
   note: z.string().nullable(),
 });
 
+/**
+ * Before submit, the same rules the ERP applies when staff confirm (credit limit and overdue invoices, per the shop's
+ * settings) plus the storefront minimum order. `blocked` = the server will refuse this cart at submit.
+ */
+export const sfCheckoutChecksSchema = z.object({
+  belowMinimum: z.boolean(),
+  creditMode: z.enum(['off', 'warn', 'block']),
+  creditLimit: moneySchema.nullable(),
+  /** The limit minus what is owed or committed, before this cart; negative = already over; null = no limit. */
+  availableCredit: moneySchema.nullable(),
+  overLimit: z.boolean(),
+  overdueMode: z.enum(['off', 'warn', 'block']),
+  overdueCount: z.number().int().nonnegative(),
+  overdueAmount: moneySchema,
+  hasOverdue: z.boolean(),
+  blocked: z.boolean(),
+});
+export type SfCheckoutChecksDto = z.infer<typeof sfCheckoutChecksSchema>;
+
 export const sfQuoteSchema = z.object({
   lines: z.array(sfQuotedLineSchema),
   /** Cart lines dropped because the item is gone, hidden or has no price for this customer. */
@@ -138,9 +157,13 @@ export const sfQuoteSchema = z.object({
     z.object({ itemId: z.guid(), variantId: z.guid(), unitId: z.guid(), reason: z.enum(['not_found', 'no_price']) }),
   ),
   total: moneySchema.nullable(),
+  /** The customer's own minimum, else the shop's; null = none (or the source could not be reached). */
   minimumOrder: moneySchema.nullable(),
+  /** The shop's minimum-order and credit rules for this cart, read live; null = the source could not be reached. */
+  checks: sfCheckoutChecksSchema.nullable(),
 });
 export type SfQuoteDto = z.infer<typeof sfQuoteSchema>;
+
 
 export const sfPlaceOrderSchema = sfQuoteRequestSchema.extend({
   notes: z.string().trim().max(2000).nullable().default(null),
@@ -152,7 +175,8 @@ export const SF_IDEMPOTENCY_HEADER = 'Idempotency-Key';
 export const sfIdempotencyKeySchema = z.string().trim().min(8).max(100);
 
 /** 409 on checkout when the cart no longer prices as sent: the app shows this fresh quote instead. */
-export const sfCartChangedSchema = z.object({ code: z.literal('cart_changed'), quote: sfQuoteSchema });
+/** A 409 at submit that carries a fresh quote: re-priced (cart_changed) or refused by the shop's rules (checkout_blocked). */
+export const sfCartChangedSchema = z.object({ code: z.enum(['cart_changed', 'checkout_blocked']), quote: sfQuoteSchema });
 
 export const sfOrderStatusSchema = z.enum([
   'submitted',
@@ -190,6 +214,11 @@ export type SfOrderDto = z.infer<typeof sfOrderSchema>;
 export const sfAccountContextSchema = z.object({
   creditLimit: moneySchema.nullable(),
   balance: moneySchema,
+  /**
+   * The limit minus the balance, confirmed orders not invoiced, cheques in hand and app orders still under review —
+   * the same figure the cart checks against; negative = over the limit; null = no limit.
+   */
+  availableCredit: moneySchema.nullable(),
   minimumOrder: moneySchema.nullable(),
 });
 export type SfAccountContextDto = z.infer<typeof sfAccountContextSchema>;

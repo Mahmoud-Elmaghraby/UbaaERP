@@ -164,8 +164,27 @@ describe('Integration API reads (e2e)', () => {
       creditLimit: { amountMinorUnits: '500000', currency: 'EGP' },
       balance: { amountMinorUnits: '0', currency: 'EGP' },
       minimumOrder: null,
+      credit: {
+        mode: 'warn',
+        committed: { amountMinorUnits: '0', currency: 'EGP' },
+        overdueMode: 'warn',
+        overdueCount: 0,
+        overdueAmount: { amountMinorUnits: '0', currency: 'EGP' },
+      },
       active: true,
     });
+    // Minimum order (migration 0172): the shop default in the company currency, then the customer's own wins.
+    await db.insertInto('app_settings').values({ key: 'sales.storefrontMinimumOrder', value: JSON.stringify(750.5), updated_by: null }).execute();
+    try {
+      const withDefault = await get(`customers/${ids.customer}/context`).expect(200);
+      expect(withDefault.body.minimumOrder).toEqual({ amountMinorUnits: '75050', currency: 'EGP' });
+      await db.updateTable('customers').set({ minimum_order_amount: '20000' }).where('id', '=', ids.customer).execute();
+      const own = await get(`customers/${ids.customer}/context`).expect(200);
+      expect(own.body.minimumOrder).toEqual({ amountMinorUnits: '20000', currency: 'EGP' });
+    } finally {
+      await db.updateTable('customers').set({ minimum_order_amount: null }).where('id', '=', ids.customer).execute();
+      await db.deleteFrom('app_settings').where('key', '=', 'sales.storefrontMinimumOrder').execute();
+    }
     const statement = await get(`customers/${ids.customer}/statement?from=2026-01-01`).expect(200);
     expect(statement.body).toMatchObject({ partyKind: 'customer', party: { id: ids.customer }, currency: 'EGP', rows: [] });
     await get(`customers/${ids.customer}/open-invoices`).expect(200, []);

@@ -31,5 +31,5 @@ export const egp = (minor: number) => Money.fromMinorUnits(minor, 'EGP');
 
 /** A source customer the fake knows, with an optional price list. */
 export function addSourceCustomer(fake: FakeConnector, id: string, priceListRef: string | null = null, phone: string | null = null) {
-  fake.customers.set(id, { sourceCustomerId: id, name: `Customer ${id}`, phone, priceListRef, creditLimit: null, balance: egp(0), minimumOrder: null, active: true });
+  fake.customers.set(id, { sourceCustomerId: id, name: `Customer ${id}`, phone, priceListRef, creditLimit: null, balance: egp(0), minimumOrder: null, credit: { mode: 'off', committed: egp(0), overdueMode: 'off', overdueCount: 0, overdueAmount: egp(0) }, active: true });
 }

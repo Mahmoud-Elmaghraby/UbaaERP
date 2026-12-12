@@ -80,6 +80,9 @@ export const APP_SETTINGS = {
   /** W1: a sale on credit to a customer with an invoice past its due date (+ the grace days) — warned by default. */
   'sales.overdueInvoiceMode': { section: 'sales', group: 'credit', kind: 'choice', default: 'warn', options: ['off', 'warn', 'block'] },
   'sales.overdueGraceDays': { section: 'sales', group: 'credit', kind: 'number', default: 0, min: 0, max: 365, unit: 'days' },
+  // Storefront app (migration 0172): the smallest order a customer may place from the app, in the company currency;
+  // a customer's own minimum (customer screen) wins. Staff orders inside Ubaa are never checked against it.
+  'sales.storefrontMinimumOrder': { section: 'sales', group: 'storefront', feature: 'storefront', kind: 'number', default: null, nullable: true, min: 0, max: 999_999_999, decimals: 2, unit: 'companyCurrency' },
   'sales.returnWindowDays': { section: 'sales', group: 'returns', kind: 'number', default: null, nullable: true, min: 1, max: 3650, unit: 'days' },
   'sales.repRequired': { section: 'sales', group: 'documents', kind: 'boolean', default: false, feature: 'sales.reps' },
   /**

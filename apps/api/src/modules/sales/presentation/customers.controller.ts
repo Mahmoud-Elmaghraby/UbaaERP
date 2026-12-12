@@ -37,14 +37,28 @@ import { listScopeOf } from '../../../shared/list-scope/list-scope';
 import { documentFiltersOf, requestedPage, toDocumentPageDto } from '../../../shared/list-scope/paged-documents';
 
 function toDto(customer: Customer): CustomerDto {
-  const { creditLimitMinor, ...rest } = customer;
-  return customerSchema.parse({ ...rest, creditLimitMinorUnits: creditLimitMinor === null ? null : creditLimitMinor.toString() });
+  const { creditLimitMinor, minimumOrderMinor, ...rest } = customer;
+  return customerSchema.parse({
+    ...rest,
+    creditLimitMinorUnits: creditLimitMinor === null ? null : creditLimitMinor.toString(),
+    minimumOrderMinorUnits: minimumOrderMinor === null ? null : minimumOrderMinor.toString(),
+  });
 }
 
-function toInput<T extends { creditLimitMinorUnits?: string | null }>(body: T): Omit<T, 'creditLimitMinorUnits'> & { creditLimitMinor?: bigint | null } {
-  const { creditLimitMinorUnits, ...rest } = body;
-  if (creditLimitMinorUnits === undefined) return rest;
-  return { ...rest, creditLimitMinor: creditLimitMinorUnits === null ? null : BigInt(creditLimitMinorUnits) };
+type MinorUnitsBody = { creditLimitMinorUnits?: string | null; minimumOrderMinorUnits?: string | null };
+const toMinor = (units: string | null | undefined) => (units === undefined ? undefined : units === null ? null : BigInt(units));
+
+function toInput<T extends MinorUnitsBody>(
+  body: T,
+): Omit<T, keyof MinorUnitsBody> & { creditLimitMinor?: bigint | null; minimumOrderMinor?: bigint | null } {
+  const { creditLimitMinorUnits, minimumOrderMinorUnits, ...rest } = body;
+  const creditLimitMinor = toMinor(creditLimitMinorUnits);
+  const minimumOrderMinor = toMinor(minimumOrderMinorUnits);
+  return {
+    ...rest,
+    ...(creditLimitMinor !== undefined ? { creditLimitMinor } : {}),
+    ...(minimumOrderMinor !== undefined ? { minimumOrderMinor } : {}),
+  };
 }
 
 /**

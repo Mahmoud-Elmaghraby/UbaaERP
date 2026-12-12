@@ -20,6 +20,8 @@ import { ProductImagesService } from '../../inventory/application/services/produ
 import { SalePricingService } from '../../sales/application/services/sale-pricing.service';
 import { SalesRegisterService } from '../../sales/application/services/sales-register.service';
 import { CustomerLedgerSource } from '../../sales/infrastructure/statements/customer-ledger.source';
+import { CustomerCreditService } from '../../sales/application/services/customer-credit.service';
+import { AppSettingsRepository } from '../../../shared/app-settings/app-settings.repository';
 
 const money = (minor: bigint | string, currency: string) => ({ amountMinorUnits: minor.toString(), currency });
 
@@ -45,6 +47,8 @@ export class IntegrationReadService {
     private readonly ledger: CustomerLedgerSource,
     private readonly register: SalesRegisterService,
     private readonly images: ProductImagesService,
+    private readonly credit: CustomerCreditService,
+    private readonly settings: AppSettingsRepository,
   ) {}
 
   /**
@@ -229,11 +233,11 @@ export class IntegrationReadService {
     return rows.map((row) => ({ id: row.id, name: row.name, phone: row.phone, branchId: null }));
   }
 
-  /** Price list, credit limit and what the customer owes now, in the customer's currency. */
+  /** Price list, credit limit and rules, minimum order and what the customer owes now, in the customer's currency. */
   async customerContext(db: Kysely<TenantDatabase>, customerId: string): Promise<IntegrationCustomerContextDto> {
     const customer = await db
       .selectFrom('customers')
-      .select(['id', 'name', 'price_list_id', 'credit_limit_amount', 'default_currency', 'is_active'])
+      .select(['id', 'name', 'price_list_id', 'credit_limit_amount', 'minimum_order_amount', 'default_currency', 'is_active'])
       .where('id', '=', customerId)
       .where('is_system_default', '=', false)
       .executeTakeFirst();
@@ -241,15 +245,33 @@ export class IntegrationReadService {
     const currency = customer.default_currency;
     const entries = await this.ledger.listEntries(db, customerId);
     const balance = entries.filter((entry) => entry.currency === currency).reduce((sum, entry) => sum + entry.amountMinor, 0n);
+    const check = await this.credit.check(db, customerId, null, false);
     return {
       customerId: customer.id,
       name: customer.name,
       priceListId: customer.price_list_id,
       creditLimit: customer.credit_limit_amount === null ? null : money(customer.credit_limit_amount, currency),
       balance: money(balance, currency),
-      minimumOrder: null,
+      minimumOrder: await this.minimumOrder(db, customer.minimum_order_amount, currency),
+      credit: {
+        mode: check.mode,
+        committed: money(check.pendingOrdersMinor + check.chequesInHandMinor, currency),
+        overdueMode: check.overdueMode,
+        overdueCount: check.overdue.count,
+        overdueAmount: money(check.overdue.amountMinor, currency),
+      },
       active: customer.is_active,
     };
+  }
+
+  /** The customer's own minimum, else the shop default — which is in the company currency, so only for those customers. */
+  private async minimumOrder(db: Kysely<TenantDatabase>, ownMinor: string | null, currency: string) {
+    if (ownMinor !== null) return money(ownMinor, currency);
+    const shopDefault = await this.settings.get(db, 'sales.storefrontMinimumOrder');
+    if (shopDefault === null) return null;
+    const company = await db.selectFrom('tenant_settings').select('currency_code').executeTakeFirst();
+    if ((company?.currency_code ?? 'EGP') !== currency) return null;
+    return money(BigInt(Math.round(shopDefault * 100)), currency);
   }
 
   statement(db: Kysely<TenantDatabase>, customerId: string, query: IntegrationStatementQuery): Promise<IntegrationStatementDto> {

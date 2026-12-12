@@ -24,6 +24,8 @@ export const customerSchema = z.object({
   priceListId: z.guid().nullable(),
   /** Credit limit in minor units of defaultCurrency (null = unlimited). */
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable(),
+  /** Storefront minimum order in minor units of defaultCurrency (null = the shop default, migration 0172). */
+  minimumOrderMinorUnits: z.string().regex(/^\d+$/).nullable().default(null),
   /** Default sales rep (migration 0110). */
   salesRepId: z.guid().nullable().default(null),
   /** Customer group (migration 0135) — its receivable account, if it has one. */
@@ -57,6 +59,8 @@ export const createCustomerSchema = z.object({
   customerGroupId: z.guid().nullable().optional(),
   /** Minor units of defaultCurrency; null = unlimited. */
   creditLimitMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
+  /** Minor units of defaultCurrency; null = the shop default. */
+  minimumOrderMinorUnits: z.string().regex(/^\d+$/).nullable().optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateCustomerDto = z.infer<typeof createCustomerSchema>;

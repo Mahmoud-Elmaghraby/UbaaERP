@@ -114,6 +114,7 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
       priceListId: customer?.priceListId ?? null,
       customerGroupId: customer?.customerGroupId ?? null,
       creditLimitMinorUnits: customer?.creditLimitMinorUnits ?? null,
+      minimumOrderMinorUnits: customer?.minimumOrderMinorUnits ?? null,
       salesRepId: customer?.salesRepId ?? null,
       notes: customer?.notes ?? '',
       isActive: customer?.isActive ?? true,
@@ -319,6 +320,26 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
                       </FormItem>
                     )}
                   />
+                  <WhenFeature feature={FEATURE_KEYS.STOREFRONT}>
+                    <FormField
+                      control={form.control}
+                      name="minimumOrderMinorUnits"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('sales.customers.minimumOrder')}</FormLabel>
+                          <FormControl>
+                            <CreditLimitInput
+                              value={field.value ?? null}
+                              onChange={field.onChange}
+                              placeholder={t('sales.customers.minimumOrderShopDefault')}
+                            />
+                          </FormControl>
+                          <p className="text-xs text-muted-foreground">{t('sales.customers.minimumOrderHint')}</p>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </WhenFeature>
                   <FormField
                     control={form.control}
                     name="priceListId"
@@ -421,8 +442,19 @@ function CustomerEditor({ customer }: { customer: CustomerDto | undefined }) {
   );
 }
 
-/** Credit limit in the customer's currency: the user types a decimal, the form holds minor units ('' = unlimited). */
-function CreditLimitInput({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
+/**
+ * An amount in the customer's currency (credit limit, minimum order): the user types a decimal, the form holds minor
+ * units ('' = none).
+ */
+function CreditLimitInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string | null;
+  onChange: (value: string | null) => void;
+  placeholder?: string;
+}) {
   const { t } = useTranslation();
   const [text, setText] = useState(() => (value === null ? '' : minorUnitsToDecimalString(value)));
   const [invalid, setInvalid] = useState(false);
@@ -432,7 +464,7 @@ function CreditLimitInput({ value, onChange }: { value: string | null; onChange:
         dir="ltr"
         inputMode="decimal"
         value={text}
-        placeholder={t('sales.customers.creditLimitUnlimited')}
+        placeholder={placeholder ?? t('sales.customers.creditLimitUnlimited')}
         aria-invalid={invalid}
         onChange={(e) => {
           const next = e.target.value;

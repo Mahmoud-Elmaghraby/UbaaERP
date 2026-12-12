@@ -9,11 +9,10 @@ describe('account logic', () => {
     expect(balanceState(egp(0)).state).toBe('settled');
   });
 
-  it('computes available credit, adding a credit balance and never going below zero', () => {
-    expect(availableCredit(null, egp(10))).toBeNull();
-    expect(availableCredit(egp(1000), egp(300))).toEqual(egp(700));
-    expect(availableCredit(egp(1000), egp(-200))).toEqual(egp(1200));
-    expect(availableCredit(egp(1000), egp(1500))).toEqual(egp(0));
+  it("shows the server's available credit, never below zero", () => {
+    expect(availableCredit(null)).toBeNull();
+    expect(availableCredit(egp(700))).toEqual(egp(700));
+    expect(availableCredit(egp(-500))).toEqual(egp(0));
   });
 
   it('builds statement periods ending today, across a year boundary', () => {

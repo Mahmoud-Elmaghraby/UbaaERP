@@ -8,8 +8,12 @@ import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-cont
 import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-connection-manager';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { CatalogReadService, toMoneyDto } from '../../catalog/application/catalog-read.service';
+import { CheckoutRulesService } from '../../catalog/application/checkout-rules.service';
 
 type Db = Kysely<StorefrontTenantDatabase>;
+
+/** The cart breaks the shop's minimum-order or credit rule (thrown inside the order's transaction to roll it back). */
+class CheckoutBlocked extends Error {}
 
 /**
  * Placing and reading the customer's own orders (plan §2.4, §5). Placing re-prices the cart from the cache (the app
@@ -22,6 +26,7 @@ export class OrdersService {
   constructor(
     private readonly connections: StorefrontConnectionManager,
     private readonly catalog: CatalogReadService,
+    private readonly checkout: CheckoutRulesService,
   ) {}
 
   async place(tenant: ResolvedTenant, customer: AuthenticatedCustomer, idempotencyKey: string, input: SfPlaceOrderInput): Promise<{ order: SfOrderDto; replayed: boolean }> {
@@ -37,9 +42,18 @@ export class OrdersService {
       throw new AppError(409, 'cart_changed', { quote: await this.catalog.quote(tenant, customer, { lines: input.lines }) });
     }
     const total = pricing.total;
+    // Read before the transaction (an HTTP call); null = the source is down: the order goes as a draft and the staff's
+    // credit check at confirm decides.
+    const context = await this.checkout.customerContext(tenant, customer);
 
     try {
       const orderId = await db.transaction().execute(async (trx) => {
+        if (context) {
+          // Two submits at once must both count against the limit: the second waits for the first to commit.
+          await trx.selectFrom('customers').select('id').where('id', '=', customer.id).forUpdate().executeTakeFirst();
+          const rules = await this.checkout.evaluate(trx, customer, context, total);
+          if (rules.checks.blocked) throw new CheckoutBlocked();
+        }
         const { rows } = await sql<{ n: string }>`SELECT nextval('order_number_seq')::text AS n`.execute(trx);
         const order = await trx
           .insertInto('orders')
@@ -81,6 +95,9 @@ export class OrdersService {
       });
       return { order: await this.get(tenant, customer, orderId), replayed: false };
     } catch (err) {
+      if (err instanceof CheckoutBlocked) {
+        throw new AppError(409, 'checkout_blocked', { quote: await this.catalog.quote(tenant, customer, { lines: input.lines }) });
+      }
       // The same key sent twice at once: the other request won; answer with its order.
       if (isUniqueViolation(err, 'orders_idempotency_uq')) {
         const winner = await this.findByKey(db, customer.id, idempotencyKey);

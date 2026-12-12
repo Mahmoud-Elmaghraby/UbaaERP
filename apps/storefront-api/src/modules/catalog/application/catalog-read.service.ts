@@ -6,6 +6,7 @@ import { DEFAULT_PRICE_LIST_REF, type StorefrontTenantDatabase } from '../../../
 import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
 import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-connection-manager';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
+import { CheckoutRulesService } from './checkout-rules.service';
 import { candidateKey, priceCart, type CartPricing, type PricedUnitCandidate } from '../domain/cart-pricing';
 
 type Db = Kysely<StorefrontTenantDatabase>;
@@ -19,7 +20,10 @@ export const toMoneyDto = (m: Money): MoneyDto => ({ amountMinorUnits: m.toMinor
  */
 @Injectable()
 export class CatalogReadService {
-  constructor(private readonly connections: StorefrontConnectionManager) {}
+  constructor(
+    private readonly connections: StorefrontConnectionManager,
+    private readonly checkout: CheckoutRulesService,
+  ) {}
 
   async catalog(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfCatalogDto> {
     const db = this.connections.getClient(tenant.schemaName);
@@ -93,6 +97,7 @@ export class CatalogReadService {
 
   async quote(tenant: ResolvedTenant, customer: AuthenticatedCustomer, request: SfQuoteRequest): Promise<SfQuoteDto> {
     const pricing = await this.priceCart(tenant, customer, request.lines);
+    const rules = await this.checkout.forQuote(tenant, customer, pricing.total);
     return {
       lines: pricing.lines.map((l) => ({
         itemId: l.itemId,
@@ -107,7 +112,8 @@ export class CatalogReadService {
       })),
       unavailable: pricing.unavailable,
       total: pricing.total ? toMoneyDto(pricing.total) : null,
-      minimumOrder: null, // not decided for Alomda (plan §10.4)
+      minimumOrder: rules?.minimumOrder ? toMoneyDto(rules.minimumOrder) : null,
+      checks: rules?.checks ?? null,
     };
   }
 
