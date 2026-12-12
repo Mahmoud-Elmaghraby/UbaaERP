@@ -238,6 +238,18 @@ export const sfSuggestedBasketSchema = z.object({
 });
 export type SfSuggestedBasketDto = z.infer<typeof sfSuggestedBasketSchema>;
 
+// ---- Order-status notifications (tier A3) ----
+
+/** ExponentPushToken[...] or the newer ExpoPushToken[...]: the only kind the storefront sends to (Expo Push). */
+export const SF_EXPO_PUSH_TOKEN_PATTERN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
+
+/** PUT /app/v1/me/push-token: this phone's token, on the session it signed in with; null = stop notifications. */
+export const sfPushTokenSchema = z.object({ token: z.string().regex(SF_EXPO_PUSH_TOKEN_PATTERN).nullable() });
+export type SfPushTokenInput = z.infer<typeof sfPushTokenSchema>;
+
+/** `data` of an order-status notification: the app opens the order when it is tapped. */
+export const sfOrderNotificationDataSchema = z.object({ type: z.literal('order_status'), orderId: z.guid(), status: z.string() });
+
 // ---- Account (B2B) ----
 
 export const sfAccountContextSchema = z.object({

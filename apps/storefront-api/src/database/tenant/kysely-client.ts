@@ -223,6 +223,27 @@ export interface CustomerFavouritesTable {
   created_at: Generated<Date>;
 }
 
+// ---- 0005_order_notifications ----
+
+export interface NotificationOutboxTable {
+  id: Generated<string>;
+  customer_id: string;
+  order_id: string;
+  status: string;
+  state: Generated<'pending' | 'sent' | 'failed' | 'skipped'>;
+  attempts: Generated<number>;
+  next_attempt_at: Generated<Date>;
+  last_error: string | null;
+  created_at: Generated<Date>;
+  done_at: Date | null;
+}
+
+export interface PushTicketsTable {
+  ticket_id: string;
+  push_token: string;
+  created_at: Generated<Date>;
+}
+
 export interface StorefrontTenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   branches: BranchesTable;
@@ -241,6 +262,8 @@ export interface StorefrontTenantDatabase {
   sync_runs: SyncRunsTable;
   staff_users: StaffUsersTable;
   customer_favourites: CustomerFavouritesTable;
+  notification_outbox: NotificationOutboxTable;
+  push_tickets: PushTicketsTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;

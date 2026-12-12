@@ -14,6 +14,8 @@ describe('validateEnv', () => {
       STOREFRONT_AUTH_THROTTLE_LIMIT: 20,
       STOREFRONT_SYNC_INTERVAL_SECONDS: 900,
       STOREFRONT_PUSH_INTERVAL_SECONDS: 5,
+      STOREFRONT_NOTIFY_INTERVAL_SECONDS: 5,
+      STOREFRONT_EXPO_PUSH_URL: 'https://exp.host/--/api/v2/push',
       STOREFRONT_CORS_ORIGINS: [],
     });
   });

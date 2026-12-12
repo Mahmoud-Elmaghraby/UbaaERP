@@ -5,10 +5,13 @@ import { Money } from '@erp-platform/shared-kernel';
 import { AppModule } from '../../src/app.module';
 import { ConnectorRegistry } from '../../src/modules/connectors/connector-registry';
 import { FakeConnector } from '../../src/modules/connectors/fake/fake-connector';
+import { PUSH_SENDER } from '../../src/modules/notifications/infrastructure/expo-push.client';
 import type { ResolvedTenant } from '../../src/shared/tenancy/tenant-resolver.service';
+import { FakePushSender } from './fake-push-sender';
 
-/** The real app with one FakeConnector per client (by schema), created on first use. */
-export async function createAppWithFakeConnectors(): Promise<{ app: INestApplication; fakeFor: (schemaName: string) => FakeConnector }> {
+/** The real app with one FakeConnector per client (by schema), created on first use, and a push sender that records. */
+export async function createAppWithFakeConnectors(): Promise<{ app: INestApplication; fakeFor: (schemaName: string) => FakeConnector; push: FakePushSender }> {
+  const push = new FakePushSender();
   const fakes = new Map<string, FakeConnector>();
   const fakeFor = (schemaName: string) => {
     let fake = fakes.get(schemaName);
@@ -21,10 +24,12 @@ export async function createAppWithFakeConnectors(): Promise<{ app: INestApplica
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ConnectorRegistry)
     .useValue({ forTenant: (tenant: ResolvedTenant) => fakeFor(tenant.schemaName) })
+    .overrideProvider(PUSH_SENDER)
+    .useValue(push)
     .compile();
   const app = moduleRef.createNestApplication({ rawBody: true });
   await app.init();
-  return { app, fakeFor };
+  return { app, fakeFor, push };
 }
 
 export const egp = (minor: number) => Money.fromMinorUnits(minor, 'EGP');

@@ -15,6 +15,12 @@ const envSchema = z.object({
   STOREFRONT_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86400).default(900),
   /** How often pending orders are pushed to the source; 0 turns the worker off (tests). */
   STOREFRONT_PUSH_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
+  /** How often order-status notifications are sent through Expo Push; 0 turns the worker off. */
+  STOREFRONT_NOTIFY_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
+  /** Expo Push API base; only changed to point at a stub. */
+  STOREFRONT_EXPO_PUSH_URL: z.url().default('https://exp.host/--/api/v2/push'),
+  /** Optional: Expo's access token, needed only once "enhanced push security" is turned on for the Expo project. */
+  STOREFRONT_EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
   /** AES-256-GCM key (32 bytes, base64) for clients' connector settings; needed once a client is connected. */
   STOREFRONT_SECRETS_KEY: z.string().optional(),
   /**
