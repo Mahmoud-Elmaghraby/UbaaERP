@@ -28,4 +28,6 @@ export const FEATURE_KEYS = {
   FLEET: 'fleet',
   /** HR & payroll — a plan module of its own. */
   HR: 'hr',
+  /** Storefront plan §4.1: the customers' ordering app (integration API). */
+  STOREFRONT: 'storefront',
 } as const;

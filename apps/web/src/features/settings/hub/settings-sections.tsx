@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   Activity,
+  Plug,
   Blocks,
   Building2,
   CalendarClock,
@@ -30,6 +31,7 @@ import { NumberingTab } from '../numbering-tab';
 import { TemplatesTab } from '../templates-tab';
 import { TaxesTab } from '../taxes-tab';
 import { BackgroundOperationsTab } from '../background-operations-tab';
+import { IntegrationsTab } from '../integrations-tab';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AppSettingsSection } from './app-settings-section';
@@ -99,6 +101,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'hr', group: 'modules', icon: IdCard, component: HrSection, permission: ['settings.manage', 'hr.salaries.manage', 'hr.attendance.manage'], feature: 'hr' },
   { id: 'inventory', group: 'modules', icon: Package, to: '/inventory/settings', permission: ['settings.manage', 'inventory.settings.manage'] },
   { id: 'accounting', group: 'modules', icon: FileText, to: '/accounting/settings', permission: 'accounting.periods', feature: 'accounting' },
+  { id: 'integrations', group: 'system', icon: Plug, component: IntegrationsTab, permission: 'settings.integrations.manage', feature: 'storefront' },
   { id: 'operations', group: 'system', icon: Activity, component: BackgroundOperationsTab },
   { id: 'audit', group: 'system', icon: History, to: '/audit-logs', permission: 'audit_logs.view' },
 ];
