@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { sfCustomerStatusSchema, sfPhoneSchema } from './app.contract';
+import { moneySchema } from '../inventory/money.contract';
+import { sfCustomerStatusSchema, sfOrderStatusSchema, sfPhoneSchema } from './app.contract';
 
 /**
  * The storefront panel's API for the client's own staff (docs/product/storefront-phase1-plan.md §6), `/panel/v1/...`.
@@ -95,3 +96,22 @@ export const sfSourceCustomerSchema = z.object({
   linked: z.boolean(),
 });
 export type SfSourceCustomerDto = z.infer<typeof sfSourceCustomerSchema>;
+
+// ---- Orders (panel) ----
+
+export const sfPushStateSchema = z.enum(['pending', 'sent', 'failed']);
+
+export const sfPanelOrderSchema = z.object({
+  id: z.guid(),
+  number: z.string(),
+  customerId: z.guid(),
+  customerName: z.string(),
+  status: sfOrderStatusSchema,
+  pushState: sfPushStateSchema,
+  pushAttempts: z.number().int(),
+  lastPushError: z.string().nullable(),
+  sourceOrderNumber: z.string().nullable(),
+  total: moneySchema,
+  createdAt: z.coerce.date(),
+});
+export type SfPanelOrderDto = z.infer<typeof sfPanelOrderSchema>;

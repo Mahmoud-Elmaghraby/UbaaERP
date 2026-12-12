@@ -1,0 +1,160 @@
+import { Injectable } from '@nestjs/common';
+import type { SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto } from '@erp-platform/contracts';
+import { Money } from '@erp-platform/shared-kernel';
+import { sql, type Kysely } from 'kysely';
+import type { StorefrontTenantDatabase } from '../../../database/tenant/kysely-client';
+import { AppError, isUniqueViolation } from '../../../shared/errors/app-error';
+import type { AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
+import { StorefrontConnectionManager } from '../../../shared/tenancy/storefront-connection-manager';
+import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
+import { CatalogReadService, toMoneyDto } from '../../catalog/application/catalog-read.service';
+
+type Db = Kysely<StorefrontTenantDatabase>;
+
+/**
+ * Placing and reading the customer's own orders (plan §2.4, §5). Placing re-prices the cart from the cache (the app
+ * never sets a price), and commits the order, its lines and its first history row in one transaction with
+ * push_state = pending; the push worker takes it to the source from there. One order per (customer, Idempotency-Key).
+ * Every read is filtered by the token's customer id.
+ */
+@Injectable()
+export class OrdersService {
+  constructor(
+    private readonly connections: StorefrontConnectionManager,
+    private readonly catalog: CatalogReadService,
+  ) {}
+
+  async place(tenant: ResolvedTenant, customer: AuthenticatedCustomer, idempotencyKey: string, input: SfPlaceOrderInput): Promise<{ order: SfOrderDto; replayed: boolean }> {
+    const db = this.connections.getClient(tenant.schemaName);
+    const existing = await this.findByKey(db, customer.id, idempotencyKey);
+    if (existing) return { order: await this.get(tenant, customer, existing), replayed: true };
+
+    const branch = await db.selectFrom('branches').select('active').where('id', '=', customer.defaultBranchId).executeTakeFirst();
+    if (!branch?.active) throw new AppError(409, 'branch_unavailable');
+
+    const pricing = await this.catalog.priceCart(tenant, customer, input.lines);
+    if (pricing.unavailable.length > 0 || !pricing.total) {
+      throw new AppError(409, 'cart_changed', { quote: await this.catalog.quote(tenant, customer, { lines: input.lines }) });
+    }
+    const total = pricing.total;
+
+    try {
+      const orderId = await db.transaction().execute(async (trx) => {
+        const { rows } = await sql<{ n: string }>`SELECT nextval('order_number_seq')::text AS n`.execute(trx);
+        const order = await trx
+          .insertInto('orders')
+          .values({
+            number: `SF-${rows[0].n.padStart(6, '0')}`,
+            customer_id: customer.id,
+            branch_id: customer.defaultBranchId,
+            idempotency_key: idempotencyKey,
+            status: 'submitted',
+            total_minor: total.toMinorUnits().toString(),
+            currency: total.currency,
+            notes: input.notes,
+            source_order_id: null,
+            source_order_number: null,
+            last_push_error: null,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await trx
+          .insertInto('order_lines')
+          .values(
+            pricing.lines.map((l, i) => ({
+              order_id: order.id,
+              line_no: i + 1,
+              item_id: l.itemId,
+              variant_id: l.variantId,
+              unit_id: l.unitId,
+              item_name: l.itemName,
+              unit_name: l.unitName,
+              quantity: l.quantity,
+              unit_price_minor: l.unitPrice.toMinorUnits().toString(),
+              line_total_minor: l.lineTotal.toMinorUnits().toString(),
+              note: l.note,
+            })),
+          )
+          .execute();
+        await trx.insertInto('order_status_history').values({ order_id: order.id, from_status: null, to_status: 'submitted', origin: 'customer', note: null }).execute();
+        return order.id;
+      });
+      return { order: await this.get(tenant, customer, orderId), replayed: false };
+    } catch (err) {
+      // The same key sent twice at once: the other request won; answer with its order.
+      if (isUniqueViolation(err, 'orders_idempotency_uq')) {
+        const winner = await this.findByKey(db, customer.id, idempotencyKey);
+        if (winner) return { order: await this.get(tenant, customer, winner), replayed: true };
+      }
+      throw err;
+    }
+  }
+
+  async list(tenant: ResolvedTenant, customer: AuthenticatedCustomer): Promise<SfOrderSummaryDto[]> {
+    const rows = await this.connections
+      .getClient(tenant.schemaName)
+      .selectFrom('orders as o')
+      .leftJoin('order_lines as l', 'l.order_id', 'o.id')
+      .select(['o.id', 'o.number', 'o.status', 'o.total_minor', 'o.currency', 'o.created_at'])
+      .select((eb) => eb.fn.count<string>('l.id').as('item_count'))
+      .where('o.customer_id', '=', customer.id)
+      .groupBy('o.id')
+      .orderBy('o.created_at', 'desc')
+      .limit(100)
+      .execute();
+    return rows.map((r) => ({
+      id: r.id,
+      number: r.number,
+      status: r.status,
+      total: toMoneyDto(Money.fromMinorUnits(BigInt(r.total_minor), r.currency.trim())),
+      itemCount: Number(r.item_count),
+      createdAt: r.created_at,
+    }));
+  }
+
+  /** Another customer's order id is simply not found. */
+  async get(tenant: ResolvedTenant, customer: AuthenticatedCustomer, orderId: string): Promise<SfOrderDto> {
+    const db = this.connections.getClient(tenant.schemaName);
+    const o = await db.selectFrom('orders').selectAll().where('id', '=', orderId).where('customer_id', '=', customer.id).executeTakeFirst();
+    if (!o) throw new AppError(404, 'order_not_found');
+    const currency = o.currency.trim();
+    const lines = await db.selectFrom('order_lines').selectAll().where('order_id', '=', o.id).orderBy('line_no').execute();
+    const history = await db.selectFrom('order_status_history').select(['to_status', 'at']).where('order_id', '=', o.id).orderBy('at').execute();
+    const money = (minor: string) => toMoneyDto(Money.fromMinorUnits(BigInt(minor), currency));
+    return {
+      id: o.id,
+      number: o.number,
+      status: o.status,
+      total: money(o.total_minor),
+      itemCount: lines.length,
+      createdAt: o.created_at,
+      notes: o.notes,
+      sourceOrderNumber: o.source_order_number,
+      lines: lines.map((l) => ({
+        itemId: l.item_id,
+        variantId: l.variant_id,
+        unitId: l.unit_id,
+        name: l.item_name,
+        unitName: l.unit_name,
+        quantity: l.quantity,
+        unitPrice: money(l.unit_price_minor),
+        lineTotal: money(l.line_total_minor),
+        note: l.note,
+      })),
+      history: history.map((h) => ({ status: h.to_status, at: h.at })),
+    };
+  }
+
+  /** The same lines as a past order, priced as of now. */
+  async reorder(tenant: ResolvedTenant, customer: AuthenticatedCustomer, orderId: string): Promise<SfQuoteDto> {
+    const order = await this.get(tenant, customer, orderId);
+    return this.catalog.quote(tenant, customer, {
+      lines: order.lines.map((l) => ({ itemId: l.itemId, variantId: l.variantId, unitId: l.unitId, quantity: l.quantity, note: l.note })),
+    });
+  }
+
+  private async findByKey(db: Db, customerId: string, key: string): Promise<string | undefined> {
+    const row = await db.selectFrom('orders').select('id').where('customer_id', '=', customerId).where('idempotency_key', '=', key).executeTakeFirst();
+    return row?.id;
+  }
+}

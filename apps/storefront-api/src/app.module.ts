@@ -3,6 +3,7 @@ import { HealthController } from './health/health.controller';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { ConnectorsModule } from './modules/connectors/connectors.module';
 import { CustomersModule } from './modules/customers/customers.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { SharedAuthModule } from './shared/auth/shared-auth.module';
 
 /**
@@ -10,7 +11,7 @@ import { SharedAuthModule } from './shared/auth/shared-auth.module';
  * its own database. It reaches the ERP only over HTTP through a connector; it never imports apps/api.
  */
 @Module({
-  imports: [SharedAuthModule, ConnectorsModule, CustomersModule, CatalogModule],
+  imports: [SharedAuthModule, ConnectorsModule, CustomersModule, CatalogModule, OrdersModule],
   controllers: [HealthController],
 })
 export class AppModule {}

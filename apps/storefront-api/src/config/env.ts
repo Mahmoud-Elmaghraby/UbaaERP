@@ -13,6 +13,8 @@ const envSchema = z.object({
   STOREFRONT_AUTH_THROTTLE_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
   /** How often connected clients' catalogue and prices are re-synced; 0 turns the worker off (tests). */
   STOREFRONT_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86400).default(900),
+  /** How often pending orders are pushed to the source; 0 turns the worker off (tests). */
+  STOREFRONT_PUSH_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
 });
 export type StorefrontEnv = z.infer<typeof envSchema>;
 

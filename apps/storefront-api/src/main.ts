@@ -7,7 +7,8 @@ import { validateEnv } from './config/env';
 
 async function bootstrap(): Promise<void> {
   const env = validateEnv(process.env);
-  const app = await NestFactory.create(AppModule);
+  // rawBody: webhook signatures are checked over the exact bytes the source sent.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.use(helmet());
   app.enableShutdownHooks();
   await app.listen(env.STOREFRONT_PORT);

@@ -22,7 +22,7 @@ export async function createAppWithFakeConnectors(): Promise<{ app: INestApplica
     .overrideProvider(ConnectorRegistry)
     .useValue({ forTenant: (tenant: ResolvedTenant) => fakeFor(tenant.schemaName) })
     .compile();
-  const app = moduleRef.createNestApplication();
+  const app = moduleRef.createNestApplication({ rawBody: true });
   await app.init();
   return { app, fakeFor };
 }

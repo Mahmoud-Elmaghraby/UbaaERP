@@ -147,6 +147,13 @@ export const sfPlaceOrderSchema = sfQuoteRequestSchema.extend({
 });
 export type SfPlaceOrderInput = z.infer<typeof sfPlaceOrderSchema>;
 
+/** Required on POST /orders: the same key returns the first order and creates nothing new. */
+export const SF_IDEMPOTENCY_HEADER = 'Idempotency-Key';
+export const sfIdempotencyKeySchema = z.string().trim().min(8).max(100);
+
+/** 409 on checkout when the cart no longer prices as sent: the app shows this fresh quote instead. */
+export const sfCartChangedSchema = z.object({ code: z.literal('cart_changed'), quote: sfQuoteSchema });
+
 export const sfOrderStatusSchema = z.enum([
   'submitted',
   'received',
