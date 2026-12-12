@@ -1,0 +1,21 @@
+import { readAppConfig } from '../config/app-config';
+
+/** Brand tokens (docs/brand/README.md); the client's own colours come from its white-label config. */
+const client = readAppConfig().colors;
+
+export const theme = {
+  colors: {
+    primary: client.primary,
+    primaryDark: client.primaryDark,
+    background: '#F5F7FA',
+    surface: '#FFFFFF',
+    text: '#0B2D4D',
+    textMuted: '#5B6B7C',
+    border: '#DDE3EA',
+    danger: '#C62828',
+    success: '#2E7D32',
+  },
+  spacing: (n: number) => n * 4,
+  radius: { sm: 6, md: 10, lg: 16 },
+  font: { regular: undefined as string | undefined, size: { sm: 13, md: 15, lg: 18, xl: 22 } },
+} as const;

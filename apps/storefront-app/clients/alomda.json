@@ -1,0 +1,8 @@
+{
+  "name": "العمدة",
+  "storefrontTenant": "alomda",
+  "scheme": "alomda",
+  "androidPackage": "com.ubaa.storefront.alomda",
+  "iosBundleId": "com.ubaa.storefront.alomda",
+  "colors": { "primary": "#0F77C8", "primaryDark": "#0B2D4D" }
+}

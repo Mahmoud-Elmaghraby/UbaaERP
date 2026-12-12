@@ -72,6 +72,7 @@ module.exports = {
       { type: 'accounting-bank-accounts', pattern: 'apps/web/src/features/accounting/components/bank-accounts/**' },
       { type: 'app-api', pattern: 'apps/api/**' },
       { type: 'app-storefront-api', pattern: 'apps/storefront-api/**' },
+      { type: 'app-storefront-app', pattern: 'apps/storefront-app/**' },
       { type: 'app-web', pattern: 'apps/web/**' },
       { type: 'app-desktop', pattern: 'apps/desktop/**' },
       { type: 'lib-contracts', pattern: 'libs/contracts/**' },
@@ -90,6 +91,7 @@ module.exports = {
             disallow: [
               'app-api',
               'app-storefront-api',
+              'app-storefront-app',
               'app-web',
               'app-desktop',
               'inventory-products',
@@ -133,6 +135,12 @@ module.exports = {
             from: ['app-storefront-api'],
             disallow: ['app-api', 'app-web', 'app-desktop'],
             message: 'storefront-api must not import the ERP apps; use the integration API.',
+          },
+          {
+            // The customer app talks to storefront-api over HTTP only; shared code goes through libs/contracts.
+            from: ['app-storefront-app'],
+            disallow: ['app-api', 'app-web', 'app-desktop', 'app-storefront-api'],
+            message: 'storefront-app must not import other apps; use libs/contracts and the app API.',
           },
           {
             from: [
@@ -534,5 +542,9 @@ module.exports = {
     '*.config.cjs',
     // The storefront's own generated Prisma client (apps/storefront-api/prisma/schema.prisma).
     'apps/storefront-api/generated/**',
+    // Expo's generated types and native projects (apps/storefront-app).
+    '**/.expo/**',
+    'apps/storefront-app/android/**',
+    'apps/storefront-app/ios/**',
   ],
 };

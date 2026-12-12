@@ -4,6 +4,12 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    // Pin React 18 types: the Expo app (React 19) makes pnpm hoist @types/react 19, which libraries' own
+    // `import "react"` would otherwise pick up.
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    },
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
