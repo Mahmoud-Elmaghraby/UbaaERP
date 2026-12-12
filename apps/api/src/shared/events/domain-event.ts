@@ -25,4 +25,6 @@ export interface DomainEventPayload {
   actorUserId: string | null;
   metadata?: Record<string, unknown>;
   occurredAt: Date;
+  /** Set by OutboxDispatcherService only: the outbox row this event came from (stable across retries). */
+  outboxEventId?: string;
 }

@@ -607,6 +607,10 @@ export interface SalesOrdersTable {
   pos_session_id: Generated<string | null>;
   /** Migration 0130: the branch it belongs to (nullable for old code paths; services fill it). */
   branch_id: string | null;
+  /** Migration 0171: 'manual' | 'storefront'; the storefront's order number and Idempotency-Key. */
+  source: Generated<string>;
+  external_ref: Generated<string | null>;
+  external_key: Generated<string | null>;
 }
 
 export interface SalesOrderLinesTable {
@@ -2393,6 +2397,44 @@ export interface IntegrationApiKeysTable {
   revoked_by: string | null;
 }
 
+/** Migration 0171 — where order status changes are posted (storefront plan §4.5). */
+export interface WebhookSubscriptionsTable {
+  id: string;
+  url: string;
+  secret_encrypted: string;
+  /** Empty = every event type. */
+  event_types: Generated<string[]>;
+  is_active: Generated<boolean>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface WebhookDeliveriesTable {
+  id: string;
+  subscription_id: string;
+  outbox_event_id: string;
+  event_type: string;
+  payload: unknown;
+  status: Generated<string>;
+  attempts: Generated<number>;
+  next_attempt_at: Generated<Date>;
+  locked_until: Date | null;
+  last_error: string | null;
+  last_status_code: number | null;
+  delivered_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+export interface WebhookDeliveryAttemptsTable {
+  id: string;
+  delivery_id: string;
+  attempted_at: Generated<Date>;
+  status_code: number | null;
+  error: string | null;
+  duration_ms: number;
+}
+
 export interface TenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   tenant_settings: TenantSettingsTable;
@@ -2565,6 +2607,9 @@ export interface TenantDatabase {
   attachments: AttachmentsTable;
   exchange_rates: ExchangeRatesTable;
   integration_api_keys: IntegrationApiKeysTable;
+  webhook_subscriptions: WebhookSubscriptionsTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  webhook_delivery_attempts: WebhookDeliveryAttemptsTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;

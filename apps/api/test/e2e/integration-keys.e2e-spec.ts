@@ -42,9 +42,11 @@ describe('Integration API keys (e2e)', () => {
   serializeModuleToggles(() => db, ['storefront']);
 
   it('starts with the module off for a new tenant (migration 0170)', async () => {
-    // The e2e tenant is provisioned fresh: the migration's row is still there unless a test flipped it.
-    const row = await db.selectFrom('tenant_feature_toggles').select('enabled').where('feature_key', '=', 'storefront').executeTakeFirst();
-    expect(row).toBeDefined();
+    // The e2e tenant is shared by every e2e file and serializeModuleToggles deletes the toggle rows after each
+    // test, so whether 0170's (storefront, false) row is still here depends on file order. What holds always: the
+    // migration ran, and the module off blocks the keys screen.
+    const applied = await db.selectFrom('schema_migrations').select('migration_file').where('migration_file', 'like', '0170_%').executeTakeFirst();
+    expect(applied).toBeDefined();
     await setStorefront(false);
     await http().post('/integrations/keys').set(...authHeader(owner)).send({ name: 'Ordering app', scopes: ['catalog:read'] }).expect(403);
   });

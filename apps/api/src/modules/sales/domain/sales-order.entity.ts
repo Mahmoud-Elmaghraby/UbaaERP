@@ -60,6 +60,13 @@ export interface SalesOrder extends Discountable {
   updatedAt: Date;
 }
 
+/** Migration 0171: an order an outside system placed (the storefront), with its own number and idempotency key. */
+export interface SalesOrderOrigin {
+  source: 'storefront';
+  externalRef: string;
+  externalKey: string;
+}
+
 export interface SalesOrderWithLines extends SalesOrder {
   lines: SalesOrderLine[];
   /** Derived, never stored: sum of each line's net-of-line-discount amount, BEFORE the header-level discount. */
@@ -96,6 +103,8 @@ export interface CreateSalesOrderInput extends Discountable {
   salesRepId?: string | null;
   notes?: string | null;
   customFields?: Record<string, unknown>;
+  /** Set by the integration API only (never from the ERP's own screens). */
+  origin?: SalesOrderOrigin | null;
 }
 
 /** Header + wholesale line replacement — only while still 'draft'. */

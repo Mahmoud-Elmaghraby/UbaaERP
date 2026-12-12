@@ -320,6 +320,6 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     SalesEventPublisher,
   ],
   // Read by the integration API (modules/integrations): same prices as the web.
-  exports: [SalePricingService, CustomerLedgerSource, SalesRegisterService],
+  exports: [SalePricingService, CustomerLedgerSource, SalesRegisterService, SalesOrdersService],
 })
 export class SalesModule {}

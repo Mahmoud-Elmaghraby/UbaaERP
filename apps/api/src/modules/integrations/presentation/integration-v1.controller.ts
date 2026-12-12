@@ -1,7 +1,11 @@
-import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   INTEGRATION_DEFAULT_PRICE_LIST,
+  integrationCreateSalesOrderSchema,
+  type IntegrationCreateSalesOrderInput,
+  type IntegrationSalesOrderDto,
   integrationCustomerSearchQuerySchema,
   integrationDeltaQuerySchema,
   integrationStatementQuerySchema,
@@ -19,7 +23,9 @@ import {
   type IntegrationWhoAmIDto,
 } from '@erp-platform/contracts';
 import { TenantConnectionManager } from '../../../shared/tenancy/tenant-connection-manager';
+import { NoAudit } from '../../../shared/audit/audit-changes.interceptor';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
+import { IntegrationOrdersService } from '../application/integration-orders.service';
 import { IntegrationReadService } from '../application/integration-read.service';
 import { CurrentIntegration } from './current-integration.decorator';
 import { IntegrationKeyGuard, RequireIntegrationScope, type IntegrationPrincipal } from './integration-key.guard';
@@ -37,7 +43,37 @@ export class IntegrationV1Controller {
   constructor(
     private readonly connections: TenantConnectionManager,
     private readonly reads: IntegrationReadService,
+    private readonly orders: IntegrationOrdersService,
   ) {}
+
+  /**
+   * A DRAFT sales order priced by the ERP's own rules. Idempotency-Key is required: the same key again returns the
+   * first order (200) and creates nothing; a new order is 201.
+   */
+  @Post('sales-orders')
+  @HttpCode(201)
+  @RequireIntegrationScope('orders:write')
+  @NoAudit('no user behind a key: IntegrationOrdersService writes the audit row with the integration key id')
+  async createOrder(
+    @CurrentIntegration() principal: IntegrationPrincipal,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body(new ZodValidationPipe(integrationCreateSalesOrderSchema)) body: IntegrationCreateSalesOrderInput,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<IntegrationSalesOrderDto> {
+    const key = idempotencyKey?.trim() ?? '';
+    if (key.length < 8 || key.length > 200) {
+      throw new BadRequestException({ code: 'INTEGRATION.IDEMPOTENCY_KEY_REQUIRED', message: 'An Idempotency-Key header (8–200 characters) is required.' });
+    }
+    const { order, created } = await this.orders.create(this.connections.getClient(principal.schema), principal.schema, body, key, principal.keyId);
+    if (!created) res.status(200);
+    return order;
+  }
+
+  @Get('sales-orders/:id')
+  @RequireIntegrationScope('orders:read')
+  getOrder(@CurrentIntegration() principal: IntegrationPrincipal, @Param('id', new ParseUUIDPipe()) id: string): Promise<IntegrationSalesOrderDto> {
+    return this.orders.get(this.connections.getClient(principal.schema), id);
+  }
 
   @Get('me')
   me(@CurrentIntegration() principal: IntegrationPrincipal): IntegrationWhoAmIDto {

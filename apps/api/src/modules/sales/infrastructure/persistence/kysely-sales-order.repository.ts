@@ -88,6 +88,7 @@ export class KyselySalesOrderRepository implements SalesOrderRepository {
         sales_rep_id: input.salesRepId,
         notes: input.notes,
         custom_fields: JSON.stringify(input.customFields ?? {}),
+        ...(input.origin ? { source: input.origin.source, external_ref: input.origin.externalRef, external_key: input.origin.externalKey } : {}),
       })
       .returningAll()
       .executeTakeFirstOrThrow();

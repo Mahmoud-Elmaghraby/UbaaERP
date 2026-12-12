@@ -237,6 +237,52 @@ export type IntegrationKeyDto = z.infer<typeof integrationKeySchema>;
 export const integrationKeyCreatedSchema = integrationKeySchema.extend({ key: z.string() });
 export type IntegrationKeyCreatedDto = z.infer<typeof integrationKeyCreatedSchema>;
 
+// ---- Webhooks (ERP web, Settings → Integrations; JWT + settings.integrations.manage) ----
+
+const webhookUrlSchema = z.string().trim().url().max(500).refine((url) => /^https?:\/\//i.test(url), 'Must be an http(s) URL');
+
+export const integrationWebhookSubscriptionSchema = z.object({
+  id: z.guid(),
+  url: z.string(),
+  /** Empty = every event type. */
+  eventTypes: z.array(integrationWebhookEventTypeSchema),
+  isActive: z.boolean(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+export type IntegrationWebhookSubscriptionDto = z.infer<typeof integrationWebhookSubscriptionSchema>;
+
+/** Create: `secret` omitted = the ERP generates one and returns it once. Update: omitted = unchanged. */
+export const integrationSaveWebhookSchema = z.object({
+  url: webhookUrlSchema,
+  secret: z.string().min(24).max(200).optional(),
+  eventTypes: z.array(integrationWebhookEventTypeSchema).max(4).default([]),
+  isActive: z.boolean().default(true),
+});
+export type IntegrationSaveWebhookInput = z.infer<typeof integrationSaveWebhookSchema>;
+
+/** Returned at creation (and when the secret is replaced): the signing secret is never shown again. */
+export const integrationWebhookCreatedSchema = integrationWebhookSubscriptionSchema.extend({ secret: z.string().nullable() });
+export type IntegrationWebhookCreatedDto = z.infer<typeof integrationWebhookCreatedSchema>;
+
+export const integrationWebhookDeliveryStatusSchema = z.enum(['pending', 'delivered', 'failed']);
+
+export const integrationWebhookDeliverySchema = z.object({
+  id: z.guid(),
+  subscriptionId: z.guid(),
+  eventType: z.string(),
+  /** The order number the event is about, when it has one. */
+  orderNumber: z.string().nullable(),
+  status: integrationWebhookDeliveryStatusSchema,
+  attempts: z.number().int(),
+  lastStatusCode: z.number().int().nullable(),
+  lastError: z.string().nullable(),
+  nextAttemptAt: z.coerce.date(),
+  deliveredAt: z.coerce.date().nullable(),
+  createdAt: z.coerce.date(),
+});
+export type IntegrationWebhookDeliveryDto = z.infer<typeof integrationWebhookDeliverySchema>;
+
 /** GET /integration/v1/me — the storefront's "test connection". */
 export const integrationWhoAmISchema = z.object({
   tenantName: z.string(),

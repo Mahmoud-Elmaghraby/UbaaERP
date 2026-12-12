@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { Money } from '@erp-platform/shared-kernel';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
-import type { DiscountType, SalesOrder, SalesOrderStatus } from '../../domain/sales-order.entity';
+import type { DiscountType, SalesOrder, SalesOrderOrigin, SalesOrderStatus } from '../../domain/sales-order.entity';
 import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
 import type { ListScope } from '../../../../shared/list-scope/list-scope';
 
@@ -19,6 +19,8 @@ export interface CreateSalesOrderRow {
   salesRepId: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;
+  /** Migration 0171: where the order came from (omitted = typed in the ERP). */
+  origin?: SalesOrderOrigin | null;
 }
 
 export interface UpdateSalesOrderRow {

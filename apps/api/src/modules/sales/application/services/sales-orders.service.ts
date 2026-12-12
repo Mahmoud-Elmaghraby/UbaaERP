@@ -3,6 +3,8 @@ import type { Money } from '@erp-platform/shared-kernel';
 import type { Kysely } from 'kysely';
 import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { withTransaction } from '../../../../database/tenant/transaction.util';
+import { sql } from 'kysely';
+import { OutboxWriterService } from '../../../../shared/outbox/application/services/outbox-writer.service';
 import { SALES_ORDER_REPOSITORY, type SalesOrderRepository } from '../ports/sales-order.repository';
 import {
   SALES_ORDER_LINE_REPOSITORY,
@@ -52,7 +54,26 @@ export class SalesOrdersService {
     private readonly unitResolver: ProductUnitResolver,
     private readonly customerCredit: CustomerCreditService,
     private readonly limits: SalesLimitsService,
+    private readonly outbox: OutboxWriterService,
   ) {}
+
+  /**
+   * 'sales.sales_order.confirmed' / '.cancelled' (storefront plan §4.5): not financial, but an outside system that
+   * placed the order must hear about it, so they go through the outbox, in the status change's own transaction.
+   * The tenant is the connection's own schema (search_path), so callers (POS, direct invoices) pass nothing new.
+   */
+  private async writeStatusEvent(trx: Kysely<TenantDatabase>, order: SalesOrder, action: 'confirmed' | 'cancelled'): Promise<void> {
+    const { rows } = await sql<{ schema: string }>`SELECT current_schema() AS schema`.execute(trx);
+    await this.outbox.write(trx, `sales.sales_order.${action}`, {
+      schema: rows[0]!.schema,
+      entityType: 'sales_order',
+      entityId: order.id,
+      action,
+      actorUserId: null,
+      metadata: { salesOrderId: order.id, soNumber: order.soNumber, customerId: order.customerId },
+      occurredAt: new Date(),
+    });
+  }
 
   /** Shared by create()/update() — see currency-gate.ts's own comment. */
   private async assertCurrencyAllowed(
@@ -254,6 +275,7 @@ export class SalesOrdersService {
         salesRepId,
         notes: input.notes ?? null,
         customFields: input.customFields ?? {},
+        origin: input.origin ?? null,
       });
 
       const createdLines = [];
@@ -371,7 +393,13 @@ export class SalesOrdersService {
     /** Passed by the controller only: the settings hub's sales limits (SalesLimitsService). */
     limits?: { schema: string; permissions: readonly string[] },
   ): Promise<SalesOrder> {
-    if (!creditCheck && !limits) return this.transitionStatus(db, id, ['draft'], 'confirmed');
+    if (!creditCheck && !limits) {
+      return withTransaction(db, async (trx) => {
+        const confirmed = await this.transitionStatus(trx, id, ['draft'], 'confirmed');
+        await this.writeStatusEvent(trx, confirmed, 'confirmed');
+        return confirmed;
+      });
+    }
     // W1: the credit check and the confirm in one transaction, the customer row locked by the check.
     return withTransaction(db, async (trx) => {
       const order = await this.orders.findById(trx, id);
@@ -388,7 +416,9 @@ export class SalesOrdersService {
           });
         }
       }
-      return this.transitionStatus(trx, id, ['draft'], 'confirmed');
+      const confirmed = await this.transitionStatus(trx, id, ['draft'], 'confirmed');
+      await this.writeStatusEvent(trx, confirmed, 'confirmed');
+      return confirmed;
     });
   }
 
@@ -411,7 +441,9 @@ export class SalesOrdersService {
           params: { id, documentNumber: blocker.number },
         });
       }
-      return this.transitionStatus(trx, id, ['draft', 'confirmed'], 'cancelled');
+      const cancelled = await this.transitionStatus(trx, id, ['draft', 'confirmed'], 'cancelled');
+      await this.writeStatusEvent(trx, cancelled, 'cancelled');
+      return cancelled;
     });
   }
 

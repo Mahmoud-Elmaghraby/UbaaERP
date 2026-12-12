@@ -118,6 +118,8 @@ export const ENTITY_LABELS = {
   HR_PAYROLL_LINE: 'Payroll line',
   HR_LOAN_REPAYMENT: 'Loan repayment',
   HR_PAYROLL_PAYMENT: 'Salary payment',
+  WEBHOOK_SUBSCRIPTION: 'Webhook subscription',
+  WEBHOOK_DELIVERY: 'Webhook delivery',
 } as const;
 
 export type EntityKey = keyof typeof ENTITY_LABELS;

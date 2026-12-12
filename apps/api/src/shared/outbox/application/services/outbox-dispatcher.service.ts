@@ -168,7 +168,8 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     for (const event of claimed) {
       try {
         const payload = event.payload as unknown as DomainEventPayload & { occurredAt: string };
-        const revived: DomainEventPayload = { ...payload, occurredAt: new Date(payload.occurredAt) };
+        // outboxEventId: lets a listener stay idempotent per event (webhook deliveries, storefront plan §4.5).
+        const revived: DomainEventPayload = { ...payload, occurredAt: new Date(payload.occurredAt), outboxEventId: event.id };
         // A listener gated by a feature that is off for this tenant returns without doing
         // anything and the row is still marked processed — by design, see the decision note in
         // shared/events/outbox-feature-gate.ts (the Modules toggle guards against losing postings).
