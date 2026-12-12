@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { SfOpenInvoiceDto, SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto } from '@erp-platform/contracts';
+import type { SfOpenInvoiceDto, SfOrderDto, SfOrderSummaryDto, SfPlaceOrderInput, SfQuoteDto, SfSuggestedBasketDto } from '@erp-platform/contracts';
 import { Money } from '@erp-platform/shared-kernel';
 import { sql, type Kysely } from 'kysely';
 import type { StorefrontTenantDatabase } from '../../../database/tenant/kysely-client';
@@ -11,6 +11,7 @@ import { CatalogReadService, toMoneyDto } from '../../catalog/application/catalo
 import { CheckoutRulesService } from '../../catalog/application/checkout-rules.service';
 import { toOpenInvoiceDto } from '../../account/application/account.service';
 import { ConnectorRegistry } from '../../connectors/connector-registry';
+import { ordersInWindow, suggestBasket, type PastOrderLine } from '../domain/suggested-basket';
 
 type Db = Kysely<StorefrontTenantDatabase>;
 
@@ -181,6 +182,61 @@ export class OrdersService {
     return this.catalog.quote(tenant, customer, {
       lines: order.lines.map((l) => ({ itemId: l.itemId, variantId: l.variantId, unitId: l.unitId, quantity: l.quantity, note: l.note })),
     });
+  }
+
+  /**
+   * "Your usual order" (tier A5): built from the customer's own past orders (cancelled and rejected ones left out),
+   * priced now. Lines they can no longer buy (gone, hidden, no price) are dropped.
+   */
+  async suggested(tenant: ResolvedTenant, customer: AuthenticatedCustomer, now = new Date()): Promise<SfSuggestedBasketDto> {
+    const db = this.connections.getClient(tenant.schemaName);
+    const orders = await db
+      .selectFrom('orders')
+      .select(['id', 'created_at'])
+      .where('customer_id', '=', customer.id)
+      .where('status', 'not in', ['cancelled', 'rejected'])
+      .orderBy('created_at', 'desc')
+      .limit(50)
+      .execute();
+    const window = ordersInWindow(orders.map((o) => ({ id: o.id, at: o.created_at, lines: [] as PastOrderLine[] })), now);
+    if (window.length === 0) return { basedOnOrders: 0, lines: [] };
+    const lines = await db
+      .selectFrom('order_lines')
+      .select(['order_id', 'item_id', 'variant_id', 'unit_id', 'quantity'])
+      .where('order_id', 'in', window.map((o) => o.id))
+      .execute();
+    for (const l of lines) {
+      window.find((o) => o.id === l.order_id)?.lines.push({ itemId: l.item_id, variantId: l.variant_id, unitId: l.unit_id, quantity: l.quantity });
+    }
+    const suggestion = suggestBasket(window, now);
+    if (suggestion.lines.length === 0) return { basedOnOrders: suggestion.basedOnOrders, lines: [] };
+
+    const pricing = await this.catalog.priceCart(tenant, customer, suggestion.lines.map((l) => ({ ...l, note: null })));
+    const priced = new Map(pricing.lines.map((p) => [`${p.variantId}|${p.unitId}`, p]));
+    return {
+      basedOnOrders: suggestion.basedOnOrders,
+      lines: suggestion.lines.flatMap((s) => {
+        const p = priced.get(`${s.variantId}|${s.unitId}`);
+        if (!p) return [];
+        return [
+          {
+            itemId: s.itemId,
+            variantId: s.variantId,
+            unitId: s.unitId,
+            name: p.itemName,
+            unitName: p.unitName,
+            quantity: s.quantity,
+            unitPrice: toMoneyDto(p.unitPrice),
+            lineTotal: toMoneyDto(p.lineTotal),
+            note: null,
+            timesOrdered: s.timesOrdered,
+            lastOrderedAt: s.lastOrderedAt,
+            everyDays: s.everyDays,
+            due: s.due,
+          },
+        ];
+      }),
+    };
   }
 
   private async findByKey(db: Db, customerId: string, key: string): Promise<string | undefined> {

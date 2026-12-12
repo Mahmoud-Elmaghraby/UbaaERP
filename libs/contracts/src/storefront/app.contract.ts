@@ -210,6 +210,34 @@ export const sfOrderSchema = sfOrderSummarySchema.extend({
 });
 export type SfOrderDto = z.infer<typeof sfOrderSchema>;
 
+// ---- Favourites and the suggested basket (tier A5) ----
+
+/** The customer's favourite sellable entries (item variants), newest first; kept on the server across devices. */
+export const sfFavouritesSchema = z.object({ variantIds: z.array(z.guid()) });
+export type SfFavouritesDto = z.infer<typeof sfFavouritesSchema>;
+
+/**
+ * One line of "your usual order", worked out from the customer's own past orders: how much they usually take, how
+ * often, and whether it is due again. Priced now, from the customer's own prices.
+ */
+export const sfSuggestedLineSchema = sfQuotedLineSchema.extend({
+  /** In how many of the orders looked at this line appears. */
+  timesOrdered: z.number().int().positive(),
+  lastOrderedAt: z.coerce.date(),
+  /** The usual number of days between two orders of it; null = not enough history to tell. */
+  everyDays: z.number().int().positive().nullable(),
+  /** The usual gap has passed (or nearly): the customer probably needs it now. */
+  due: z.boolean(),
+});
+export type SfSuggestedLineDto = z.infer<typeof sfSuggestedLineSchema>;
+
+export const sfSuggestedBasketSchema = z.object({
+  /** How many past orders the suggestion is built from (0 = no history yet). */
+  basedOnOrders: z.number().int().nonnegative(),
+  lines: z.array(sfSuggestedLineSchema),
+});
+export type SfSuggestedBasketDto = z.infer<typeof sfSuggestedBasketSchema>;
+
 // ---- Account (B2B) ----
 
 export const sfAccountContextSchema = z.object({

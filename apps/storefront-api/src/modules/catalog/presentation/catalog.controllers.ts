@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
   sfItemOverrideSchema,
   sfQuoteRequestSchema,
@@ -17,6 +17,7 @@ import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pip
 import { ConnectorRegistry } from '../../connectors/connector-registry';
 import { CatalogReadService } from '../application/catalog-read.service';
 import { CatalogSyncService } from '../application/catalog-sync.service';
+import { FavouritesService } from '../application/favourites.service';
 
 /** `/app/v1`: the catalogue with the customer's own prices, and a cart quote (plan §5). */
 @Controller('app/v1')
@@ -33,6 +34,30 @@ export class AppCatalogController {
   @HttpCode(200)
   quote(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Body(new ZodValidationPipe(sfQuoteRequestSchema)) body: SfQuoteRequest) {
     return this.catalog.quote(tenant, customer, body);
+  }
+}
+
+/** `/app/v1/favourites`: the customer's favourite items, kept on the server (tier A5). */
+@Controller('app/v1/favourites')
+@UseGuards(CustomerAuthGuard)
+export class AppFavouritesController {
+  constructor(private readonly favourites: FavouritesService) {}
+
+  @Get()
+  list(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
+    return this.favourites.list(tenant, customer);
+  }
+
+  @Put(':variantId')
+  @HttpCode(204)
+  async add(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Param('variantId', new ParseUUIDPipe()) variantId: string): Promise<void> {
+    await this.favourites.add(tenant, customer, variantId);
+  }
+
+  @Delete(':variantId')
+  @HttpCode(204)
+  async remove(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Param('variantId', new ParseUUIDPipe()) variantId: string): Promise<void> {
+    await this.favourites.remove(tenant, customer, variantId);
   }
 }
 

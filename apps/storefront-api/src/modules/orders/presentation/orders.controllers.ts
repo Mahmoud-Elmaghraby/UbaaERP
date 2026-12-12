@@ -36,6 +36,12 @@ export class AppOrdersController {
     return this.orders.list(tenant, customer);
   }
 
+  /** Declared before `:id` so the path is not read as an order id. */
+  @Get('suggested')
+  suggested(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
+    return this.orders.suggested(tenant, customer);
+  }
+
   @Get(':id')
   get(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.orders.get(tenant, customer, id);

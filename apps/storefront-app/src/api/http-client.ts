@@ -45,6 +45,10 @@ export class HttpClient {
     return this.request('POST', path, options);
   }
 
+  put<T>(path: string, options: RequestOptions<T> = {}): Promise<T> {
+    return this.request('PUT', path, options);
+  }
+
   delete<T>(path: string, options: RequestOptions<T> = {}): Promise<T> {
     return this.request('DELETE', path, options);
   }

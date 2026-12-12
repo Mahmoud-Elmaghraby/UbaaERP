@@ -215,6 +215,14 @@ export interface StaffUsersTable {
   updated_at: Generated<Date>;
 }
 
+// ---- 0004_customer_favourites ----
+
+export interface CustomerFavouritesTable {
+  customer_id: string;
+  variant_id: string;
+  created_at: Generated<Date>;
+}
+
 export interface StorefrontTenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   branches: BranchesTable;
@@ -232,6 +240,7 @@ export interface StorefrontTenantDatabase {
   webhook_inbox: WebhookInboxTable;
   sync_runs: SyncRunsTable;
   staff_users: StaffUsersTable;
+  customer_favourites: CustomerFavouritesTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
