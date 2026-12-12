@@ -1,6 +1,8 @@
 import Constants from 'expo-constants';
 
 export interface AppConfig {
+  /** The client's app name (white-label). */
+  name: string;
   apiUrl: string;
   tenant: string;
   colors: { primary: string; primaryDark: string };
@@ -26,6 +28,7 @@ export function readAppConfig(): AppConfig {
   if (!apiUrl) throw new Error('No API URL: set EXPO_PUBLIC_API_URL');
   if (!extra.storefrontTenant) throw new Error('No storefront tenant in the client config');
   return {
+    name: Constants.expoConfig?.name ?? '',
     apiUrl: apiUrl.replace(/\/$/, ''),
     tenant: extra.storefrontTenant,
     colors: extra.colors ?? { primary: '#0F77C8', primaryDark: '#0B2D4D' },

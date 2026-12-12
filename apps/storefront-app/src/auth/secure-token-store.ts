@@ -1,5 +1,19 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import type { StoredSession, TokenStore } from '../api/token-store';
+
+/**
+ * Keychain / Keystore on the phone. expo-secure-store has no web implementation; the web build exists only to
+ * preview the app in a browser during development, so it falls back to localStorage there.
+ */
+const storage =
+  Platform.OS === 'web'
+    ? {
+        getItemAsync: async (k: string) => globalThis.localStorage?.getItem(k) ?? null,
+        setItemAsync: async (k: string, v: string) => globalThis.localStorage?.setItem(k, v),
+        deleteItemAsync: async (k: string) => globalThis.localStorage?.removeItem(k),
+      }
+    : SecureStore;
 
 const KEY = 'sf.session';
 const DEVICE_KEY = 'sf.device_id';
@@ -10,19 +24,19 @@ export class SecureTokenStore implements TokenStore {
 
   async load(): Promise<StoredSession | null> {
     if (this.cache !== undefined) return this.cache;
-    const raw = await SecureStore.getItemAsync(KEY);
+    const raw = await storage.getItemAsync(KEY);
     this.cache = raw ? (JSON.parse(raw) as StoredSession) : null;
     return this.cache;
   }
 
   async save(session: StoredSession): Promise<void> {
     this.cache = session;
-    await SecureStore.setItemAsync(KEY, JSON.stringify(session));
+    await storage.setItemAsync(KEY, JSON.stringify(session));
   }
 
   async clear(): Promise<void> {
     this.cache = null;
-    await SecureStore.deleteItemAsync(KEY);
+    await storage.deleteItemAsync(KEY);
   }
 }
 
@@ -31,10 +45,10 @@ let deviceId: string | null = null;
 /** A stable id per install; the server binds refresh tokens to it. Not a secret. */
 export async function getDeviceId(): Promise<string> {
   if (deviceId) return deviceId;
-  deviceId = await SecureStore.getItemAsync(DEVICE_KEY);
+  deviceId = await storage.getItemAsync(DEVICE_KEY);
   if (!deviceId) {
     deviceId = randomId();
-    await SecureStore.setItemAsync(DEVICE_KEY, deviceId);
+    await storage.setItemAsync(DEVICE_KEY, deviceId);
   }
   return deviceId;
 }

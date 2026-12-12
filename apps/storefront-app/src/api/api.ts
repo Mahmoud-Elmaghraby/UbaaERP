@@ -13,10 +13,12 @@ export function onSessionExpired(listener: Listener): () => void {
   return () => expiredListeners.delete(listener);
 }
 
+export const tokenStore = new SecureTokenStore();
+
 export const api = new HttpClient({
   baseUrl: config.apiUrl,
   tenant: config.tenant,
-  tokens: new SecureTokenStore(),
+  tokens: tokenStore,
   deviceId: getDeviceId,
   onSessionExpired: () => expiredListeners.forEach((l) => l()),
 });

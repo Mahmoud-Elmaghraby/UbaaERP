@@ -2,14 +2,20 @@ import '../src/i18n/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { I18nManager } from 'react-native';
+import { useEffect, useState } from 'react';
+import { I18nManager, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '../src/api/api-error';
+import { bootstrapSession } from '../src/auth/session';
 
 // Arabic-only, RTL with no switching (CLAUDE.md §9.1). The expo-localization plugin forces it in native builds;
-// this covers Expo Go, where the change applies from the next launch.
-if (!I18nManager.isRTL) {
+// this covers Expo Go (from the next launch) and the web preview.
+if (Platform.OS === 'web') {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dir = 'rtl';
+    document.documentElement.lang = 'ar';
+  }
+} else if (!I18nManager.isRTL) {
   I18nManager.allowRTL(true);
   I18nManager.forceRTL(true);
 }
@@ -27,6 +33,9 @@ export default function RootLayout() {
         },
       }),
   );
+  useEffect(() => {
+    void bootstrapSession();
+  }, []);
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>

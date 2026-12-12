@@ -1,9 +1,17 @@
+import { Platform } from 'react-native';
 import { readAppConfig } from '../config/app-config';
 
 /** Brand tokens (docs/brand/README.md); the client's own colours come from its white-label config. */
 const client = readAppConfig().colors;
 
+/**
+ * Text aligned to the start of an Arabic line. Native RTL (forceRTL) swaps a literal 'left' to the right edge;
+ * react-native-web never swaps literal values, so the web preview gets 'right'.
+ */
+const textStart = Platform.OS === 'web' ? ('right' as const) : ('left' as const);
+
 export const theme = {
+  textStart,
   colors: {
     primary: client.primary,
     primaryDark: client.primaryDark,
