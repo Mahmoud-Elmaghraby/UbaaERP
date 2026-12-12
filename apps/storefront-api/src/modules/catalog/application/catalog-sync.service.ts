@@ -29,7 +29,7 @@ export class CatalogSyncService {
   /** Branches, then catalogue, then prices — one at a time per client (advisory lock); returns the runs. */
   async syncAll(tenant: ResolvedTenant): Promise<SfSyncRunDto[] | 'busy'> {
     const db = this.connections.getClient(tenant.schemaName);
-    const connector = this.connectors.forTenant(tenant);
+    const connector = await this.connectors.forTenant(tenant);
     return db.connection().execute(async (conn) => {
       const lockKey = `storefront-sync:${tenant.schemaName}`;
       const { rows } = await sql<{ locked: boolean }>`SELECT pg_try_advisory_lock(hashtext(${lockKey})) AS locked`.execute(conn);

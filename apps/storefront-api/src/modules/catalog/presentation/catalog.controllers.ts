@@ -94,7 +94,7 @@ export class PanelCatalogController {
   async sourceCustomers(@CurrentTenant() tenant: ResolvedTenant, @Query('q') q?: string): Promise<SfSourceCustomerDto[]> {
     const query = (q ?? '').trim();
     if (query.length < 2) throw new AppError(400, 'query_too_short');
-    const found = await this.connectors.forTenant(tenant).searchCustomers(query);
+    const found = await (await this.connectors.forTenant(tenant)).searchCustomers(query);
     const ids = found.map((c) => c.sourceCustomerId);
     const linked = ids.length
       ? new Set((await this.connections.getClient(tenant.schemaName).selectFrom('customers').select('source_customer_id').where('source_customer_id', 'in', ids).execute()).map((r) => r.source_customer_id))

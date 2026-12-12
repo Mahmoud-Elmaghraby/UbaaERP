@@ -115,3 +115,25 @@ export const sfPanelOrderSchema = z.object({
   createdAt: z.coerce.date(),
 });
 export type SfPanelOrderDto = z.infer<typeof sfPanelOrderSchema>;
+
+// ---- Client settings: the connection to the ERP (plan §6) ----
+
+/** Saved encrypted; the key and secret are never sent back. */
+export const sfConnectorSettingsSchema = z.object({
+  baseUrl: z.string().trim().url().max(300).refine((url) => /^https?:\/\//i.test(url), 'Must be an http(s) URL'),
+  apiKey: z.string().trim().regex(/^ubk_[A-Za-z0-9_-]{20,}$/, 'Not an integration key'),
+  webhookSecret: z.string().trim().min(24).max(200),
+});
+export type SfConnectorSettings = z.infer<typeof sfConnectorSettingsSchema>;
+
+export const sfConnectorStatusSchema = z.object({
+  connected: z.boolean(),
+  baseUrl: z.string().nullable(),
+  /** The key's first characters, to recognise it. */
+  keyPrefix: z.string().nullable(),
+  /** Set by "test connection": the ERP company and key name, or the error. */
+  test: z
+    .object({ ok: z.boolean(), tenantName: z.string().nullable(), keyName: z.string().nullable(), error: z.string().nullable() })
+    .nullable(),
+});
+export type SfConnectorStatus = z.infer<typeof sfConnectorStatusSchema>;

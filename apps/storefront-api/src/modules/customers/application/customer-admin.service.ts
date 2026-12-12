@@ -132,7 +132,7 @@ export class CustomerAdminService {
 
   /** The source must know the customer (and not have switched it off); its price list is kept for pricing. */
   private async sourcePriceList(tenant: ResolvedTenant, sourceCustomerId: string): Promise<string | null> {
-    const context = await this.connectors.forTenant(tenant).getCustomerContext(sourceCustomerId);
+    const context = await (await this.connectors.forTenant(tenant)).getCustomerContext(sourceCustomerId);
     if (!context || !context.active) throw new AppError(422, 'unknown_source_customer');
     return context.priceListRef;
   }

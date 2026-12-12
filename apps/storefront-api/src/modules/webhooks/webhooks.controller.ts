@@ -23,7 +23,7 @@ export class WebhooksController {
   async receive(@Param('slug') slug: string, @Req() req: RawBodyRequest<Request>) {
     const tenant = await this.tenants.bySlug(slug.toLowerCase());
     if (!tenant || !req.rawBody) throw new AppError(401, 'invalid_signature');
-    const event = this.connectors.forTenant(tenant).verifyWebhook(req.headers, req.rawBody);
+    const event = (await this.connectors.forTenant(tenant)).verifyWebhook(req.headers, req.rawBody);
     if (!event) throw new AppError(401, 'invalid_signature');
     return this.inbox.receive(tenant, event);
   }

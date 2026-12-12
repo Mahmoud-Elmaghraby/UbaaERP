@@ -15,6 +15,8 @@ const envSchema = z.object({
   STOREFRONT_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86400).default(900),
   /** How often pending orders are pushed to the source; 0 turns the worker off (tests). */
   STOREFRONT_PUSH_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
+  /** AES-256-GCM key (32 bytes, base64) for clients' connector settings; needed once a client is connected. */
+  STOREFRONT_SECRETS_KEY: z.string().optional(),
 });
 export type StorefrontEnv = z.infer<typeof envSchema>;
 

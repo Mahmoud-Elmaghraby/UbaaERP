@@ -31,7 +31,7 @@ export class OrderPushService {
 
   async pushDue(tenant: ResolvedTenant, batch = 20): Promise<{ sent: number; retried: number; failed: number }> {
     const db = this.connections.getClient(tenant.schemaName);
-    const connector = this.connectors.forTenant(tenant);
+    const connector = await this.connectors.forTenant(tenant);
     const claimed = await sql<{ id: string; number: string; notes: string | null; push_attempts: number; source_customer_id: string; branch_source_id: string }>`
       UPDATE orders o SET next_push_at = now() + make_interval(secs => ${CLAIM_LEASE_SECONDS}), push_attempts = o.push_attempts + 1
       FROM customers c, branches b
