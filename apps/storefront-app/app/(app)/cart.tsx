@@ -3,7 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, TextInput, View } from 'react-native';
+import { Text } from '../../src/ui/text';
 import { api } from '../../src/api/api';
 import { ApiError } from '../../src/api/api-error';
 import { lineKey, toRequestLines } from '../../src/cart/cart-logic';

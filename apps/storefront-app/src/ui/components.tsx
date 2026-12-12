@@ -1,6 +1,8 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { Text } from './text';
 import { ApiError } from '../api/api-error';
 import { errorKey } from '../i18n/i18n';
 import { theme } from '../theme/theme';
@@ -60,11 +62,11 @@ export function Stepper(props: { quantity: number; onChange: (delta: number) => 
   return (
     <View style={styles.stepper}>
       <Pressable accessibilityLabel="+" onPress={() => props.onChange(1)} style={styles.stepBtn}>
-        <Text style={styles.stepText}>+</Text>
+        <Ionicons name="add" size={20} color={theme.colors.primary} />
       </Pressable>
       <Text style={styles.qty}>{props.quantity}</Text>
       <Pressable accessibilityLabel="-" onPress={() => props.onChange(-1)} style={styles.stepBtn}>
-        <Text style={styles.stepText}>−</Text>
+        <Ionicons name="remove" size={20} color={theme.colors.primary} />
       </Pressable>
     </View>
   );
@@ -90,13 +92,13 @@ export const styles = StyleSheet.create({
     paddingVertical: theme.spacing(3),
     fontSize: theme.font.size.md,
     color: theme.colors.text,
+    fontFamily: theme.font.regular,
     textAlign: 'right',
   },
   error: { color: theme.colors.danger, fontSize: theme.font.size.sm, textAlign: theme.textStart },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.spacing(6), gap: theme.spacing(3) },
   stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: theme.colors.primary, borderRadius: theme.radius.md },
   stepBtn: { paddingHorizontal: theme.spacing(3), paddingVertical: theme.spacing(1.5) },
-  stepText: { color: theme.colors.primary, fontSize: theme.font.size.lg, fontWeight: '700' },
   qty: { minWidth: 28, textAlign: 'center', fontSize: theme.font.size.md, color: theme.colors.text, fontWeight: '600' },
   muted: { color: theme.colors.textMuted, fontSize: theme.font.size.sm, textAlign: theme.textStart },
   title: { color: theme.colors.text, fontSize: theme.font.size.xl, fontWeight: '700', textAlign: theme.textStart },

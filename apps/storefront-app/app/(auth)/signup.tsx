@@ -2,7 +2,8 @@ import { sfPasswordSchema, sfPhoneSchema, sfSignupResultSchema, sfSignupSchema }
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Text } from '../../src/ui/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '../../src/api/api';
 import { theme } from '../../src/theme/theme';

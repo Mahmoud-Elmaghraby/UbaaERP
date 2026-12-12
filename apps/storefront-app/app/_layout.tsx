@@ -1,4 +1,5 @@
 import '../src/i18n/i18n';
+import { Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold, useFonts } from '@expo-google-fonts/cairo';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -33,9 +34,12 @@ export default function RootLayout() {
         },
       }),
   );
+  // Keys must match theme.font; a load error falls back to the system font rather than blocking the app.
+  const [fontsLoaded, fontError] = useFonts({ Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold });
   useEffect(() => {
     void bootstrapSession();
   }, []);
+  if (!fontsLoaded && !fontError) return null;
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>

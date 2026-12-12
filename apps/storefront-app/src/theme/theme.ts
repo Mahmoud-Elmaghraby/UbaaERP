@@ -25,5 +25,6 @@ export const theme = {
   },
   spacing: (n: number) => n * 4,
   radius: { sm: 6, md: 10, lg: 16 },
-  font: { regular: undefined as string | undefined, size: { sm: 13, md: 15, lg: 18, xl: 22 } },
+  // Cairo (brand UI font), loaded in app/_layout.tsx; weights map to families in src/ui/text.tsx.
+  font: { regular: 'Cairo_400Regular', semibold: 'Cairo_600SemiBold', bold: 'Cairo_700Bold', size: { sm: 13, md: 15, lg: 18, xl: 22 } },
 } as const;

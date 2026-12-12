@@ -2,7 +2,8 @@ import { sfPhoneSchema } from '@erp-platform/contracts';
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { Text, cairo } from '../../src/ui/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { login } from '../../src/auth/session';
 import { readAppConfig } from '../../src/config/app-config';
@@ -43,11 +44,11 @@ export default function LoginScreen() {
           <Button title={t('auth.login')} onPress={submit} loading={busy} disabled={!phone || !password} />
           <View style={{ alignItems: 'center', gap: theme.spacing(1), marginTop: theme.spacing(4) }}>
             <Text style={styles.muted}>{t('auth.haveInvite')}</Text>
-            <Link href="/invite" style={{ color: theme.colors.primary, fontWeight: '700', fontSize: theme.font.size.md }}>
+            <Link href="/invite" style={{ color: theme.colors.primary, fontSize: theme.font.size.md, ...cairo('700') }}>
               {t('auth.acceptInvite')}
             </Link>
             <Text style={[styles.muted, { marginTop: theme.spacing(3) }]}>{t('auth.noAccount')}</Text>
-            <Link href="/signup" style={{ color: theme.colors.primary, fontWeight: '700', fontSize: theme.font.size.md }}>
+            <Link href="/signup" style={{ color: theme.colors.primary, fontSize: theme.font.size.md, ...cairo('700') }}>
               {t('auth.signupLink')}
             </Link>
           </View>

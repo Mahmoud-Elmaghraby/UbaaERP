@@ -1,6 +1,8 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../../src/ui/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { theme } from '../../src/theme/theme';
 import { Button, styles } from '../../src/ui/components';
@@ -11,7 +13,7 @@ export default function PendingScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: 'center', padding: theme.spacing(6) }}>
       <View style={[styles.card, { alignItems: 'center', gap: theme.spacing(3), padding: theme.spacing(6) }]}>
-        <Text style={{ fontSize: 44 }}>⏳</Text>
+        <Ionicons name="time-outline" size={48} color={theme.colors.primary} />
         <Text style={[styles.title, { textAlign: 'center' }]}>{t('auth.pendingTitle')}</Text>
         <Text style={[styles.muted, { textAlign: 'center', fontSize: theme.font.size.md }]}>{t('auth.pendingBody')}</Text>
       </View>

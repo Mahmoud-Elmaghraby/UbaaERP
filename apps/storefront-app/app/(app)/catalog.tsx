@@ -1,8 +1,10 @@
 import type { SfItemDto } from '@erp-platform/contracts';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Text } from '../../src/ui/text';
 import { lineKey } from '../../src/cart/cart-logic';
 import { useCart } from '../../src/cart/cart-store';
 import { matchesQuery } from '../../src/catalog/search';
@@ -115,7 +117,7 @@ const ItemRow = memo(function ItemRow({ item }: { item: SfItemDto }) {
         <Image source={item.imageUrl} style={{ width: 64, height: 64, borderRadius: theme.radius.sm }} contentFit="cover" />
       ) : (
         <View style={{ width: 64, height: 64, borderRadius: theme.radius.sm, backgroundColor: theme.colors.background, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: theme.colors.border, fontSize: 28 }}>▦</Text>
+          <Ionicons name="cube-outline" size={30} color={theme.colors.border} />
         </View>
       )}
       <View style={{ flex: 1, gap: theme.spacing(1) }}>

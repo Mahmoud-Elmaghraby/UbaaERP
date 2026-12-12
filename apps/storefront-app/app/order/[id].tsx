@@ -2,7 +2,8 @@ import { sfOrderSchema } from '@erp-platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text, cairo } from '../../src/ui/text';
 import { api } from '../../src/api/api';
 import { useSession } from '../../src/auth/session';
 import { formatDateTime, formatMoney } from '../../src/lib/format';
@@ -33,6 +34,7 @@ export default function OrderScreen() {
         headerStyle: { backgroundColor: theme.colors.primaryDark },
         headerTintColor: '#fff',
         headerTitleAlign: 'center',
+        headerTitleStyle: cairo('700'),
       }}
     />
   );

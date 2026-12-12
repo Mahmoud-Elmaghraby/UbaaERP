@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '../../src/ui/text';
 import { api } from '../../src/api/api';
 import { logout, meSchema } from '../../src/auth/session';
 import { theme } from '../../src/theme/theme';
