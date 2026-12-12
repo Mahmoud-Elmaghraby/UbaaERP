@@ -2379,6 +2379,20 @@ export interface FleetStationBillsTable {
   voided_at: Date | null;
 }
 
+/** Migration 0170 — integration API keys (storefront plan §4.2). Only a SHA-256 of the secret is stored. */
+export interface IntegrationApiKeysTable {
+  id: string;
+  name: string;
+  key_prefix: string;
+  key_hash: string;
+  scopes: string[];
+  created_by: string | null;
+  created_at: Generated<Date>;
+  last_used_at: Date | null;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+}
+
 export interface TenantDatabase {
   schema_migrations: SchemaMigrationsTable;
   tenant_settings: TenantSettingsTable;
@@ -2550,6 +2564,7 @@ export interface TenantDatabase {
   app_settings: AppSettingsTable;
   attachments: AttachmentsTable;
   exchange_rates: ExchangeRatesTable;
+  integration_api_keys: IntegrationApiKeysTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;

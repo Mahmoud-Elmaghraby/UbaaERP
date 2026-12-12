@@ -174,3 +174,35 @@ export const integrationWebhookEnvelopeSchema = z.object({
   salesOrder: integrationSalesOrderSchema,
 });
 export type IntegrationWebhookEnvelope = z.infer<typeof integrationWebhookEnvelopeSchema>;
+
+// ---- Key management (ERP web, Settings → Integrations; JWT + settings.integrations.manage) ----
+
+export const integrationCreateKeySchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  scopes: z.array(integrationScopeSchema).min(1).max(5),
+});
+export type IntegrationCreateKeyInput = z.infer<typeof integrationCreateKeySchema>;
+
+export const integrationKeySchema = z.object({
+  id: z.guid(),
+  name: z.string(),
+  /** The first characters of the key, to recognise it in the list. */
+  keyPrefix: z.string(),
+  scopes: z.array(integrationScopeSchema),
+  createdAt: z.coerce.date(),
+  lastUsedAt: z.coerce.date().nullable(),
+  revokedAt: z.coerce.date().nullable(),
+});
+export type IntegrationKeyDto = z.infer<typeof integrationKeySchema>;
+
+/** Returned once, at creation: the full key is never shown again. */
+export const integrationKeyCreatedSchema = integrationKeySchema.extend({ key: z.string() });
+export type IntegrationKeyCreatedDto = z.infer<typeof integrationKeyCreatedSchema>;
+
+/** GET /integration/v1/me — the storefront's "test connection". */
+export const integrationWhoAmISchema = z.object({
+  tenantName: z.string(),
+  keyName: z.string(),
+  scopes: z.array(integrationScopeSchema),
+});
+export type IntegrationWhoAmIDto = z.infer<typeof integrationWhoAmISchema>;

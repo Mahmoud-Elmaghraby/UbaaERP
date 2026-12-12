@@ -22,8 +22,19 @@ describe('Route guards (every endpoint, read from the running app)', () => {
     expect(routes.length).toBeGreaterThan(500);
   });
 
-  it('every route needs a login, except the reviewed public ones', () => {
-    expect(offenders(routes.filter((route) => !route.guards.includes('JwtAuthGuard')))).toEqual([...PUBLIC_ROUTES].sort());
+  it('every route needs a login (or an integration key), except the reviewed public ones', () => {
+    const open = routes.filter((route) => !route.guards.includes('JwtAuthGuard') && !route.guards.includes('IntegrationKeyGuard'));
+    expect(offenders(open)).toEqual([...PUBLIC_ROUTES].sort());
+  });
+
+  it('the integration API (storefront plan §4) takes keys, not logins, is rate-limited, and is the only place keys work', () => {
+    const integration = routes.filter((route) => route.path.startsWith('/integration/'));
+    expect(integration.length).toBeGreaterThan(0);
+    for (const route of integration) {
+      expect([key(route), route.guards.includes('IntegrationKeyGuard') && route.guards.includes('ThrottlerGuard')]).toEqual([key(route), true]);
+      expect([key(route), route.guards.includes('JwtAuthGuard')]).toEqual([key(route), false]);
+    }
+    expect(offenders(routes.filter((route) => route.guards.includes('IntegrationKeyGuard') && !route.path.startsWith('/integration/')))).toEqual([]);
   });
 
   it('every logged-in route runs the permissions guard, except the ones that check inside', () => {

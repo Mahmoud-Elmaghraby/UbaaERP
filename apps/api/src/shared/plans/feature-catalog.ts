@@ -88,6 +88,12 @@ export const FEATURE_KEYS = {
    * PLAN_EXEMPT_FEATURE_KEYS). Migration 0123 starts it switched off for every tenant.
    */
   HR: 'hr',
+  /**
+   * The client's own ordering app (docs/product/storefront-phase1-plan.md §4.1, owner 2026-12-11): the
+   * integration API (/integration/v1, API keys) and its status webhooks. A sellable add-on, so a plan key
+   * (not in PLAN_EXEMPT_FEATURE_KEYS). Migration 0170 starts it switched off for every tenant.
+   */
+  STOREFRONT: 'storefront',
 } as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[keyof typeof FEATURE_KEYS];

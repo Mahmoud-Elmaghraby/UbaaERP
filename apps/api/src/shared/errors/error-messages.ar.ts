@@ -133,6 +133,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'EMPLOYEE.TERMINATED_READ_ONLY': 'الموظف ده انتهت خدمته — رجّعه نشط الأول لو محتاج تعدّل ملفه.',
   'EMPLOYEE.IN_USE': 'الموظف ده مرتبط بسجلات تانية، فمينفعش يتمسح. أنهِ خدمته بدل ما تمسحه.',
   'HR_DEPARTMENT.NOT_FOUND': 'الإدارة المطلوبة مش موجودة.',
+  'INTEGRATION_KEY.NOT_FOUND': 'المفتاح ده مش موجود أو اتلغى قبل كده.',
   'HR_DEPARTMENT.DUPLICATE_NAME': 'فيه إدارة تانية بنفس الاسم "{value}".',
   'HR_DEPARTMENT.PARENT_CYCLE': 'مينفعش الإدارة تبقى تابعة لنفسها أو لإدارة تحتها.',
   'HR_DEPARTMENT.IN_USE': 'الإدارة "{name}" فيها موظفين أو إدارات فرعية، فمينفعش تتمسح. وقّفها بدل ما تمسحها.',
