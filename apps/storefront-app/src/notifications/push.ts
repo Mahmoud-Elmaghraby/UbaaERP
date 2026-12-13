@@ -47,9 +47,12 @@ export async function registerForPush(ask: boolean): Promise<void> {
 }
 
 /** Signed in: re-sends the token, opens the order a tapped notification is about, refreshes orders when one arrives. */
+// Not available on web (it throws there); Platform.OS never changes at runtime, so the hook order stays fixed.
+const useLastNotificationResponse: typeof Notifications.useLastNotificationResponse = Platform.OS === 'web' ? () => null : Notifications.useLastNotificationResponse;
+
 export function usePushNotifications(signedIn: boolean): void {
   const queryClient = useQueryClient();
-  const response = Notifications.useLastNotificationResponse();
+  const response = useLastNotificationResponse();
 
   useEffect(() => {
     if (signedIn) void registerForPush(false);
