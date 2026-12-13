@@ -97,7 +97,8 @@ export interface CustomersTable {
   name: string;
   shop_name: string | null;
   origin: 'invite' | 'signup';
-  status: 'invited' | 'pending_approval' | 'active' | 'rejected' | 'disabled';
+  /** 'deleted' (0006): the customer deleted the account; sign-in data wiped, never shown to staff. */
+  status: 'invited' | 'pending_approval' | 'active' | 'rejected' | 'disabled' | 'deleted';
   source_customer_id: string | null;
   price_list_ref: string | null;
   default_branch_id: string | null;
@@ -110,6 +111,22 @@ export interface CustomersTable {
   failed_logins: Generated<number>;
   locked_until: Date | null;
   created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  /** 0006 */
+  deleted_at: Generated<Date | null>;
+  /** 0006: a staff-issued one-time password-reset code (bcrypt), and when it stops working. */
+  reset_code_hash: Generated<string | null>;
+  reset_expires_at: Generated<Date | null>;
+}
+
+/** 0006: the shop's contact details and privacy policy, one row (id = 1). */
+export interface ShopProfileTable {
+  id: Generated<number>;
+  display_name: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  address: string | null;
+  privacy_policy: string | null;
   updated_at: Generated<Date>;
 }
 
@@ -264,6 +281,7 @@ export interface StorefrontTenantDatabase {
   customer_favourites: CustomerFavouritesTable;
   notification_outbox: NotificationOutboxTable;
   push_tickets: PushTicketsTable;
+  shop_profile: ShopProfileTable;
 }
 
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;

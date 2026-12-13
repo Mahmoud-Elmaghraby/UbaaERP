@@ -1,21 +1,28 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import {
   sfAcceptInviteSchema,
+  sfChangePasswordSchema,
+  sfDeleteAccountSchema,
   sfLoginSchema,
   sfRefreshSchema,
+  sfResetPasswordSchema,
   sfSignupSchema,
+  sfUpdateProfileSchema,
   type SfAcceptInviteInput,
+  type SfChangePasswordInput,
+  type SfDeleteAccountInput,
   type SfLoginInput,
   type SfRefreshInput,
+  type SfResetPasswordInput,
   type SfSignupInput,
+  type SfUpdateProfileInput,
 } from '@erp-platform/contracts';
 import { CustomerAuthGuard } from '../../../shared/auth/auth.guards';
 import { CurrentCustomer, CurrentTenant, type AuthenticatedCustomer } from '../../../shared/tenancy/request-context';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
-import { CustomerAccountsRepository } from '../infrastructure/customer-accounts.repository';
 import { CustomerAuthService } from '../application/customer-auth.service';
 
 /** `/app/v1/auth`: the customer app's sign-in (plan §5). Rate-limited per IP on top of the account lockout. */
@@ -41,6 +48,12 @@ export class AppAuthController {
     return this.auth.login(tenant, body);
   }
 
+  @Post('reset-password')
+  @HttpCode(200)
+  resetPassword(@CurrentTenant() tenant: ResolvedTenant, @Body(new ZodValidationPipe(sfResetPasswordSchema)) body: SfResetPasswordInput) {
+    return this.auth.resetPassword(tenant, body);
+  }
+
   @Post('refresh')
   @HttpCode(200)
   refresh(@CurrentTenant() tenant: ResolvedTenant, @Body(new ZodValidationPipe(sfRefreshSchema)) body: SfRefreshInput) {
@@ -52,15 +65,41 @@ export class AppAuthController {
 @Controller('app/v1/me')
 @UseGuards(CustomerAuthGuard)
 export class AppMeController {
-  constructor(
-    private readonly auth: CustomerAuthService,
-    private readonly repo: CustomerAccountsRepository,
-  ) {}
+  constructor(private readonly auth: CustomerAuthService) {}
 
   @Get()
-  async me(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
-    const row = await this.repo.findById(this.repo.db(tenant), customer.id);
-    return { id: row!.id, phone: row!.phone, name: row!.name, shopName: row!.shop_name, status: row!.status };
+  me(@CurrentTenant() tenant: ResolvedTenant, @CurrentCustomer() customer: AuthenticatedCustomer) {
+    return this.auth.me(tenant, customer.id);
+  }
+
+  @Put()
+  updateProfile(
+    @CurrentTenant() tenant: ResolvedTenant,
+    @CurrentCustomer() customer: AuthenticatedCustomer,
+    @Body(new ZodValidationPipe(sfUpdateProfileSchema)) body: SfUpdateProfileInput,
+  ) {
+    return this.auth.updateProfile(tenant, customer.id, body);
+  }
+
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(
+    @CurrentTenant() tenant: ResolvedTenant,
+    @CurrentCustomer() customer: AuthenticatedCustomer,
+    @Body(new ZodValidationPipe(sfChangePasswordSchema)) body: SfChangePasswordInput,
+  ): Promise<void> {
+    await this.auth.changePassword(tenant, customer.id, customer.sessionId, body);
+  }
+
+  /** Delete the account (app-store rule). POST, not DELETE: it carries the password in its body. */
+  @Post('delete')
+  @HttpCode(204)
+  async deleteAccount(
+    @CurrentTenant() tenant: ResolvedTenant,
+    @CurrentCustomer() customer: AuthenticatedCustomer,
+    @Body(new ZodValidationPipe(sfDeleteAccountSchema)) body: SfDeleteAccountInput,
+  ): Promise<void> {
+    await this.auth.deleteAccount(tenant, customer.id, body.password);
   }
 
   @Post('logout')

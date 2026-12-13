@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, UserPlus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SfCustomerStatus, SfInviteIssuedDto, SfPanelCustomerDto, SfSourceCustomerDto } from '@erp-platform/contracts';
+import type { SfCustomerStatus, SfInviteIssuedDto, SfPanelCustomerDto, SfResetIssuedDto, SfSourceCustomerDto } from '@erp-platform/contracts';
 import {
   Badge,
   Button,
@@ -108,22 +108,26 @@ function BranchSelect({ value, onChange }: { value: string; onChange: (id: strin
   );
 }
 
-function IssuedCode({ issued, onClose }: { issued: SfInviteIssuedDto | null; onClose: () => void }) {
+/** A one-time code to hand over: an invite (new account) or a password reset (forgot password, no SMS). */
+type Issued = { kind: 'invite' | 'reset'; code: string; expiresAt: Date };
+const inviteIssued = (i: SfInviteIssuedDto): Issued => ({ kind: 'invite', code: i.inviteCode, expiresAt: i.expiresAt });
+
+function IssuedCode({ issued, onClose }: { issued: Issued | null; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <Dialog open={issued !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('customers.invite')}</DialogTitle>
+          <DialogTitle>{t(issued?.kind === 'reset' ? 'customers.resetPassword' : 'customers.invite')}</DialogTitle>
         </DialogHeader>
         {issued && (
           <div className="space-y-3">
-            <p className="text-sm">{t('customers.inviteIssued', { date: formatDateTime(issued.expiresAt) })}</p>
+            <p className="text-sm">{t(issued.kind === 'reset' ? 'customers.resetIssued' : 'customers.inviteIssued', { date: formatDateTime(issued.expiresAt) })}</p>
             <div className="flex items-center gap-2">
               <code dir="ltr" className="flex-1 rounded bg-muted px-3 py-2 text-center text-2xl font-bold tracking-widest">
-                {issued.inviteCode}
+                {issued.code}
               </code>
-              <Button variant="outline" onClick={() => void navigator.clipboard.writeText(issued.inviteCode).then(() => toast.success(t('common.copied')))}>
+              <Button variant="outline" onClick={() => void navigator.clipboard.writeText(issued.code).then(() => toast.success(t('common.copied')))}>
                 <Copy className="size-4" />
                 {t('common.copy')}
               </Button>
@@ -277,17 +281,19 @@ export function CustomersPage() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('pending_approval');
   const [inviting, setInviting] = useState(false);
-  const [issued, setIssued] = useState<SfInviteIssuedDto | null>(null);
+  const [issued, setIssued] = useState<Issued | null>(null);
   const [reviewing, setReviewing] = useState<SfPanelCustomerDto | null>(null);
   const customers = useQuery({
     queryKey: ['customers', filter],
     queryFn: () => api.get<SfPanelCustomerDto[]>(`/panel/v1/customers${filter === 'all' ? '' : `?status=${filter}`}`),
   });
   const action = useMutation({
-    mutationFn: ({ id, kind }: { id: string; kind: 'disable' | 'enable' | 'reinvite' }) => api.post<SfInviteIssuedDto | undefined>(`/panel/v1/customers/${id}/${kind}`),
-    onSuccess: (result, { kind }) => {
+    mutationFn: ({ id, kind }: { id: string; kind: 'disable' | 'enable' | 'reinvite' | 'reset-password' }) =>
+      api.post<SfInviteIssuedDto | SfResetIssuedDto | undefined>(`/panel/v1/customers/${id}/${kind}`),
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
-      if (kind === 'reinvite' && result) setIssued(result);
+      if (result && 'inviteCode' in result) setIssued(inviteIssued(result));
+      if (result && 'resetCode' in result) setIssued({ kind: 'reset', code: result.resetCode, expiresAt: result.expiresAt });
     },
     onError: (err) => toast.error(errorText(err)),
   });
@@ -365,6 +371,16 @@ export function CustomersPage() {
                         size="sm"
                         variant="outline"
                         disabled={action.isPending}
+                        onClick={() => window.confirm(t('customers.resetConfirm', { name: c.name })) && action.mutate({ id: c.id, kind: 'reset-password' })}
+                      >
+                        {t('customers.resetPassword')}
+                      </Button>
+                    )}
+                    {c.status === 'active' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={action.isPending}
                         onClick={() => window.confirm(t('customers.disableConfirm')) && action.mutate({ id: c.id, kind: 'disable' })}
                       >
                         {t('customers.disable')}
@@ -387,7 +403,7 @@ export function CustomersPage() {
         onClose={() => setInviting(false)}
         onIssued={(i) => {
           setInviting(false);
-          setIssued(i);
+          setIssued(inviteIssued(i));
         }}
       />
       <IssuedCode issued={issued} onClose={() => setIssued(null)} />

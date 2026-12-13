@@ -154,3 +154,42 @@ export const sfPanelItemSchema = z.object({
   imageUrl: z.string().nullable(),
 });
 export type SfPanelItemDto = z.infer<typeof sfPanelItemSchema>;
+
+// ---- Shop profile (review batch 2, owner 2026-12-13) ----
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => (v ? v : null));
+
+/** PUT /panel/v1/shop-profile: what the app shows under "contact the shop", and the privacy policy. */
+export const sfShopProfileSchema = z.object({
+  displayName: optionalText(120),
+  phone: optionalText(40),
+  whatsapp: sfPhoneSchema.nullable().or(z.literal('').transform(() => null)),
+  address: optionalText(500),
+  privacyPolicy: optionalText(20_000),
+});
+export type SfShopProfileInput = z.input<typeof sfShopProfileSchema>;
+export type SfShopProfile = z.output<typeof sfShopProfileSchema>;
+
+/** GET /panel/v1/shop-profile: the saved values, plus the ready-made policy text staff can start from. */
+export const sfShopProfileViewSchema = z.object({
+  profile: z.object({
+    displayName: z.string().nullable(),
+    phone: z.string().nullable(),
+    whatsapp: z.string().nullable(),
+    address: z.string().nullable(),
+    privacyPolicy: z.string().nullable(),
+  }),
+  defaultPrivacyPolicy: z.string(),
+  privacyUrl: z.string(),
+});
+export type SfShopProfileViewDto = z.infer<typeof sfShopProfileViewSchema>;
+
+/** POST /panel/v1/customers/:id/reset-password: a one-time code for an active customer who forgot the password. */
+export const sfResetIssuedSchema = z.object({ customerId: z.guid(), resetCode: z.string(), expiresAt: z.coerce.date() });
+export type SfResetIssuedDto = z.infer<typeof sfResetIssuedSchema>;

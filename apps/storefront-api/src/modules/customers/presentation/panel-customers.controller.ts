@@ -58,6 +58,12 @@ export class PanelCustomersController {
     return this.admin.reinvite(tenant, id);
   }
 
+  @Post(':id/reset-password')
+  @HttpCode(200)
+  resetPassword(@CurrentTenant() tenant: ResolvedTenant, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.admin.resetPassword(tenant, id);
+  }
+
   @Post(':id/approve')
   @HttpCode(200)
   approve(

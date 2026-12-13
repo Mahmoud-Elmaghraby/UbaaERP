@@ -355,3 +355,56 @@ export type SfOpenInvoiceDto = z.infer<typeof sfOpenInvoiceSchema>;
 /** One posted invoice of the customer, exactly as the source prints it, with the shop's template (tier A4). */
 export const sfInvoiceDocumentSchema = printResponseSchema;
 export type SfInvoiceDocumentDto = z.infer<typeof sfInvoiceDocumentSchema>;
+
+// ---- The customer's own account basics (review batch 2, owner 2026-12-13) ----
+
+/** GET and PUT /app/v1/me: the signed-in customer. The phone is the sign-in name, so only staff can change it. */
+export const sfMeSchema = z.object({
+  id: z.guid(),
+  phone: z.string(),
+  name: z.string(),
+  shopName: z.string().nullable(),
+  status: z.string(),
+});
+export type SfMeDto = z.infer<typeof sfMeSchema>;
+
+export const sfUpdateProfileSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  shopName: z.string().trim().min(2).max(160),
+});
+export type SfUpdateProfileInput = z.infer<typeof sfUpdateProfileSchema>;
+
+/** POST /app/v1/me/password: every other phone signed in to the account is signed out. */
+export const sfChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: sfPasswordSchema,
+});
+export type SfChangePasswordInput = z.infer<typeof sfChangePasswordSchema>;
+
+/**
+ * POST /app/v1/me/delete: the password again, so a phone left unlocked can't delete the account. Wipes the sign-in data
+ * and undoes the link to the shop's customer; the shop's own records (the customer, invoices, orders) stay.
+ */
+export const sfDeleteAccountSchema = z.object({ password: z.string().min(1).max(128) });
+export type SfDeleteAccountInput = z.infer<typeof sfDeleteAccountSchema>;
+
+/** POST /app/v1/auth/reset-password: the one-time code the shop's staff issued from the panel (no SMS). */
+export const sfResetPasswordSchema = z.object({
+  phone: sfPhoneSchema,
+  resetCode: z.string().trim().min(6).max(16),
+  password: sfPasswordSchema,
+  deviceId: z.string().min(8).max(128),
+});
+export type SfResetPasswordInput = z.infer<typeof sfResetPasswordSchema>;
+
+/** GET /app/v1/shop (no sign-in needed): how to reach the shop, and its privacy policy (never empty). */
+export const sfShopInfoSchema = z.object({
+  name: z.string(),
+  phone: z.string().nullable(),
+  whatsapp: z.string().nullable(),
+  address: z.string().nullable(),
+  privacyPolicy: z.string(),
+  /** The public web page of the same policy, for the app-store listings. */
+  privacyUrl: z.string(),
+});
+export type SfShopInfoDto = z.infer<typeof sfShopInfoSchema>;

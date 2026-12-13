@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import type { SfAcceptInviteInput, SfLoginInput, SfRefreshInput, SfSessionDto, SfSignupInput } from '@erp-platform/contracts';
+import type {
+  SfAcceptInviteInput,
+  SfChangePasswordInput,
+  SfLoginInput,
+  SfMeDto,
+  SfRefreshInput,
+  SfResetPasswordInput,
+  SfSessionDto,
+  SfSignupInput,
+  SfUpdateProfileInput,
+} from '@erp-platform/contracts';
 import { AppError, isUniqueViolation } from '../../../shared/errors/app-error';
 import { hashSecret, newRefreshToken, sha256, verifySecret } from '../../../shared/auth/secrets';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
-import { afterFailedAttempt, isLocked, signInRefusal } from '../domain/account-policy';
+import { afterFailedAttempt, isLocked, signInRefusal, wipedAccount } from '../domain/account-policy';
 import { CustomerAccountsRepository, type CustomerRow } from '../infrastructure/customer-accounts.repository';
 import { SessionIssuer } from './session-issuer';
 
@@ -137,6 +147,77 @@ export class CustomerAuthService {
     return this.sessions.dto(tenant, customer, session.id, refreshToken);
   }
 
+  /**
+   * Forgot password (owner 2026-12-13): staff issued a one-time code from the panel and handed it over. It sets a new
+   * password, signs out every other phone, and opens a session here. Wrong codes count towards the lockout.
+   */
+  async resetPassword(tenant: ResolvedTenant, input: SfResetPasswordInput): Promise<SfSessionDto> {
+    const db = this.repo.db(tenant);
+    const now = new Date();
+    const customer = await this.repo.findByPhone(db, input.phone);
+    const usable = customer?.status === 'active' ? customer : undefined;
+    if (usable) this.refuseIfLocked(usable, now);
+
+    const codeOk = await verifySecret(input.resetCode, usable?.reset_code_hash ?? null);
+    if (!usable || !codeOk) {
+      if (usable) await this.recordFailure(tenant, usable, now);
+      throw new AppError(401, 'invalid_reset_code');
+    }
+    if (!usable.reset_expires_at || usable.reset_expires_at.getTime() <= now.getTime()) {
+      throw new AppError(410, 'reset_code_expired');
+    }
+
+    const updated = await this.repo.update(db, usable.id, {
+      password_hash: await hashSecret(input.password),
+      reset_code_hash: null,
+      reset_expires_at: null,
+      failed_logins: 0,
+      locked_until: null,
+    });
+    await this.repo.revokeAllSessions(db, usable.id);
+    return this.sessions.open(tenant, updated, input.deviceId);
+  }
+
+  async me(tenant: ResolvedTenant, customerId: string): Promise<SfMeDto> {
+    const row = await this.repo.findById(this.repo.db(tenant), customerId);
+    if (!row) throw new AppError(404, 'customer_not_found');
+    return toMe(row);
+  }
+
+  async updateProfile(tenant: ResolvedTenant, customerId: string, input: SfUpdateProfileInput): Promise<SfMeDto> {
+    const row = await this.repo.update(this.repo.db(tenant), customerId, { name: input.name, shop_name: input.shopName });
+    return toMe(row);
+  }
+
+  /** The current password proves it is the owner; wrong ones count towards the lockout like a sign-in. */
+  async changePassword(tenant: ResolvedTenant, customerId: string, sessionId: string, input: SfChangePasswordInput): Promise<void> {
+    const db = this.repo.db(tenant);
+    const customer = await this.verifiedOwner(tenant, customerId, input.currentPassword);
+    await this.repo.update(db, customer.id, {
+      password_hash: await hashSecret(input.newPassword),
+      reset_code_hash: null,
+      reset_expires_at: null,
+      failed_logins: 0,
+      locked_until: null,
+    });
+    await this.repo.revokeOtherSessions(db, customer.id, sessionId);
+  }
+
+  /**
+   * Delete account (app-store rule; owner 2026-12-13): wipe the sign-in data and personal details, undo the link to
+   * the source customer. The source's customer, invoices and the orders already placed stay as business records.
+   */
+  async deleteAccount(tenant: ResolvedTenant, customerId: string, password: string): Promise<void> {
+    const customer = await this.verifiedOwner(tenant, customerId, password);
+    await this.repo
+      .db(tenant)
+      .transaction()
+      .execute(async (trx) => {
+        await this.repo.update(trx, customer.id, wipedAccount(customer.id, new Date()));
+        await this.repo.deletePersonalData(trx, customer.id);
+      });
+  }
+
   async logout(tenant: ResolvedTenant, customerId: string, sessionId: string): Promise<void> {
     await this.repo.revokeSession(this.repo.db(tenant), customerId, sessionId);
   }
@@ -152,6 +233,18 @@ export class CustomerAuthService {
     if (!revoked) throw new AppError(404, 'session_not_found');
   }
 
+  private async verifiedOwner(tenant: ResolvedTenant, customerId: string, password: string): Promise<CustomerRow> {
+    const now = new Date();
+    const customer = await this.repo.findById(this.repo.db(tenant), customerId);
+    if (!customer) throw new AppError(404, 'customer_not_found');
+    this.refuseIfLocked(customer, now);
+    if (!(await verifySecret(password, customer.password_hash))) {
+      await this.recordFailure(tenant, customer, now);
+      throw new AppError(403, 'wrong_password');
+    }
+    return customer;
+  }
+
   private refuseIfLocked(customer: CustomerRow, now: Date): void {
     if (isLocked({ failedLogins: customer.failed_logins, lockedUntil: customer.locked_until }, now)) {
       throw new AppError(423, 'account_locked', { lockedUntil: customer.locked_until });
@@ -163,3 +256,5 @@ export class CustomerAuthService {
     await this.repo.update(this.repo.db(tenant), customer.id, { failed_logins: next.failedLogins, locked_until: next.lockedUntil });
   }
 }
+
+const toMe = (row: CustomerRow): SfMeDto => ({ id: row.id, phone: row.phone, name: row.name, shopName: row.shop_name, status: row.status });

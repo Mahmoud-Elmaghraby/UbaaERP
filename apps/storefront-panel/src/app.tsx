@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, NavLink, Outlet, RouterProvider } from 'react-router';
-import { Boxes, LogOut, PlugZap, ShoppingBag, Users } from 'lucide-react';
+import { Boxes, LogOut, PlugZap, ShoppingBag, Store, Users } from 'lucide-react';
 import { Button, DirectionProvider, Toaster, cn } from '@erp-platform/ui';
 import { useSession } from './lib/session';
 import { LoginPage } from './pages/login-page';
@@ -9,6 +9,7 @@ import { OrdersPage } from './pages/orders-page';
 import { CustomersPage } from './pages/customers-page';
 import { CatalogPage } from './pages/catalog-page';
 import { SettingsPage } from './pages/settings-page';
+import { ShopProfilePage } from './pages/shop-profile-page';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
@@ -16,6 +17,7 @@ const NAV = [
   { to: '/orders', key: 'orders', icon: ShoppingBag },
   { to: '/customers', key: 'customers', icon: Users },
   { to: '/catalog', key: 'catalog', icon: Boxes },
+  { to: '/shop', key: 'shop', icon: Store },
   { to: '/settings', key: 'settings', icon: PlugZap },
 ] as const;
 
@@ -75,6 +77,7 @@ const router = createBrowserRouter([
       { path: '/orders', element: <OrdersPage /> },
       { path: '/customers', element: <CustomersPage /> },
       { path: '/catalog', element: <CatalogPage /> },
+      { path: '/shop', element: <ShopProfilePage /> },
       { path: '/settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/orders" replace /> },
     ],

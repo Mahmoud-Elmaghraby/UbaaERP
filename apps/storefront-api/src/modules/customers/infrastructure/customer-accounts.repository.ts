@@ -33,7 +33,8 @@ export class CustomerAccountsRepository {
   }
 
   list(db: Db, status?: CustomerRow['status']): Promise<CustomerRow[]> {
-    let q = db.selectFrom('customers').selectAll().orderBy('created_at', 'desc').limit(500);
+    // A deleted account is gone as far as staff are concerned (only its orders remain, as records).
+    let q = db.selectFrom('customers').selectAll().where('status', '<>', 'deleted').orderBy('created_at', 'desc').limit(500);
     if (status) q = q.where('status', '=', status);
     return q.execute();
   }
@@ -115,6 +116,27 @@ export class CustomerAccountsRepository {
       .where('customer_id', '=', customerId)
       .where('revoked_at', 'is', null)
       .execute();
+  }
+
+  /** Every other phone signed in to the account (after a password change). */
+  async revokeOtherSessions(db: Db, customerId: string, keepSessionId: string): Promise<void> {
+    await db
+      .updateTable('customer_sessions')
+      .set({ revoked_at: sql<Date>`now()` })
+      .where('customer_id', '=', customerId)
+      .where('id', '<>', keepSessionId)
+      .where('revoked_at', 'is', null)
+      .execute();
+  }
+
+  /**
+   * Deleting an account: its phones (device ids, push tokens), favourites and unsent notifications go for good. Orders
+   * stay — they are the shop's business records, already in its own system.
+   */
+  async deletePersonalData(db: Db, customerId: string): Promise<void> {
+    await db.deleteFrom('customer_sessions').where('customer_id', '=', customerId).execute();
+    await db.deleteFrom('customer_favourites').where('customer_id', '=', customerId).execute();
+    await db.deleteFrom('notification_outbox').where('customer_id', '=', customerId).where('state', '=', 'pending').execute();
   }
 
   listLiveSessions(db: Db, customerId: string) {

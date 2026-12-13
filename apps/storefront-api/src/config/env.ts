@@ -19,6 +19,8 @@ const envSchema = z.object({
   STOREFRONT_NOTIFY_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(5),
   /** Expo Push API base; only changed to point at a stub. */
   STOREFRONT_EXPO_PUSH_URL: z.url().default('https://exp.host/--/api/v2/push'),
+  /** The API's public address, for links handed out (the privacy-policy page). Defaults to localhost:STOREFRONT_PORT. */
+  STOREFRONT_PUBLIC_URL: z.url().optional(),
   /** Optional: Expo's access token, needed only once "enhanced push security" is turned on for the Expo project. */
   STOREFRONT_EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
   /** AES-256-GCM key (32 bytes, base64) for clients' connector settings; needed once a client is connected. */

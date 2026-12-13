@@ -5,13 +5,14 @@ import type {
   SfInviteCustomerInput,
   SfInviteIssuedDto,
   SfPanelCustomerDto,
+  SfResetIssuedDto,
 } from '@erp-platform/contracts';
 import { AppError, isUniqueViolation } from '../../../shared/errors/app-error';
 import { hashSecret, newInviteCode } from '../../../shared/auth/secrets';
 import type { AuthenticatedStaff } from '../../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { ConnectorRegistry } from '../../connectors/connector-registry';
-import { canApply, inviteExpiry, type StaffAction } from '../domain/account-policy';
+import { canApply, inviteExpiry, resetExpiry, type StaffAction } from '../domain/account-policy';
 import { CustomerAccountsRepository, type CustomerRow } from '../infrastructure/customer-accounts.repository';
 
 type Db = ReturnType<CustomerAccountsRepository['db']>;
@@ -73,6 +74,20 @@ export class CustomerAdminService {
     return { customerId, inviteCode: code, expiresAt };
   }
 
+  /**
+   * Forgot password (owner 2026-12-13, no SMS): a one-time code for an active customer, handed over by staff. The old
+   * password keeps working until the code is used; a new code replaces an unused one.
+   */
+  async resetPassword(tenant: ResolvedTenant, customerId: string): Promise<SfResetIssuedDto> {
+    const code = newInviteCode();
+    const expiresAt = resetExpiry(new Date());
+    const codeHash = await hashSecret(code);
+    await this.transition(tenant, customerId, 'resetPassword', (db, c) =>
+      this.repo.update(db, c.id, { reset_code_hash: codeHash, reset_expires_at: expiresAt, failed_logins: 0, locked_until: null }),
+    );
+    return { customerId, resetCode: code, expiresAt };
+  }
+
   async approve(tenant: ResolvedTenant, staff: AuthenticatedStaff, customerId: string, input: SfApproveCustomerInput): Promise<SfPanelCustomerDto> {
     const priceListRef = await this.sourcePriceList(tenant, input.sourceCustomerId);
     try {
@@ -123,7 +138,7 @@ export class CustomerAdminService {
       .transaction()
       .execute(async (trx) => {
         const current = await this.repo.findByIdForUpdate(trx, customerId);
-        if (!current) throw new AppError(404, 'customer_not_found');
+        if (!current || current.status === 'deleted') throw new AppError(404, 'customer_not_found');
         if (!canApply(action, current.status)) throw new AppError(409, 'invalid_status', { status: current.status });
         return apply(trx, current);
       });
@@ -155,7 +170,8 @@ export function toPanelDto(c: CustomerRow): SfPanelCustomerDto {
     name: c.name,
     shopName: c.shop_name,
     origin: c.origin,
-    status: c.status,
+    // Never reached for a deleted account (listing and every staff action skip it); typed for completeness.
+    status: c.status === 'deleted' ? 'disabled' : c.status,
     sourceCustomerId: c.source_customer_id,
     defaultBranchId: c.default_branch_id,
     inviteExpiresAt: c.invite_expires_at,

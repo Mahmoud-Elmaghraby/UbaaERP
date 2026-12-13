@@ -57,7 +57,7 @@ beforeAll(async () => {
   app = created.app;
   const fake = created.fakeFor(sf.schemaName);
   // Every source customer the tests link; erp-c-11 stays unknown to the source.
-  for (const n of [1, 2, 3, 4, 10, 20, 30, 31, 32, 33, 50, 51, 52]) addSourceCustomer(fake, `erp-c-${n}`, n === 1 ? 'pl-gold' : null);
+  for (const n of [1, 2, 3, 4, 10, 20, 30, 31, 32, 33, 50, 51, 52, 60, 61, 62, 63, 64]) addSourceCustomer(fake, `erp-c-${n}`, n === 1 ? 'pl-gold' : null);
   staffToken = await staffLogin();
 });
 
@@ -203,6 +203,94 @@ describe('sessions', () => {
     expect(refused.body.code).toBe('disabled');
     await http().post(`/panel/v1/customers/${s.customer.id}/enable`).set(as(sf.slug)).auth(staffToken, { type: 'bearer' }).expect(200);
     await http().post('/app/v1/auth/login').set(as(sf.slug)).send({ phone: '01020000004', password: 'customer-pass', deviceId: 'device-0001' }).expect(200);
+  });
+});
+
+describe("the customer's own account (review batch 2)", () => {
+  const login = (phone: string, password: string, deviceId = 'device-0001') =>
+    http().post('/app/v1/auth/login').set(as(sf.slug)).send({ phone, password, deviceId });
+
+  it('edits the name and shop name, never the phone', async () => {
+    const { accessToken } = await activeCustomer('01000000060', 'erp-c-60');
+    const res = await http().put('/app/v1/me').set(as(sf.slug)).auth(accessToken, { type: 'bearer' }).send({ name: 'New name', shopName: 'New shop', phone: '01099999999' }).expect(200);
+    expect(res.body).toMatchObject({ name: 'New name', shopName: 'New shop', phone: '01000000060' });
+    await http().put('/app/v1/me').set(as(sf.slug)).auth(accessToken, { type: 'bearer' }).send({ name: 'x', shopName: 'New shop' }).expect(400);
+  });
+
+  it('changes the password with the current one, and signs out the other phones', async () => {
+    const here = await activeCustomer('01000000061', 'erp-c-61', 'device-0001');
+    const other = (await login('01000000061', 'customer-pass', 'device-0002').expect(200)).body;
+    const auth = { type: 'bearer' as const };
+    await http().post('/app/v1/me/password').set(as(sf.slug)).auth(here.accessToken, auth).send({ currentPassword: 'wrong-pass', newPassword: 'brand-new-pass' }).expect(403);
+    await http().post('/app/v1/me/password').set(as(sf.slug)).auth(here.accessToken, auth).send({ currentPassword: 'customer-pass', newPassword: 'brand-new-pass' }).expect(204);
+    await http().get('/app/v1/me').set(as(sf.slug)).auth(here.accessToken, auth).expect(200);
+    await http().get('/app/v1/me').set(as(sf.slug)).auth(other.accessToken, auth).expect(401);
+    await login('01000000061', 'customer-pass').expect(401);
+    await login('01000000061', 'brand-new-pass').expect(200);
+  });
+
+  it('a staff reset code sets a new password once, within 24 hours, for active accounts only', async () => {
+    const before = await activeCustomer('01000000062', 'erp-c-62');
+    const issued = await http().post(`/panel/v1/customers/${before.customer.id}/reset-password`).set(as(sf.slug)).auth(staffToken, { type: 'bearer' }).expect(200);
+    const { resetCode } = issued.body as { resetCode: string };
+    const reset = (code: string, deviceId = 'device-0009') =>
+      http().post('/app/v1/auth/reset-password').set(as(sf.slug)).send({ phone: '01000000062', resetCode: code, password: 'after-reset-pass', deviceId });
+
+    // The old password still works until the code is used.
+    await login('01000000062', 'customer-pass', 'device-0003').expect(200);
+    await reset('00000000').expect(401);
+    const res = await reset(resetCode).expect(200);
+    expect(res.body.customer.id).toBe(before.customer.id);
+    await reset(resetCode, 'device-0010').expect(401);
+    await http().get('/app/v1/me').set(as(sf.slug)).auth(before.accessToken, { type: 'bearer' }).expect(401);
+    await login('01000000062', 'after-reset-pass').expect(200);
+
+    const second = await http().post(`/panel/v1/customers/${before.customer.id}/reset-password`).set(as(sf.slug)).auth(staffToken, { type: 'bearer' }).expect(200);
+    await sf.db.updateTable('customers').set({ reset_expires_at: new Date(Date.now() - 1000) }).where('id', '=', before.customer.id).execute();
+    await reset((second.body as { resetCode: string }).resetCode).expect(410);
+
+    const { customerId } = await invite('01000000063', 'erp-c-63');
+    await http().post(`/panel/v1/customers/${customerId}/reset-password`).set(as(sf.slug)).auth(staffToken, { type: 'bearer' }).expect(409);
+  });
+
+  it('deleting needs the password, wipes the sign-in data and undoes the link', async () => {
+    const { accessToken, customer } = await activeCustomer('01000000064', 'erp-c-64');
+    const auth = { type: 'bearer' as const };
+    await http().post('/app/v1/me/delete').set(as(sf.slug)).auth(accessToken, auth).send({ password: 'wrong-pass' }).expect(403);
+    await http().post('/app/v1/me/delete').set(as(sf.slug)).auth(accessToken, auth).send({ password: 'customer-pass' }).expect(204);
+
+    await http().get('/app/v1/me').set(as(sf.slug)).auth(accessToken, auth).expect(401);
+    await login('01000000064', 'customer-pass').expect(401);
+    const row = await sf.db.selectFrom('customers').selectAll().where('id', '=', customer.id).executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ status: 'deleted', name: '', shop_name: null, password_hash: null, source_customer_id: null, default_branch_id: null });
+    expect(row.phone).not.toContain('01000000064');
+    const sessions = await sf.db.selectFrom('customer_sessions').select('id').where('customer_id', '=', customer.id).execute();
+    expect(sessions).toHaveLength(0);
+
+    // Staff no longer see it, and the number and the source customer are free for a new account.
+    const list = await http().get('/panel/v1/customers').set(as(sf.slug)).auth(staffToken, auth).expect(200);
+    expect((list.body as { id: string }[]).some((c) => c.id === customer.id)).toBe(false);
+    await http().post(`/panel/v1/customers/${customer.id}/disable`).set(as(sf.slug)).auth(staffToken, auth).expect(404);
+    await activeCustomer('01000000064', 'erp-c-64');
+  });
+
+  it('staff set the shop contact and policy; the app and a public page show them', async () => {
+    const auth = { type: 'bearer' as const };
+    const empty = await http().get('/app/v1/shop').set(as(sf.slug)).expect(200);
+    expect(empty.body.privacyPolicy.length).toBeGreaterThan(50);
+    expect(empty.body.phone).toBeNull();
+
+    await http().put('/panel/v1/shop-profile').set(as(sf.slug)).auth(staffToken, auth).send({ displayName: 'Al Omda', phone: '0223456789', whatsapp: '+20 100 111 2222', address: 'Cairo', privacyPolicy: 'Our policy <b>' }).expect(200);
+    await http().put('/panel/v1/shop-profile').set(as(sf.slug)).auth(staffToken, auth).send({ displayName: null, phone: null, whatsapp: '123', address: null, privacyPolicy: null }).expect(400);
+    const info = await http().get('/app/v1/shop').set(as(sf.slug)).expect(200);
+    expect(info.body).toMatchObject({ name: 'Al Omda', phone: '0223456789', whatsapp: '01001112222', address: 'Cairo', privacyPolicy: 'Our policy <b>' });
+    expect(info.body.privacyUrl).toMatch(new RegExp(`/p/${sf.slug}/privacy$`));
+
+    const page = await http().get(`/p/${sf.slug}/privacy`).expect(200);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.text).toContain('Our policy &lt;b&gt;');
+    await http().get('/p/no-such-shop/privacy').expect(404);
+    await http().put('/panel/v1/shop-profile').set(as(sf.slug)).send({}).expect(401);
   });
 });
 

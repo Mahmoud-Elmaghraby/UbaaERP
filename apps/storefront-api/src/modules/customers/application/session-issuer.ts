@@ -32,7 +32,8 @@ export class SessionIssuer {
       accessToken: access.token,
       refreshToken,
       accessExpiresAt: access.expiresAt,
-      customer: { id: customer.id, name: customer.name, shopName: customer.shop_name, status: customer.status },
+      // Sessions open only for active accounts; a deleted one can't sign in (typed for completeness).
+      customer: { id: customer.id, name: customer.name, shopName: customer.shop_name, status: customer.status === 'deleted' ? 'disabled' : customer.status },
     };
   }
 }
