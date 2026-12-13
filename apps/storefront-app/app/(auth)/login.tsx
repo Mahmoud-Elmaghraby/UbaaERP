@@ -42,6 +42,9 @@ export default function LoginScreen() {
           <Field label={t('auth.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" onSubmitEditing={submit} />
           <ErrorText error={error} />
           <Button title={t('auth.login')} onPress={submit} loading={busy} disabled={!phone || !password} />
+          <Link href="/forgot" style={{ alignSelf: 'center', color: theme.colors.primary, fontSize: theme.font.size.sm, ...cairo('600') }}>
+            {t('auth.forgotLink')}
+          </Link>
           <View style={{ alignItems: 'center', gap: theme.spacing(1), marginTop: theme.spacing(4) }}>
             <Text style={styles.muted}>{t('auth.haveInvite')}</Text>
             <Link href="/invite" style={{ color: theme.colors.primary, fontSize: theme.font.size.md, ...cairo('700') }}>

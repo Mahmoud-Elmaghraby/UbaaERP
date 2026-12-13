@@ -1,12 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { sfOpenInvoiceSchema, type SfAccountContextDto, type SfOpenInvoiceDto } from '@erp-platform/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { z } from 'zod';
 import { availableCredit, balanceState, formatDay } from '../../src/account/account-logic';
+import { ContactShop } from '../../src/account/contact-shop';
+import { versionLabel } from '../../src/account/self-service';
 import { api } from '../../src/api/api';
 import { useAccountContext, useMe } from '../../src/account/use-account';
 import { logout } from '../../src/auth/session';
@@ -15,7 +18,7 @@ import { confirm } from '../../src/ui/confirm';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
 import { Button, ErrorText, styles } from '../../src/ui/components';
-import { Card, Skeleton } from '../../src/ui/kit';
+import { Card, MenuRow, Skeleton } from '../../src/ui/kit';
 import { Text } from '../../src/ui/text';
 
 const BALANCE_COLOR = { owes: '#FFB4AB', credit: '#9BE29F', settled: '#FFFFFF' } as const;
@@ -103,6 +106,17 @@ export default function AccountScreen() {
         )}
       </Card>
 
+      <Card style={{ gap: theme.spacing(1) }}>
+        <Text style={{ color: theme.colors.text, fontSize: theme.font.size.lg, fontWeight: '700', textAlign: theme.textStart, marginBottom: theme.spacing(1) }}>{t('contact.title')}</Text>
+        <ContactShop />
+      </Card>
+
+      <Card style={{ gap: 0, paddingVertical: theme.spacing(1) }}>
+        <MenuRow first icon="person-outline" label={t('account.editProfile')} onPress={() => router.push('/account/profile')} />
+        <MenuRow icon="key-outline" label={t('account.changePassword')} onPress={() => router.push('/account/password')} />
+        <MenuRow icon="shield-checkmark-outline" label={t('account.privacy')} onPress={() => router.push('/privacy')} />
+      </Card>
+
       <Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -124,6 +138,13 @@ export default function AccountScreen() {
         <Ionicons name="log-out-outline" size={20} color={theme.colors.danger} />
         <Text style={{ color: theme.colors.danger, fontWeight: '700' }}>{t('account.logout')}</Text>
       </Pressable>
+
+      <Pressable accessibilityRole="button" onPress={() => router.push('/account/delete')} style={({ pressed }) => ({ alignSelf: 'center', padding: theme.spacing(2), opacity: pressed ? 0.6 : 1 })}>
+        <Text style={{ color: theme.colors.danger, fontSize: theme.font.size.sm, textDecorationLine: 'underline' }}>{t('account.deleteAccount')}</Text>
+      </Pressable>
+      <Text style={[styles.muted, { textAlign: 'center', fontSize: theme.font.size.xs }]}>
+        {t('account.version', { version: versionLabel(Constants.expoConfig?.version, Constants.expoConfig?.android?.versionCode ?? Constants.expoConfig?.ios?.buildNumber) })}
+      </Text>
     </ScrollView>
   );
 }

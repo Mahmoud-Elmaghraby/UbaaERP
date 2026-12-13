@@ -107,3 +107,23 @@ export function EmptyState(props: { icon: IconName; text: string; action?: React
     </View>
   );
 }
+
+/** One row of a settings list: icon, label, and the "go" chevron (pointing to the end side, left in Arabic). */
+export function MenuRow(props: { icon: IconName; label: string; onPress: () => void; danger?: boolean; first?: boolean }) {
+  const color = props.danger ? theme.colors.danger : theme.colors.text;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={props.onPress}
+      style={({ pressed }) => [
+        { flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3), paddingVertical: theme.spacing(3) },
+        !props.first && { borderTopWidth: 1, borderTopColor: theme.colors.border },
+        pressed && { opacity: 0.6 },
+      ]}
+    >
+      <Ionicons name={props.icon} size={20} color={props.danger ? theme.colors.danger : theme.colors.primary} />
+      <Text style={{ flex: 1, color, fontSize: theme.font.size.md, textAlign: theme.textStart }}>{props.label}</Text>
+      <Ionicons name="chevron-back" size={18} color={theme.colors.textMuted} />
+    </Pressable>
+  );
+}

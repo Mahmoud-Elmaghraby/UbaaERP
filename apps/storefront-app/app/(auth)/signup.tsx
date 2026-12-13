@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { Text } from '../../src/ui/text';
+import { Text, cairo } from '../../src/ui/text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '../../src/api/api';
 import { theme } from '../../src/theme/theme';
@@ -50,6 +50,12 @@ export default function SignupScreen() {
           <Field label={t('auth.phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
           <Field label={t('auth.newPassword')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
           <Field label={t('auth.confirmPassword')} value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
+          <Text style={[styles.muted, { textAlign: 'center' }]}>
+            {t('auth.privacyAgree')}{' '}
+            <Text accessibilityRole="link" onPress={() => router.push('/privacy')} style={{ color: theme.colors.primary, ...cairo('700') }}>
+              {t('auth.privacyLink')}
+            </Text>
+          </Text>
           <ErrorText error={error} />
           <Button title={t('auth.signup')} onPress={submit} loading={busy} disabled={!name || !shopName || !phone || !password} />
           <Button title={t('auth.backToLogin')} variant="ghost" onPress={() => router.replace('/login')} />

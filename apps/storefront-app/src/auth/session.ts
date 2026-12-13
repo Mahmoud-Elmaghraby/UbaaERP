@@ -1,4 +1,4 @@
-import { sfLoginSchema, sfAcceptInviteSchema, sfSessionSchema } from '@erp-platform/contracts';
+import { sfLoginSchema, sfAcceptInviteSchema, sfDeleteAccountSchema, sfResetPasswordSchema, sfSessionSchema } from '@erp-platform/contracts';
 import { create } from 'zustand';
 import { z } from 'zod';
 import { api, onSessionExpired, tokenStore } from '../api/api';
@@ -40,6 +40,22 @@ export async function acceptInvite(phone: string, inviteCode: string, password: 
   const session = await api.post('/app/v1/auth/accept-invite', { auth: false, body, schema: sfSessionSchema });
   await api.startSession(session);
   setStatus('signed_in');
+}
+
+/** Forgot password: the one-time code the shop issued sets a new password and signs in (other phones are signed out). */
+export async function resetPassword(phone: string, resetCode: string, password: string): Promise<void> {
+  const body = sfResetPasswordSchema.parse({ phone, resetCode, password, deviceId: await getDeviceId() });
+  const session = await api.post('/app/v1/auth/reset-password', { auth: false, body, schema: sfSessionSchema });
+  await api.startSession(session);
+  setStatus('signed_in');
+}
+
+/** Deletes the account on the server (password again), then forgets it on this phone, the cart included. */
+export async function deleteAccount(password: string): Promise<void> {
+  await api.post('/app/v1/me/delete', { body: sfDeleteAccountSchema.parse({ password }) });
+  await api.endSession();
+  useCart.getState().clear();
+  setStatus('signed_out');
 }
 
 export async function logout(): Promise<void> {
