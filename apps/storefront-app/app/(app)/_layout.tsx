@@ -45,6 +45,7 @@ export default function AppLayout() {
         tabBarLabelStyle: { fontSize: 12, lineHeight: 18, ...cairo('600'), flexShrink: 0 },
       }}
     >
+      <Tabs.Screen name="home" options={{ title: t('tabs.home'), headerShown: false, tabBarIcon: icon('home-outline') }} />
       <Tabs.Screen name="catalog" options={{ title: t('tabs.catalog'), tabBarIcon: icon('grid-outline') }} />
       <Tabs.Screen
         name="cart"

@@ -5,5 +5,5 @@ import { Loading } from '../src/ui/components';
 export default function Index() {
   const status = useSession((s) => s.status);
   if (status === 'loading') return <Loading />;
-  return <Redirect href={status === 'signed_in' ? '/catalog' : '/login'} />;
+  return <Redirect href={status === 'signed_in' ? '/home' : '/login'} />;
 }
