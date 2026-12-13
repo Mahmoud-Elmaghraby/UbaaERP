@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { displayName } from '../../src/account/account-logic';
 import { useAccountContext, useMe } from '../../src/account/use-account';
 import { CART_BAR_SPACE, CartBar } from '../../src/cart/cart-bar';
 import { categoryIcon } from '../../src/catalog/category-icon';
@@ -46,7 +47,6 @@ export default function HomeScreen() {
   const refresh = () => void Promise.all([me.refetch(), usual.refetch(), context.refetch(), orders.refetch(), categories.refetch(), favourites.refetch(), favouriteItems.refetch()]);
 
   const hour = new Date().getHours();
-  const name = me.data?.name.split(' ')[0];
 
   return (
     <View style={{ flex: 1 }}>
@@ -60,7 +60,7 @@ export default function HomeScreen() {
           <Text style={{ color: theme.colors.onDarkMuted, fontSize: theme.font.size.sm, textAlign: theme.textStart }}>{t(hour < 12 ? 'home.morning' : 'home.evening')}</Text>
           {me.data ? (
             <Text style={{ color: theme.colors.onDark, fontSize: theme.font.size.xl, fontWeight: '700', textAlign: theme.textStart }} numberOfLines={1}>
-              {t('home.greeting', { name })}
+              {displayName(me.data)}
             </Text>
           ) : (
             <Skeleton height={28} width="60%" style={{ marginTop: 4, opacity: 0.25 }} />

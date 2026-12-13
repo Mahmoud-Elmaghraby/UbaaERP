@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
@@ -59,20 +58,6 @@ export function Loading() {
   );
 }
 
-export function Stepper(props: { quantity: number; onChange: (delta: number) => void }) {
-  return (
-    <View style={styles.stepper}>
-      <Pressable accessibilityLabel="+" onPress={() => props.onChange(1)} style={styles.stepBtn}>
-        <Ionicons name="add" size={20} color={theme.colors.primary} />
-      </Pressable>
-      <Text style={styles.qty}>{props.quantity}</Text>
-      <Pressable accessibilityLabel="-" onPress={() => props.onChange(-1)} style={styles.stepBtn}>
-        <Ionicons name="remove" size={20} color={theme.colors.primary} />
-      </Pressable>
-    </View>
-  );
-}
-
 export const styles = StyleSheet.create({
   button: {
     backgroundColor: theme.colors.primary,
@@ -99,9 +84,6 @@ export const styles = StyleSheet.create({
   },
   error: { color: theme.colors.danger, fontSize: theme.font.size.sm, textAlign: theme.textStart },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.spacing(6), gap: theme.spacing(3) },
-  stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: theme.colors.primary, borderRadius: theme.radius.md },
-  stepBtn: { paddingHorizontal: theme.spacing(3), paddingVertical: theme.spacing(1.5) },
-  qty: { minWidth: 28, textAlign: 'center', fontSize: theme.font.size.md, color: theme.colors.text, fontWeight: '600' },
   muted: { color: theme.colors.textMuted, fontSize: theme.font.size.sm, textAlign: theme.textStart },
   title: { color: theme.colors.text, fontSize: theme.font.size.xl, fontWeight: '700', textAlign: theme.textStart },
   card: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.spacing(4), gap: theme.spacing(2) },

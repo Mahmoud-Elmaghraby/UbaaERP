@@ -9,7 +9,8 @@ import { lineKey } from '../src/cart/cart-logic';
 import { useCart } from '../src/cart/cart-store';
 import { formatMoney } from '../src/lib/format';
 import { theme } from '../src/theme/theme';
-import { Button, Centered, ErrorText, Loading, Stepper, styles } from '../src/ui/components';
+import { Button, Centered, ErrorText, Loading, styles } from '../src/ui/components';
+import { QuantityStepper } from '../src/ui/quantity-stepper';
 import { notify } from '../src/ui/confirm';
 import { cairo, Text } from '../src/ui/text';
 import { useSuggestedBasket } from '../src/usual/use-suggested';
@@ -86,6 +87,7 @@ export default function UsualOrderScreen() {
       <FlatList
         data={basket.data.lines}
         keyExtractor={lineKey}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: theme.spacing(3), gap: theme.spacing(2), paddingBottom: theme.spacing(6) }}
         onRefresh={() => basket.refetch()}
         refreshing={basket.isRefetching}
@@ -132,9 +134,12 @@ export default function UsualOrderScreen() {
                 </Text>
               </View>
               {pick.on && (
-                <Stepper
+                <QuantityStepper
+                  variant="outline"
                   quantity={pick.quantity}
                   onChange={(d) => setPicks((p) => ({ ...p, [key]: { on: pick.quantity + d > 0, quantity: Math.max(1, pick.quantity + d) } }))}
+                  onSet={(n) => setPicks((p) => ({ ...p, [key]: { on: n > 0, quantity: Math.max(1, n) } }))}
+                  style={{ width: 140 }}
                 />
               )}
             </Pressable>

@@ -1,4 +1,4 @@
-import { changeQuantity, lineKey, MAX_QUANTITY, setQuantity, toRequestLines, type CartLine } from '../cart-logic';
+import { changeQuantity, lineKey, MAX_QUANTITY, parseQuantity, setQuantity, toRequestLines, type CartLine } from '../cart-logic';
 
 const base = { itemId: 'i1', variantId: 'v1', unitId: 'u1', name: 'شاي', unitName: 'علبة' };
 const other = { ...base, unitId: 'u2', unitName: 'كرتونة' };
@@ -28,5 +28,18 @@ describe('cart logic', () => {
 
   it('sends only ids and quantities to the server (never a price)', () => {
     expect(toRequestLines([{ ...base, quantity: 2 }])).toEqual([{ itemId: 'i1', variantId: 'v1', unitId: 'u1', quantity: 2, note: null }]);
+  });
+
+  it('reads a typed quantity in Western or Arabic digits', () => {
+    expect(parseQuantity('25')).toBe(25);
+    expect(parseQuantity('٢٥')).toBe(25);
+    expect(parseQuantity('۱۲')).toBe(12);
+    expect(parseQuantity(' 1 0 ')).toBe(10);
+    expect(parseQuantity('0')).toBe(0);
+    expect(parseQuantity('9999999')).toBe(MAX_QUANTITY);
+  });
+
+  it('refuses what is not a whole number', () => {
+    for (const bad of ['', '-3', '2.5', 'abc', '1e3']) expect(parseQuantity(bad)).toBeNull();
   });
 });

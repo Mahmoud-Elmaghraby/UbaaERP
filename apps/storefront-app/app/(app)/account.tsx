@@ -10,6 +10,8 @@ import { availableCredit, balanceState, formatDay } from '../../src/account/acco
 import { api } from '../../src/api/api';
 import { useAccountContext, useMe } from '../../src/account/use-account';
 import { logout } from '../../src/auth/session';
+import { useCart } from '../../src/cart/cart-store';
+import { confirm } from '../../src/ui/confirm';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
 import { Button, ErrorText, styles } from '../../src/ui/components';
@@ -105,9 +107,17 @@ export default function AccountScreen() {
         accessibilityRole="button"
         disabled={busy}
         onPress={async () => {
+          // Signing out empties this phone's cart too (another person may sign in on it): say so first.
+          const inCart = useCart.getState().lines.length;
+          const message = inCart > 0 ? t('account.logoutConfirmCart', { count: inCart }) : t('account.logoutConfirm');
+          if (!(await confirm(message, t('account.logout'), t('app.cancel')))) return;
           setBusy(true);
-          await logout();
-          queryClient.clear();
+          try {
+            await logout();
+            queryClient.clear();
+          } finally {
+            setBusy(false);
+          }
         }}
         style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(2), paddingVertical: theme.spacing(3.5), borderRadius: theme.radius.md, backgroundColor: theme.colors.dangerBg, opacity: pressed || busy ? 0.7 : 1 }]}
       >

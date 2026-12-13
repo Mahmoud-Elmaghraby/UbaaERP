@@ -8,8 +8,10 @@ import { lineKey } from '../cart/cart-logic';
 import { useCart } from '../cart/cart-store';
 import { useToggleFavourite } from '../favourites/use-favourites';
 import { formatMoney } from '../lib/format';
+import { chosenUnit, sellableUnits } from './unit-pick';
 import { theme } from '../theme/theme';
 import { Skeleton } from '../ui/kit';
+import { QuantityStepper } from '../ui/quantity-stepper';
 import { Text } from '../ui/text';
 
 /**
@@ -19,12 +21,16 @@ import { Text } from '../ui/text';
 export const ProductCard = memo(function ProductCard({ item, favourite, width }: { item: SfItemDto; favourite: boolean; width?: number }) {
   const { t } = useTranslation();
   const toggle = useToggleFavourite();
-  const sellable = item.units.filter((u) => u.price);
-  const [unitId, setUnitId] = useState(() => (sellable.find((u) => u.isDefault) ?? sellable[0])?.id ?? null);
-  const unit = sellable.find((u) => u.id === unitId) ?? null;
+  const sellable = sellableUnits(item);
+  // The grid reuses this card for other items: a pick counts only for the item it was made on (chosenUnit).
+  const [picked, setPicked] = useState<{ variantId: string; unitId: string } | null>(null);
+  const unit = chosenUnit(item, picked);
+  const unitId = unit?.id ?? null;
   const quantity = useCart((s) => (unit ? (s.lines.find((l) => lineKey(l) === lineKey({ variantId: item.variantId, unitId: unit.id }))?.quantity ?? 0) : 0));
   const change = useCart((s) => s.change);
+  const setLine = useCart((s) => s.set);
   const onChange = (delta: number) => unit && change({ itemId: item.id, variantId: item.variantId, unitId: unit.id, name: item.name, unitName: unit.name }, delta);
+  const onSet = (q: number) => unit && setLine(lineKey({ variantId: item.variantId, unitId: unit.id }), q);
 
   return (
     <View style={[{ width, flex: width ? undefined : 1, backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, overflow: 'hidden' }, theme.shadow.card]}>
@@ -63,7 +69,7 @@ export const ProductCard = memo(function ProductCard({ item, favourite, width }:
                   key={u.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  onPress={() => setUnitId(u.id)}
+                  onPress={() => setPicked({ variantId: item.variantId, unitId: u.id })}
                   style={{ paddingHorizontal: theme.spacing(2), paddingVertical: 2, borderRadius: theme.radius.pill, borderWidth: 1, borderColor: active ? theme.colors.primary : theme.colors.border, backgroundColor: active ? theme.colors.primarySoft : 'transparent' }}
                 >
                   <Text style={{ fontSize: theme.font.size.xs, color: active ? theme.colors.primary : theme.colors.textMuted, fontWeight: '600' }}>{u.name}</Text>
@@ -83,16 +89,12 @@ export const ProductCard = memo(function ProductCard({ item, favourite, width }:
         <View style={{ flex: 1 }} />
         {unit &&
           (quantity > 0 ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: theme.colors.primarySoft, borderRadius: theme.radius.md, height: 36 }}>
-              <StepButton icon="add" label={t('catalog.more')} onPress={() => onChange(1)} />
-              <Text style={{ color: theme.colors.primaryDark, fontSize: theme.font.size.md, fontWeight: '700' }}>{quantity}</Text>
-              <StepButton icon={quantity === 1 ? 'trash-outline' : 'remove'} label={t('catalog.less')} onPress={() => onChange(-1)} />
-            </View>
+            <QuantityStepper quantity={quantity} onChange={onChange} onSet={onSet} />
           ) : (
             <Pressable
               accessibilityRole="button"
               onPress={() => onChange(1)}
-              style={({ pressed }) => ({ height: 36, borderRadius: theme.radius.md, backgroundColor: theme.colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(1), opacity: pressed ? 0.8 : 1 })}
+              style={({ pressed }) => ({ height: 38, borderRadius: theme.radius.md, backgroundColor: theme.colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(1), opacity: pressed ? 0.8 : 1 })}
             >
               <Ionicons name="add" size={18} color="#fff" />
               <Text style={{ color: '#fff', fontSize: theme.font.size.sm, fontWeight: '700' }}>{t('catalog.add')}</Text>
@@ -103,14 +105,6 @@ export const ProductCard = memo(function ProductCard({ item, favourite, width }:
   );
 });
 
-function StepButton(props: { icon: 'add' | 'remove' | 'trash-outline'; label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={props.label} hitSlop={6} onPress={props.onPress} style={{ width: 40, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name={props.icon} size={18} color={theme.colors.primary} />
-    </Pressable>
-  );
-}
-
 /** The card's shape while its page loads. */
 export function ProductCardSkeleton({ width }: { width?: number }) {
   return (
@@ -120,7 +114,7 @@ export function ProductCardSkeleton({ width }: { width?: number }) {
         <Skeleton height={14} width="90%" />
         <Skeleton height={14} width="60%" />
         <Skeleton height={18} width="45%" />
-        <Skeleton height={36} radius={theme.radius.md} />
+        <Skeleton height={38} radius={theme.radius.md} />
       </View>
     </View>
   );

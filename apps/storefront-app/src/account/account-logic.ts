@@ -38,3 +38,11 @@ export function formatDay(day: string): string {
   const [y, m, d] = day.split('-');
   return `${d}/${m}/${y}`;
 }
+
+/**
+ * How Home names the customer: the shop's name when there is one, else the whole account name. Never the first word
+ * alone ("بقالة أولاد إمبابة" would greet "بقالة").
+ */
+export function displayName(me: { name: string; shopName: string | null }): string {
+  return (me.shopName?.trim() || me.name.trim()).replace(/\s+/g, ' ');
+}

@@ -1,4 +1,4 @@
-import { availableCredit, balanceState, formatDay, periodRange } from '../account-logic';
+import { availableCredit, balanceState, displayName, formatDay, periodRange } from '../account-logic';
 
 const egp = (minor: number) => ({ amountMinorUnits: String(minor), currency: 'EGP' });
 
@@ -25,5 +25,11 @@ describe('account logic', () => {
 
   it('formats a day as dd/mm/yyyy', () => {
     expect(formatDay('2026-10-05')).toBe('05/10/2026');
+  });
+
+  it('names the customer by the shop, else the whole name, never the first word alone', () => {
+    expect(displayName({ name: 'محمود علي', shopName: 'بقالة النور' })).toBe('بقالة النور');
+    expect(displayName({ name: 'بقالة أولاد  إمبابة', shopName: null })).toBe('بقالة أولاد إمبابة');
+    expect(displayName({ name: 'محمود علي', shopName: '  ' })).toBe('محمود علي');
   });
 });

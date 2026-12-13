@@ -34,3 +34,16 @@ export function setQuantity(lines: CartLine[], key: string, quantity: number): C
 export function toRequestLines(lines: CartLine[]): SfQuoteRequest['lines'] {
   return lines.map(({ itemId, variantId, unitId, quantity }) => ({ itemId, variantId, unitId, quantity, note: null }));
 }
+
+/**
+ * A quantity the customer typed: Western or Arabic-Indic digits (٠-٩, ۰-۹), spaces ignored. Null when it is not a
+ * whole number (the field then keeps the old quantity); 0 = remove the line; capped at MAX_QUANTITY.
+ */
+export function parseQuantity(text: string): number | null {
+  const digits = text
+    .replace(/\s/g, '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  if (!/^\d{1,9}$/.test(digits)) return null;
+  return Math.min(MAX_QUANTITY, Number(digits));
+}
