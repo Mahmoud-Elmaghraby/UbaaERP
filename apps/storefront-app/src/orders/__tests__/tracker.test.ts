@@ -1,4 +1,4 @@
-import { trackerPosition, trackerProgress } from '../tracker';
+import { trackerPosition, trackerProgress, trackerTimes } from '../tracker';
 
 describe('order tracker', () => {
   it('maps every status to a step, cancelled and rejected stop it', () => {
@@ -17,5 +17,17 @@ describe('order tracker', () => {
     expect(trackerProgress('accepted')).toBeCloseTo(2 / 3);
     expect(trackerProgress('invoiced')).toBe(1);
     expect(trackerProgress('rejected')).toBe(0);
+  });
+
+  it('gives the time each step was first reached', () => {
+    const d = (n: number) => new Date(Date.UTC(2026, 0, n));
+    expect(
+      trackerTimes([
+        { status: 'submitted', at: d(1) },
+        { status: 'received', at: d(2) },
+        { status: 'partially_delivered', at: d(4) },
+        { status: 'accepted', at: d(3) },
+      ]),
+    ).toEqual([d(1), d(2), d(3), null]);
   });
 });

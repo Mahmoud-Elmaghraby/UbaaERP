@@ -28,3 +28,18 @@ export const trackerProgress = (status: SfOrderStatus): number => {
   const p = trackerPosition(status);
   return p.stopped ? 0 : p.step / (TRACKER_STEPS.length - 1);
 };
+
+const STEP_STATUSES: Record<TrackerStep, SfOrderStatus[]> = {
+  sent: ['submitted'],
+  received: ['received'],
+  preparing: ['accepted', 'partially_delivered'],
+  delivered: ['delivered', 'invoiced'],
+};
+
+/** When each step was first reached, from the order's status history (null = not yet, or not recorded). */
+export function trackerTimes(history: { status: SfOrderStatus; at: Date }[]): (Date | null)[] {
+  return TRACKER_STEPS.map((step) => {
+    const times = history.filter((h) => STEP_STATUSES[step].includes(h.status)).map((h) => h.at.getTime());
+    return times.length ? new Date(Math.min(...times)) : null;
+  });
+}

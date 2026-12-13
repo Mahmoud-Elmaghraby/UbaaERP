@@ -16,3 +16,9 @@ export function formatDateTime(value: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(value.getDate())}/${p(value.getMonth() + 1)}/${value.getFullYear()} ${p(value.getHours())}:${p(value.getMinutes())}`;
 }
+
+/** dd/mm hh:mm: short, for under the order tracker's steps. */
+export function formatShortDate(value: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(value.getDate())}/${p(value.getMonth() + 1)} ${p(value.getHours())}:${p(value.getMinutes())}`;
+}

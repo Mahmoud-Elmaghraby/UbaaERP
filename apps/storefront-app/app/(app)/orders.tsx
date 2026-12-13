@@ -1,60 +1,104 @@
-import { sfOrdersPageSchema } from '@erp-platform/contracts';
-import { useQuery } from '@tanstack/react-query';
+import type { SfOrderSummaryDto } from '@erp-platform/contracts';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, View } from 'react-native';
-import { Text } from '../../src/ui/text';
-import { api } from '../../src/api/api';
+import { Pressable, RefreshControl, View } from 'react-native';
 import { formatDateTime, formatMoney } from '../../src/lib/format';
 import { STATUS_COLOR } from '../../src/orders/status';
+import { trackerProgress } from '../../src/orders/tracker';
+import { useOrderPages } from '../../src/orders/use-orders';
 import { theme } from '../../src/theme/theme';
-import { Button, Centered, ErrorText, Loading, styles } from '../../src/ui/components';
+import { Button, ErrorText } from '../../src/ui/components';
+import { EmptyState, Skeleton } from '../../src/ui/kit';
+import { Text } from '../../src/ui/text';
 
+/** The customer's orders, newest first, 20 at a time as they scroll. */
 export default function OrdersScreen() {
   const { t } = useTranslation();
-  const orders = useQuery({
-    queryKey: ['orders'],
-    queryFn: () => api.get('/app/v1/orders?limit=50', { schema: sfOrdersPageSchema }).then((p) => p.orders),
-  });
+  const pages = useOrderPages();
+  const orders = useMemo(() => pages.data?.pages.flatMap((p) => p.orders) ?? [], [pages.data]);
 
-  if (orders.isPending) return <Loading />;
-  if (orders.isError)
+  if (pages.isPending)
     return (
-      <Centered>
-        <ErrorText error={orders.error} />
-        <Button title={t('app.retry')} onPress={() => orders.refetch()} />
-      </Centered>
+      <View style={{ flex: 1, backgroundColor: theme.colors.background, padding: theme.spacing(4), gap: theme.spacing(3) }}>
+        {Array.from({ length: 5 }, (_, i) => (
+          <OrderCardSkeleton key={i} />
+        ))}
+      </View>
+    );
+  if (pages.isError && orders.length === 0)
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.colors.background, padding: theme.spacing(6), gap: theme.spacing(3) }}>
+        <ErrorText error={pages.error} />
+        <Button title={t('app.retry')} onPress={() => pages.refetch()} />
+      </View>
     );
 
   return (
-    <FlatList
+    <FlashList
       style={{ backgroundColor: theme.colors.background }}
-      data={orders.data}
+      data={orders}
       keyExtractor={(o) => o.id}
-      onRefresh={() => orders.refetch()}
-      refreshing={orders.isRefetching}
-      contentContainerStyle={{ padding: theme.spacing(3), gap: theme.spacing(2), flexGrow: 1 }}
+      renderItem={({ item }) => <OrderCard order={item} />}
+      contentContainerStyle={{ padding: theme.spacing(4) }}
+      ItemSeparatorComponent={() => <View style={{ height: theme.spacing(3) }} />}
+      onEndReached={() => pages.hasNextPage && !pages.isFetchingNextPage && void pages.fetchNextPage()}
+      onEndReachedThreshold={0.5}
+      refreshControl={<RefreshControl refreshing={pages.isRefetching && !pages.isFetchingNextPage} onRefresh={() => void pages.refetch()} colors={[theme.colors.primary]} />}
+      ListFooterComponent={pages.isFetchingNextPage ? <View style={{ paddingTop: theme.spacing(3) }}><OrderCardSkeleton /></View> : null}
       ListEmptyComponent={
-        <Centered>
-          <Text style={styles.muted}>{t('orders.empty')}</Text>
-        </Centered>
+        <EmptyState icon="receipt-outline" text={t('orders.empty')} action={<Button title={t('cart.browse')} onPress={() => router.navigate('/catalog')} />} />
       }
-      renderItem={({ item: o }) => (
-        <Pressable onPress={() => router.push(`/order/${o.id}`)} style={({ pressed }) => [styles.card, pressed && { opacity: 0.7 }]}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: theme.font.size.md }}>{o.number}</Text>
-            <View style={{ backgroundColor: STATUS_COLOR[o.status] + '1A', borderRadius: 999, paddingHorizontal: theme.spacing(3), paddingVertical: theme.spacing(1) }}>
-              <Text style={{ color: STATUS_COLOR[o.status], fontWeight: '700', fontSize: theme.font.size.sm }}>{t(`orders.status.${o.status}`)}</Text>
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text style={styles.muted}>
-              {formatDateTime(o.createdAt)} · {t('orders.items', { count: o.itemCount })}
-            </Text>
-            <Text style={{ color: theme.colors.primaryDark, fontWeight: '700' }}>{formatMoney(o.total)}</Text>
-          </View>
-        </Pressable>
-      )}
     />
+  );
+}
+
+const OrderCard = memo(function OrderCard({ order: o }: { order: SfOrderSummaryDto }) {
+  const { t } = useTranslation();
+  const color = STATUS_COLOR[o.status];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push(`/order/${o.id}`)}
+      style={({ pressed }) => [{ backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.spacing(4), gap: theme.spacing(2.5), opacity: pressed ? 0.85 : 1 }, theme.shadow.card]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3) }}>
+        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: color + '1A', alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="receipt-outline" size={20} color={color} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: theme.font.size.md, textAlign: theme.textStart }}>{o.number}</Text>
+          <Text style={{ color: theme.colors.textMuted, fontSize: theme.font.size.xs, textAlign: theme.textStart }}>
+            {formatDateTime(o.createdAt)} · {t('orders.items', { count: o.itemCount })}
+          </Text>
+        </View>
+        <View style={{ backgroundColor: color + '1A', borderRadius: theme.radius.pill, paddingHorizontal: theme.spacing(3), paddingVertical: theme.spacing(1) }}>
+          <Text style={{ color, fontWeight: '700', fontSize: theme.font.size.xs }}>{t(`orders.status.${o.status}`)}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3) }}>
+        <View style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: theme.colors.background, overflow: 'hidden' }}>
+          <View style={{ height: 5, width: `${Math.max(6, trackerProgress(o.status) * 100)}%`, backgroundColor: color, borderRadius: 3 }} />
+        </View>
+        <Text style={{ color: theme.colors.primary, fontWeight: '700', fontSize: theme.font.size.md }}>{formatMoney(o.total)}</Text>
+      </View>
+    </Pressable>
+  );
+});
+
+function OrderCardSkeleton() {
+  return (
+    <View style={[{ backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.spacing(4), gap: theme.spacing(3) }, theme.shadow.card]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3) }}>
+        <Skeleton width={40} height={40} radius={20} />
+        <View style={{ flex: 1, gap: theme.spacing(1.5) }}>
+          <Skeleton width="40%" height={14} />
+          <Skeleton width="65%" height={11} />
+        </View>
+      </View>
+      <Skeleton height={5} />
+    </View>
   );
 }

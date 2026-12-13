@@ -1,4 +1,5 @@
-import { sfAccountContextSchema, sfOpenInvoiceSchema, type SfOpenInvoiceDto } from '@erp-platform/contracts';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { sfOpenInvoiceSchema, type SfAccountContextDto, type SfOpenInvoiceDto } from '@erp-platform/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -7,86 +8,117 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { z } from 'zod';
 import { availableCredit, balanceState, formatDay } from '../../src/account/account-logic';
 import { api } from '../../src/api/api';
-import { logout, meSchema } from '../../src/auth/session';
+import { useAccountContext, useMe } from '../../src/account/use-account';
+import { logout } from '../../src/auth/session';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
-import { Button, ErrorText, Loading, styles } from '../../src/ui/components';
+import { Button, ErrorText, styles } from '../../src/ui/components';
+import { Card, Skeleton } from '../../src/ui/kit';
 import { Text } from '../../src/ui/text';
 
-const BALANCE_COLOR = { owes: theme.colors.danger, credit: theme.colors.success, settled: theme.colors.text } as const;
+const BALANCE_COLOR = { owes: '#FFB4AB', credit: '#9BE29F', settled: '#FFFFFF' } as const;
 
 export default function AccountScreen() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api.get('/app/v1/me', { schema: meSchema }) });
+  const [busy, setBusy] = useState(false);
+  const me = useMe();
   // Financial figures: always fresh from the shop's system when the screen opens or is pulled.
-  const context = useQuery({ queryKey: ['account', 'context'], queryFn: () => api.get('/app/v1/account/context', { schema: sfAccountContextSchema }), staleTime: 0 });
+  const context = useAccountContext();
   const invoices = useQuery({
     queryKey: ['account', 'open-invoices'],
     queryFn: () => api.get('/app/v1/account/open-invoices', { schema: z.array(sfOpenInvoiceSchema) }),
     staleTime: 0,
   });
-  const [busy, setBusy] = useState(false);
-
-  if (me.isPending) return <Loading />;
   const refreshing = context.isRefetching || invoices.isRefetching;
 
   return (
     <ScrollView
       style={{ backgroundColor: theme.colors.background }}
       contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(3) }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void Promise.all([context.refetch(), invoices.refetch()])} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void Promise.all([me.refetch(), context.refetch(), invoices.refetch()])} colors={[theme.colors.primary]} />}
     >
-      {me.isError ? (
-        <ErrorText error={me.error} />
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.title}>{me.data.name}</Text>
-          {me.data.shopName && <Row label={t('account.shop')} value={me.data.shopName} />}
-          <Row label={t('account.phone')} value={me.data.phone} />
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3) }}>
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: theme.colors.primary, fontSize: theme.font.size.xl, fontWeight: '700' }}>{me.data?.name.trim().charAt(0) ?? ''}</Text>
         </View>
-      )}
+        {me.isPending ? (
+          <View style={{ flex: 1, gap: theme.spacing(2) }}>
+            <Skeleton width="55%" height={18} />
+            <Skeleton width="40%" height={12} />
+          </View>
+        ) : me.isError ? (
+          <View style={{ flex: 1 }}>
+            <ErrorText error={me.error} />
+          </View>
+        ) : (
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: theme.colors.text, fontSize: theme.font.size.lg, fontWeight: '700', textAlign: theme.textStart }}>{me.data.name}</Text>
+            {me.data.shopName && <Text style={[styles.muted]}>{me.data.shopName}</Text>}
+            <Text style={[styles.muted, { writingDirection: 'ltr' }]}>{me.data.phone}</Text>
+          </View>
+        )}
+      </Card>
 
-      <View style={styles.card}>
-        <Text style={[styles.muted, { fontSize: theme.font.size.md }]}>{t('account.balanceTitle')}</Text>
+      <View style={[{ backgroundColor: theme.colors.primaryDark, borderRadius: theme.radius.lg, padding: theme.spacing(4), gap: theme.spacing(2) }, theme.shadow.card]}>
+        <Text style={{ color: theme.colors.onDarkMuted, fontSize: theme.font.size.sm, textAlign: theme.textStart }}>{t('account.balanceTitle')}</Text>
         {context.isPending ? (
-          <Loading />
+          <View style={{ gap: theme.spacing(2) }}>
+            <Skeleton width="50%" height={28} style={{ opacity: 0.25 }} />
+            <Skeleton width="80%" height={14} style={{ opacity: 0.25 }} />
+          </View>
         ) : context.isError ? (
-          <Retry error={context.error} onRetry={() => context.refetch()} />
+          <Retry error={context.error} onRetry={() => context.refetch()} onDark />
         ) : (
           <BalanceBlock context={context.data} />
         )}
-        <Button title={t('account.viewStatement')} variant="ghost" onPress={() => router.push('/statement')} />
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/statement')}
+          style={({ pressed }) => ({ marginTop: theme.spacing(1), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(2), borderRadius: theme.radius.md, paddingVertical: theme.spacing(2.5), backgroundColor: 'rgba(255,255,255,0.12)', opacity: pressed ? 0.8 : 1 })}
+        >
+          <Ionicons name="document-text-outline" size={18} color="#fff" />
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{t('account.viewStatement')}</Text>
+        </Pressable>
       </View>
 
-      <View style={styles.card}>
-        <Text style={[styles.title, { fontSize: theme.font.size.lg }]}>{t('account.openInvoices')}</Text>
+      <Card>
+        <Text style={{ color: theme.colors.text, fontSize: theme.font.size.lg, fontWeight: '700', textAlign: theme.textStart }}>{t('account.openInvoices')}</Text>
         {invoices.isPending ? (
-          <Loading />
+          <View style={{ gap: theme.spacing(3) }}>
+            <Skeleton height={44} />
+            <Skeleton height={44} />
+          </View>
         ) : invoices.isError ? (
           <Retry error={invoices.error} onRetry={() => invoices.refetch()} />
         ) : invoices.data.length === 0 ? (
-          <Text style={styles.muted}>{t('account.noOpenInvoices')}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing(2) }}>
+            <Ionicons name="checkmark-circle" size={20} color={theme.colors.success} />
+            <Text style={styles.muted}>{t('account.noOpenInvoices')}</Text>
+          </View>
         ) : (
           invoices.data.map((inv) => <InvoiceRow key={inv.id} invoice={inv} />)
         )}
-      </View>
+      </Card>
 
-      <Button
-        title={t('account.logout')}
-        variant="ghost"
-        loading={busy}
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
         onPress={async () => {
           setBusy(true);
           await logout();
           queryClient.clear();
         }}
-      />
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(2), paddingVertical: theme.spacing(3.5), borderRadius: theme.radius.md, backgroundColor: theme.colors.dangerBg, opacity: pressed || busy ? 0.7 : 1 }]}
+      >
+        <Ionicons name="log-out-outline" size={20} color={theme.colors.danger} />
+        <Text style={{ color: theme.colors.danger, fontWeight: '700' }}>{t('account.logout')}</Text>
+      </Pressable>
     </ScrollView>
   );
 }
 
-function BalanceBlock({ context }: { context: z.infer<typeof sfAccountContextSchema> }) {
+function BalanceBlock({ context }: { context: SfAccountContextDto }) {
   const { t } = useTranslation();
   const { state, amount } = balanceState(context.balance);
   const available = availableCredit(context.availableCredit);
@@ -100,9 +132,9 @@ function BalanceBlock({ context }: { context: z.infer<typeof sfAccountContextSch
           <Text style={{ color: BALANCE_COLOR[state], fontSize: theme.font.size.xl, fontWeight: '700' }}>{formatMoney(amount)}</Text>
         </View>
       )}
-      {context.creditLimit && <Row label={t('account.creditLimit')} value={formatMoney(context.creditLimit)} />}
-      {available && <Row label={t('account.availableCredit')} value={formatMoney(available)} strong />}
-      {context.minimumOrder && <Row label={t('checkout.minimumOrder')} value={formatMoney(context.minimumOrder)} />}
+      {context.creditLimit && <Row onDark label={t('account.creditLimit')} value={formatMoney(context.creditLimit)} />}
+      {available && <Row onDark label={t('account.availableCredit')} value={formatMoney(available)} strong />}
+      {context.minimumOrder && <Row onDark label={t('checkout.minimumOrder')} value={formatMoney(context.minimumOrder)} />}
     </View>
   );
 }
@@ -136,21 +168,23 @@ function InvoiceRow({ invoice }: { invoice: SfOpenInvoiceDto }) {
   );
 }
 
-function Retry({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+function Retry({ error, onRetry, onDark }: { error: unknown; onRetry: () => void; onDark?: boolean }) {
   const { t } = useTranslation();
   return (
     <View style={{ gap: theme.spacing(2) }}>
-      <ErrorText error={error} />
-      <Button title={t('app.retry')} variant="ghost" onPress={onRetry} />
+      <View style={onDark ? { backgroundColor: '#fff', borderRadius: theme.radius.sm, padding: theme.spacing(2) } : undefined}>
+        <ErrorText error={error} />
+      </View>
+      <Button title={t('app.retry')} variant={onDark ? 'primary' : 'ghost'} onPress={onRetry} />
     </View>
   );
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value, strong, onDark }: { label: string; value: string; strong?: boolean; onDark?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={{ color: theme.colors.text, fontWeight: strong ? '700' : '400' }}>{value}</Text>
+      <Text style={[styles.muted, onDark && { color: theme.colors.onDarkMuted }]}>{label}</Text>
+      <Text style={{ color: onDark ? '#fff' : theme.colors.text, fontWeight: strong ? '700' : '400' }}>{value}</Text>
     </View>
   );
 }

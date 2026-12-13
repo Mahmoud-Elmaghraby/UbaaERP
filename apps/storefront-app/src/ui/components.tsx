@@ -9,15 +9,16 @@ import { theme } from '../theme/theme';
 
 /** The small, branded component set the app is built from (no UI kit: plan §stack). */
 
-export function Button(props: { title: string; onPress: () => void; loading?: boolean; disabled?: boolean; variant?: 'primary' | 'ghost' }) {
-  const ghost = props.variant === 'ghost';
+export function Button(props: { title: string; onPress: () => void; loading?: boolean; disabled?: boolean; variant?: 'primary' | 'ghost' | 'outline' }) {
+  const outline = props.variant === 'outline';
+  const ghost = props.variant === 'ghost' || outline;
   const disabled = props.disabled || props.loading;
   return (
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
       disabled={disabled}
-      style={({ pressed }) => [styles.button, ghost && styles.ghost, (pressed || disabled) && { opacity: 0.6 }]}
+      style={({ pressed }) => [styles.button, ghost && styles.ghost, outline && styles.outline, (pressed || disabled) && { opacity: 0.6 }]}
     >
       {props.loading ? (
         <ActivityIndicator color={ghost ? theme.colors.primary : '#fff'} />
@@ -81,6 +82,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ghost: { backgroundColor: 'transparent' },
+  outline: { borderWidth: 1.5, borderColor: theme.colors.primary },
   buttonText: { color: '#fff', fontSize: theme.font.size.md, fontWeight: '700' },
   label: { color: theme.colors.text, fontSize: theme.font.size.sm, textAlign: theme.textStart },
   input: {
