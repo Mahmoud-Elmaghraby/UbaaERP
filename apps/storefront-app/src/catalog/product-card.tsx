@@ -28,7 +28,7 @@ export const ProductCard = memo(function ProductCard({ item, favourite, width }:
 
   return (
     <View style={[{ width, flex: width ? undefined : 1, backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, overflow: 'hidden' }, theme.shadow.card]}>
-      <View style={{ aspectRatio: 1.15, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ aspectRatio: 1.3, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
         {item.imageUrl ? (
           <Image source={item.imageUrl} recyclingKey={item.variantId} transition={120} contentFit="cover" style={{ width: '100%', height: '100%' }} accessibilityIgnoresInvertColors />
         ) : (
@@ -115,7 +115,7 @@ function StepButton(props: { icon: 'add' | 'remove' | 'trash-outline'; label: st
 export function ProductCardSkeleton({ width }: { width?: number }) {
   return (
     <View style={[{ width, flex: width ? undefined : 1, backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, overflow: 'hidden' }, theme.shadow.card]}>
-      <Skeleton height={0} radius={0} style={{ height: undefined, aspectRatio: 1.15 }} />
+      <Skeleton height={0} radius={0} style={{ height: undefined, aspectRatio: 1.3 }} />
       <View style={{ padding: theme.spacing(2.5), gap: theme.spacing(2) }}>
         <Skeleton height={14} width="90%" />
         <Skeleton height={14} width="60%" />

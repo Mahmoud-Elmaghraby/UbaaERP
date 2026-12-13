@@ -1,204 +1,179 @@
 import type { SfItemDto } from '@erp-platform/contracts';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
-import { router } from 'expo-router';
-import { memo, useMemo, useState, type ComponentProps } from 'react';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { Text } from '../../src/ui/text';
-import { lineKey } from '../../src/cart/cart-logic';
-import { useCart } from '../../src/cart/cart-store';
-import { matchesQuery } from '../../src/catalog/search';
-import { useCatalog } from '../../src/catalog/use-catalog';
-import { onlyFavourites } from '../../src/favourites/favourites-logic';
-import { useFavourites, useToggleFavourite } from '../../src/favourites/use-favourites';
-import { formatMoney } from '../../src/lib/format';
+import { Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CART_BAR_SPACE, CartBar } from '../../src/cart/cart-bar';
+import { useSettled } from '../../src/cart/use-quote';
+import { ProductCard, ProductCardSkeleton } from '../../src/catalog/product-card';
+import { useCatalogPages, useCategories, type CatalogFilter } from '../../src/catalog/use-catalog';
+import { useFavourites } from '../../src/favourites/use-favourites';
 import { theme } from '../../src/theme/theme';
-import { Button, Centered, ErrorText, Loading, Stepper, styles } from '../../src/ui/components';
-import { useSuggestedBasket } from '../../src/usual/use-suggested';
+import { Button, ErrorText } from '../../src/ui/components';
+import { EmptyState, Pill } from '../../src/ui/kit';
+import { cairo } from '../../src/ui/text';
 
+const GAP = theme.spacing(3);
+
+/**
+ * The catalogue as a 2-column grid, a page at a time: the server searches and filters, the list asks for the next
+ * page as the customer nears the end. Home can open it on a category, on favourites, or with the search focused.
+ */
 export default function CatalogScreen() {
   const { t } = useTranslation();
-  const catalog = useCatalog();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ categoryId?: string; favourites?: string; focus?: string }>();
+  const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [favouritesOnly, setFavouritesOnly] = useState(false);
-  const favourites = useFavourites();
-  const favouriteIds = favourites.data?.variantIds;
-  const favouriteSet = useMemo(() => new Set(favouriteIds), [favouriteIds]);
-  const usual = useSuggestedBasket();
-  const usualDue = usual.data?.lines.filter((l) => l.due).length ?? 0;
+  const [favourites, setFavourites] = useState(false);
 
+  // Opened from Home: take the request once, then clear it so the same tile works again next time.
+  useEffect(() => {
+    if (!params.categoryId && !params.favourites && !params.focus) return;
+    if (params.categoryId) {
+      setCategoryId(params.categoryId);
+      setFavourites(false);
+    }
+    if (params.favourites) {
+      setCategoryId(null);
+      setFavourites(true);
+    }
+    if (params.focus) setTimeout(() => searchRef.current?.focus(), 150);
+    router.setParams({ categoryId: undefined, favourites: undefined, focus: undefined });
+  }, [params.categoryId, params.favourites, params.focus]);
+
+  const q = useSettled(query.trim(), 300);
+  const filter: CatalogFilter = useMemo(() => ({ q, categoryId, favourites }), [q, categoryId, favourites]);
+  const pages = useCatalogPages(filter);
+  const listRef = useRef<FlashListRef<SfItemDto>>(null);
+  // A new search or category starts at the top.
+  useEffect(() => listRef.current?.scrollToOffset({ offset: 0, animated: false }), [filter]);
+  const items = useMemo(() => pages.data?.pages.flatMap((p) => p.items) ?? [], [pages.data]);
+  const favouriteIds = useFavourites().data?.variantIds;
+  const favouriteSet = useMemo(() => new Set(favouriteIds), [favouriteIds]);
+
+  const categories = useCategories().data?.categories;
   const topCategories = useMemo(
-    () => (catalog.data?.categories ?? []).filter((c) => c.parentId === null).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'ar')),
-    [catalog.data],
+    () => (categories ?? []).filter((c) => c.parentId === null).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'ar')),
+    [categories],
+  );
+  // A sub-category row under the chips when the chosen category has its own.
+  const selectedTop = useMemo(() => {
+    let cur = (categories ?? []).find((c) => c.id === categoryId) ?? null;
+    while (cur?.parentId) cur = (categories ?? []).find((c) => c.id === cur!.parentId) ?? null;
+    return cur;
+  }, [categories, categoryId]);
+  const subCategories = useMemo(
+    () => (selectedTop ? (categories ?? []).filter((c) => c.parentId === selectedTop.id).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'ar')) : []),
+    [categories, selectedTop],
   );
 
-  const items = useMemo(() => {
-    const all = catalog.data?.items ?? [];
-    const childrenOf = new Map<string, string[]>();
-    for (const c of catalog.data?.categories ?? []) if (c.parentId) childrenOf.set(c.parentId, [...(childrenOf.get(c.parentId) ?? []), c.id]);
-    const inCategory = (id: string | null): boolean => {
-      if (!categoryId) return true;
-      const stack = [categoryId];
-      while (stack.length) {
-        const cur = stack.pop()!;
-        if (cur === id) return true;
-        stack.push(...(childrenOf.get(cur) ?? []));
-      }
-      return false;
-    };
-    return (favouritesOnly ? onlyFavourites(all, favouriteIds ?? []) : all)
-      .filter((i) => inCategory(i.categoryId) && matchesQuery(i.name, query))
-      .sort((a, b) => Number(b.featured) - Number(a.featured) || a.name.localeCompare(b.name, 'ar'));
-  }, [catalog.data, categoryId, query, favouritesOnly, favouriteIds]);
+  const choose = (id: string | null, favs: boolean) => {
+    setCategoryId(id);
+    setFavourites(favs);
+  };
+  const loadMore = useCallback(() => {
+    if (pages.hasNextPage && !pages.isFetchingNextPage && !pages.isPlaceholderData) void pages.fetchNextPage();
+  }, [pages]);
+  const renderItem = useCallback(
+    ({ item }: { item: SfItemDto }) => (
+      <View style={{ flex: 1, paddingHorizontal: GAP / 2, paddingBottom: GAP }}>
+        <ProductCard item={item} favourite={favouriteSet.has(item.variantId)} />
+      </View>
+    ),
+    [favouriteSet],
+  );
 
-  if (catalog.isPending) return <Loading />;
-  if (catalog.isError)
-    return (
-      <Centered>
-        <ErrorText error={catalog.error} />
-        <Button title={t('app.retry')} onPress={() => catalog.refetch()} />
-      </Centered>
-    );
+  const showSkeleton = pages.isPending || (pages.isPlaceholderData && items.length === 0);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <View style={{ padding: theme.spacing(3), gap: theme.spacing(2), backgroundColor: theme.colors.surface }}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t('catalog.search')}
-          placeholderTextColor={theme.colors.textMuted}
-          style={[styles.input, { paddingVertical: theme.spacing(2.5) }]}
-          returnKeyType="search"
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.spacing(2) }}>
-          <Chip label={t('catalog.all')} active={categoryId === null && !favouritesOnly} onPress={() => (setCategoryId(null), setFavouritesOnly(false))} />
-          <Chip label={t('catalog.favourites')} icon="heart" active={favouritesOnly} onPress={() => (setCategoryId(null), setFavouritesOnly(true))} />
+      <View style={{ backgroundColor: theme.colors.primaryDark, paddingTop: insets.top + theme.spacing(3), paddingBottom: theme.spacing(3), gap: theme.spacing(3) }}>
+        <View style={{ marginHorizontal: theme.spacing(4), flexDirection: 'row', alignItems: 'center', gap: theme.spacing(2), backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, paddingHorizontal: theme.spacing(3), height: 46 }}>
+          <Ionicons name="search" size={20} color={theme.colors.textMuted} />
+          <TextInput
+            ref={searchRef}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('catalog.search')}
+            placeholderTextColor={theme.colors.textMuted}
+            returnKeyType="search"
+            style={{ flex: 1, fontSize: theme.font.size.md, color: theme.colors.text, textAlign: 'right', paddingVertical: 0, ...cairo('400') }}
+          />
+          {query.length > 0 && (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('catalog.clearSearch')} hitSlop={10} onPress={() => setQuery('')}>
+              <Ionicons name="close-circle" size={20} color={theme.colors.textMuted} />
+            </Pressable>
+          )}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.spacing(2), paddingHorizontal: theme.spacing(4) }}>
+          <Pill onDark label={t('catalog.all')} active={categoryId === null && !favourites} onPress={() => choose(null, false)} />
+          <Pill onDark label={t('catalog.favourites')} icon="heart" iconColor={favourites ? theme.colors.danger : '#FF8A8A'} active={favourites} onPress={() => choose(null, true)} />
           {topCategories.map((c) => (
-            <Chip key={c.id} label={c.name} active={categoryId === c.id} onPress={() => (setCategoryId(c.id), setFavouritesOnly(false))} />
+            <Pill onDark key={c.id} label={c.name} active={selectedTop?.id === c.id} onPress={() => choose(c.id, false)} />
           ))}
         </ScrollView>
       </View>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.variantId}
-        renderItem={({ item }) => <ItemRow item={item} favourite={favouriteSet.has(item.variantId)} />}
-        ListHeaderComponent={usual.data && usual.data.lines.length > 0 && !favouritesOnly && !query ? <UsualBanner due={usualDue} /> : undefined}
-        contentContainerStyle={{ padding: theme.spacing(3), gap: theme.spacing(2) }}
-        onRefresh={() => catalog.refetch()}
-        refreshing={catalog.isRefetching}
-        ListEmptyComponent={
-          <Text style={[styles.muted, { textAlign: 'center', marginTop: 40 }]}>
-            {t(favouritesOnly && !favouriteIds?.length ? 'catalog.noFavourites' : catalog.data.items.length ? 'catalog.empty' : 'catalog.emptyCatalog')}
-          </Text>
-        }
-      />
-    </View>
-  );
-}
-
-function UsualBanner({ due }: { due: number }) {
-  const { t } = useTranslation();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => router.push('/usual')}
-      style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3), padding: theme.spacing(3), borderWidth: 1, borderColor: theme.colors.primary }]}
-    >
-      <Ionicons name="repeat" size={28} color={theme.colors.primary} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: theme.colors.text, fontSize: theme.font.size.md, fontWeight: '700', textAlign: theme.textStart }}>{t('catalog.usualBanner')}</Text>
-        <Text style={styles.muted}>{due > 0 ? t('catalog.usualDue', { count: due }) : t('catalog.usualHint')}</Text>
-      </View>
-      <Ionicons name="chevron-back" size={20} color={theme.colors.textMuted} />
-    </Pressable>
-  );
-}
-
-function Chip(props: { label: string; active: boolean; onPress: () => void; icon?: ComponentProps<typeof Ionicons>['name'] }) {
-  return (
-    <Pressable
-      onPress={props.onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: props.active }}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: theme.spacing(1),
-        paddingHorizontal: theme.spacing(3.5),
-        paddingVertical: theme.spacing(1.5),
-        borderRadius: 999,
-        backgroundColor: props.active ? theme.colors.primary : theme.colors.background,
-        borderWidth: 1,
-        borderColor: props.active ? theme.colors.primary : theme.colors.border,
-      }}
-    >
-      {props.icon && <Ionicons name={props.icon} size={14} color={props.active ? '#fff' : theme.colors.danger} />}
-      <Text style={{ color: props.active ? '#fff' : theme.colors.text, fontSize: theme.font.size.sm, fontWeight: '600' }}>{props.label}</Text>
-    </Pressable>
-  );
-}
-
-const ItemRow = memo(function ItemRow({ item, favourite }: { item: SfItemDto; favourite: boolean }) {
-  const toggle = useToggleFavourite();
-  const { t } = useTranslation();
-  const sellable = item.units.filter((u) => u.price);
-  const [unitId, setUnitId] = useState(() => (sellable.find((u) => u.isDefault) ?? sellable[0])?.id ?? null);
-  const unit = sellable.find((u) => u.id === unitId) ?? null;
-  const quantity = useCart((s) => (unit ? s.lines.find((l) => lineKey(l) === lineKey({ variantId: item.variantId, unitId: unit.id }))?.quantity ?? 0 : 0));
-  const change = useCart((s) => s.change);
-  const onChange = (delta: number) =>
-    unit && change({ itemId: item.id, variantId: item.variantId, unitId: unit.id, name: item.name, unitName: unit.name }, delta);
-
-  return (
-    <View style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: theme.spacing(3), padding: theme.spacing(3) }]}>
-      {item.imageUrl ? (
-        <Image source={item.imageUrl} style={{ width: 64, height: 64, borderRadius: theme.radius.sm }} contentFit="cover" />
-      ) : (
-        <View style={{ width: 64, height: 64, borderRadius: theme.radius.sm, backgroundColor: theme.colors.background, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="cube-outline" size={30} color={theme.colors.border} />
-        </View>
+      {subCategories.length > 0 && selectedTop && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: theme.spacing(2), paddingHorizontal: theme.spacing(4), paddingVertical: theme.spacing(2.5) }}>
+          <Pill label={t('catalog.allOf', { name: selectedTop.name })} active={categoryId === selectedTop.id} onPress={() => choose(selectedTop.id, false)} />
+          {subCategories.map((c) => (
+            <Pill key={c.id} label={c.name} active={categoryId === c.id} onPress={() => choose(c.id, false)} />
+          ))}
+        </ScrollView>
       )}
-      <View style={{ flex: 1, gap: theme.spacing(1) }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing(1) }}>
-          <Text style={{ flex: 1, color: theme.colors.text, fontSize: theme.font.size.md, fontWeight: '600', textAlign: theme.textStart }} numberOfLines={2}>
-            {item.name}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(favourite ? 'catalog.removeFavourite' : 'catalog.addFavourite')}
-            hitSlop={10}
-            onPress={() => toggle.mutate({ variantId: item.variantId, on: !favourite })}
-          >
-            <Ionicons name={favourite ? 'heart' : 'heart-outline'} size={22} color={favourite ? theme.colors.danger : theme.colors.textMuted} />
-          </Pressable>
+
+      {pages.isError && items.length === 0 ? (
+        <View style={{ padding: theme.spacing(6), gap: theme.spacing(3) }}>
+          <ErrorText error={pages.error} />
+          <Button title={t('app.retry')} onPress={() => pages.refetch()} />
         </View>
-        {sellable.length > 1 && (
-          <View style={{ flexDirection: 'row', gap: theme.spacing(1.5), flexWrap: 'wrap' }}>
-            {sellable.map((u) => (
-              <Chip key={u.id} label={u.name} active={u.id === unitId} onPress={() => setUnitId(u.id)} />
-            ))}
-          </View>
-        )}
-        {unit?.price ? (
-          <Text style={{ color: theme.colors.primaryDark, fontWeight: '700', textAlign: theme.textStart }}>
-            {formatMoney(unit.price)}
-            {sellable.length === 1 ? <Text style={styles.muted}> / {unit.name}</Text> : null}
-          </Text>
-        ) : (
-          <Text style={styles.muted}>{t('catalog.noPrice')}</Text>
-        )}
-      </View>
-      {unit &&
-        (quantity > 0 ? (
-          <Stepper quantity={quantity} onChange={onChange} />
-        ) : (
-          <Pressable onPress={() => onChange(1)} style={{ backgroundColor: theme.colors.primary, borderRadius: theme.radius.md, paddingHorizontal: theme.spacing(4), paddingVertical: theme.spacing(2) }}>
-            <Text style={{ color: '#fff', fontWeight: '700' }}>{t('catalog.add')}</Text>
-          </Pressable>
-        ))}
+      ) : showSkeleton ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', padding: GAP / 2, paddingTop: GAP }}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <View key={i} style={{ width: '50%', paddingHorizontal: GAP / 2, paddingBottom: GAP }}>
+              <ProductCardSkeleton />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <FlashList
+          ref={listRef}
+          data={items}
+          numColumns={2}
+          keyExtractor={(i) => i.variantId}
+          renderItem={renderItem}
+          extraData={favouriteSet}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.6}
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{ paddingHorizontal: GAP / 2, paddingTop: GAP, paddingBottom: CART_BAR_SPACE }}
+          style={{ opacity: pages.isPlaceholderData ? 0.55 : 1 }}
+          refreshControl={<RefreshControl refreshing={pages.isRefetching && !pages.isFetchingNextPage && !pages.isPlaceholderData} onRefresh={() => void pages.refetch()} colors={[theme.colors.primary]} />}
+          ListFooterComponent={
+            pages.isFetchingNextPage ? (
+              <View style={{ flexDirection: 'row' }}>
+                {[0, 1].map((i) => (
+                  <View key={i} style={{ flex: 1, paddingHorizontal: GAP / 2 }}>
+                    <ProductCardSkeleton />
+                  </View>
+                ))}
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
+            <EmptyState
+              icon={favourites ? 'heart-outline' : q ? 'search-outline' : 'cube-outline'}
+              text={t(favourites ? 'catalog.noFavourites' : q || categoryId ? 'catalog.empty' : 'catalog.emptyCatalog')}
+            />
+          }
+        />
+      )}
+      <CartBar />
     </View>
   );
-});
+}

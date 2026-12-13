@@ -1,11 +1,7 @@
-import { sfCatalogPageSchema, sfCatalogSchema, sfCategoriesSchema } from '@erp-platform/contracts';
+import { sfCatalogPageSchema, sfCategoriesSchema } from '@erp-platform/contracts';
 import { infiniteQueryOptions, keepPreviousData, queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../api/api';
 import { withQuery } from '../api/with-query';
-
-/** The whole catalogue in one call: only for screens not moved to pages yet. */
-export const useCatalog = () =>
-  useQuery({ queryKey: ['catalog'], queryFn: () => api.get('/app/v1/catalog', { schema: sfCatalogSchema }), staleTime: 5 * 60_000 });
 
 export const categoriesQuery = queryOptions({
   queryKey: ['catalog', 'categories'],

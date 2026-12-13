@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccountContext, useMe } from '../../src/account/use-account';
+import { CART_BAR_SPACE, CartBar } from '../../src/cart/cart-bar';
 import { categoryIcon } from '../../src/catalog/category-icon';
 import { ProductCard, ProductCardSkeleton } from '../../src/catalog/product-card';
 import { useCatalogPages, useCategories } from '../../src/catalog/use-catalog';
@@ -48,9 +49,10 @@ export default function HomeScreen() {
   const name = me.data?.name.split(' ')[0];
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.colors.background }}
-      contentContainerStyle={{ paddingBottom: theme.spacing(6) }}
+      contentContainerStyle={{ paddingBottom: CART_BAR_SPACE }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#fff" colors={[theme.colors.primary]} />}
     >
       <View style={{ backgroundColor: theme.colors.primaryDark, paddingTop: insets.top + theme.spacing(4), paddingHorizontal: theme.spacing(4), paddingBottom: theme.spacing(12), gap: theme.spacing(3) }}>
@@ -132,6 +134,8 @@ export default function HomeScreen() {
         </View>
       )}
     </ScrollView>
+    <CartBar />
+    </View>
   );
 }
 

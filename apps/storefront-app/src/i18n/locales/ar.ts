@@ -53,9 +53,16 @@ export const ar = {
     usualDue: '{{count}} صنف وقت طلبهم جه',
     usualHint: 'الأصناف اللي بتطلبها كل مرة، جاهزة تضيفها للسلة',
     featured: 'مميز',
+    clearSearch: 'امسح البحث',
+    allOf: 'كل {{name}}',
     unitWithFactor: '{{unit}} × {{factor}}',
     more: 'زوّد واحد',
     less: 'قلّل واحد',
+  },
+  cartBar: {
+    items: '{{count}} صنف في السلة',
+    order: 'اطلب دلوقتي',
+    open: 'افتح السلة',
   },
   home: {
     morning: 'صباح الخير',

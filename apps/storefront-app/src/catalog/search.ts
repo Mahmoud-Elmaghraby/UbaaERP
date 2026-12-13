@@ -1,5 +1,5 @@
 /**
- * Arabic-tolerant matching for the catalogue search: shop owners type "اكياس" for "أكياس" and "ميه" for "مية".
+ * Arabic folding (the server folds names the same way for search; categories use it to pick icons).
  * Folds hamza forms of alef, alef maqsura, ta marbuta and diacritics, and lower-cases Latin.
  */
 export function normalizeArabic(text: string): string {
@@ -13,12 +13,4 @@ export function normalizeArabic(text: string): string {
     .replace(/ئ/g, 'ي')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/** Every word of the query must appear in the name, in any order. */
-export function matchesQuery(name: string, query: string): boolean {
-  const q = normalizeArabic(query);
-  if (!q) return true;
-  const n = normalizeArabic(name);
-  return q.split(' ').every((word) => n.includes(word));
 }

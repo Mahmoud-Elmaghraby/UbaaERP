@@ -46,7 +46,7 @@ export default function AppLayout() {
       }}
     >
       <Tabs.Screen name="home" options={{ title: t('tabs.home'), headerShown: false, tabBarIcon: icon('home-outline') }} />
-      <Tabs.Screen name="catalog" options={{ title: t('tabs.catalog'), tabBarIcon: icon('grid-outline') }} />
+      <Tabs.Screen name="catalog" options={{ title: t('tabs.catalog'), headerShown: false, tabBarIcon: icon('grid-outline') }} />
       <Tabs.Screen
         name="cart"
         options={{ title: t('tabs.cart'), tabBarIcon: icon('cart-outline'), tabBarBadge: cartLines > 0 ? cartLines : undefined }}

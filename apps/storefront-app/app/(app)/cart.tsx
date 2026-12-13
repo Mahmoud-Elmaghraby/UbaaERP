@@ -1,6 +1,6 @@
-import { SF_IDEMPOTENCY_HEADER, sfCartChangedSchema, sfOrderSchema, sfQuoteSchema } from '@erp-platform/contracts';
+import { SF_IDEMPOTENCY_HEADER, sfCartChangedSchema, sfOrderSchema } from '@erp-platform/contracts';
 import { registerForPush } from '../../src/notifications/push';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { lineKey, toRequestLines } from '../../src/cart/cart-logic';
 import { CheckoutPanel } from '../../src/cart/checkout-panel';
 import { checkoutView } from '../../src/cart/checkout-view';
 import { useCart } from '../../src/cart/cart-store';
+import { useCartQuote } from '../../src/cart/use-quote';
 import { formatMoney } from '../../src/lib/format';
 import { theme } from '../../src/theme/theme';
 import { Button, Centered, ErrorText, Stepper, styles } from '../../src/ui/components';
@@ -27,14 +28,7 @@ export default function CartScreen() {
   const [notes, setNotes] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
 
-  // The server prices the cart (the customer's price list); the app never computes a total itself.
-  const quote = useQuery({
-    queryKey: ['quote', toRequestLines(lines)],
-    queryFn: () => api.post('/app/v1/orders/quote', { body: { lines: toRequestLines(lines) }, schema: sfQuoteSchema }),
-    enabled: lines.length > 0,
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-  });
+  const quote = useCartQuote(lines);
 
   const place = useMutation({
     mutationFn: () =>

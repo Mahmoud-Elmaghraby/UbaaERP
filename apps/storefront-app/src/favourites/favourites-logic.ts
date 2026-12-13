@@ -6,8 +6,3 @@ export function withFavourite(ids: readonly string[], variantId: string, on: boo
   return on ? [variantId, ...rest] : rest;
 }
 
-/** The catalogue items the customer marked, in the catalogue's own order. */
-export function onlyFavourites<T extends { variantId: string }>(items: readonly T[], ids: readonly string[]): T[] {
-  const set = new Set(ids);
-  return items.filter((i) => set.has(i.variantId));
-}
