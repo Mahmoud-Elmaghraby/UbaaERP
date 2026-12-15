@@ -30,6 +30,7 @@ export function VoidPaymentDialog({
   onConfirm,
   title,
   confirmLabel,
+  reasonPlaceholder,
   defaultDate,
 }: {
   open: boolean;
@@ -41,6 +42,8 @@ export function VoidPaymentDialog({
   onConfirm: (input: { reason: string; date: string }) => Promise<boolean>;
   title?: string;
   confirmLabel?: string;
+  /** The receipt / payment example when omitted. */
+  reasonPlaceholder?: string;
   /** Today when omitted. */
   defaultDate?: string;
 }) {
@@ -79,7 +82,7 @@ export function VoidPaymentDialog({
               maxLength={500}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder={t('payments.void.reasonPlaceholder')}
+              placeholder={reasonPlaceholder ?? t('payments.void.reasonPlaceholder')}
             />
           </div>
           <div className="grid gap-2">
@@ -95,7 +98,8 @@ export function VoidPaymentDialog({
         </div>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-            {t('common.cancel')}
+            {/* «رجوع», not «إلغاء»: the confirm button itself is a cancellation («إلغاء السند…»). */}
+            {t('common.back')}
           </Button>
           <Button type="button" variant="destructive" disabled={busy || !valid} onClick={() => void submit()}>
             {confirmLabel ?? t('payments.void.confirm')}

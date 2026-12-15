@@ -115,6 +115,8 @@ export function PurchaseInvoiceDetailsPage() {
   const currency = invoice.totalAmount.currency;
   const isDraft = invoice.status === 'draft';
   const isPosted = invoice.status === 'posted';
+  // A cancelled (voided) posted invoice keeps status 'posted' on the server, netted by its reversal.
+  const shownStatus = invoice.voided ? 'cancelled' : invoice.status;
   // Migration 0144: a posted, unpaid invoice is cancelled by a full return + debit note.
   const canVoid = isPosted && !invoice.voided && settlement !== undefined && BigInt(settlement?.paidAmount.amountMinorUnits ?? '0') === 0n;
 
@@ -182,8 +184,8 @@ export function PurchaseInvoiceDetailsPage() {
         eyebrow={t('purchases.tabs.purchaseInvoices')}
         title={<span className="tabular">{purchaseInvoiceNumberLabel(invoice.invoiceNumber, t)}</span>}
         status={
-          <Badge variant={PURCHASE_INVOICE_STATUS_VARIANT[invoice.status]} dot>
-            {t(purchaseInvoiceStatusLabelKey(invoice.status))}
+          <Badge variant={PURCHASE_INVOICE_STATUS_VARIANT[shownStatus]} dot>
+            {t(purchaseInvoiceStatusLabelKey(shownStatus))}
           </Badge>
         }
         actions={
@@ -283,6 +285,9 @@ export function PurchaseInvoiceDetailsPage() {
         number={invoice.invoiceNumber}
         paymentDate={invoice.invoiceDate}
         description={t('purchases.purchaseInvoices.voidDescription')}
+        title={t('purchases.purchaseInvoices.voidTitle', { number: invoice.invoiceNumber })}
+        confirmLabel={t('purchases.purchaseInvoices.void')}
+        reasonPlaceholder={t('purchases.purchaseInvoices.voidReasonPlaceholder')}
         busy={voidInvoice.isPending}
         onConfirm={confirmVoid}
       />

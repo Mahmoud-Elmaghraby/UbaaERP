@@ -98,9 +98,12 @@ export class PurchaseInvoiceRegisterService {
     const scope = filters.scope ?? { branchIds: null, mainBranchId: null };
     const where: RawBuilder<boolean>[] = [branchCondition(scope, 'pi.branch_id')];
     if (filters.supplierId) where.push(sql<boolean>`po.supplier_id = ${filters.supplierId}::uuid`);
-    if (filters.status) where.push(sql<boolean>`pi.status = ${filters.status}`);
+    // A cancelled (voided) posted invoice keeps status 'posted' (netted to zero by its reversal):
+    // the register shows it, filters it and counts it as cancelled.
+    const status = sql`(CASE WHEN pi.void_date IS NOT NULL THEN 'cancelled' ELSE pi.status END)`;
+    if (filters.status) where.push(sql<boolean>`${status} = ${filters.status}`);
     if (filters.branchId) where.push(branchCondition({ branchIds: [filters.branchId], mainBranchId: scope.mainBranchId }, 'pi.branch_id'));
-    if (filters.openOnly) where.push(sql<boolean>`pi.status = 'posted'`);
+    if (filters.openOnly) where.push(sql<boolean>`${status} = 'posted'`);
     if (filters.fromDate) where.push(sql<boolean>`COALESCE(pi.invoice_date, pi.created_at::date) >= ${filters.fromDate}::date`);
     if (filters.toDate) where.push(sql<boolean>`COALESCE(pi.invoice_date, pi.created_at::date) <= ${filters.toDate}::date`);
     if (filters.q) {
@@ -116,10 +119,10 @@ export class PurchaseInvoiceRegisterService {
           WHERE n.status = 'posted' AND a.purchase_invoice_id = ${sql.raw(invoice)} AND n.currency = ${sql.raw(currency)}), 0))`;
     return sql<Row>`
       WITH base AS (
-        SELECT pi.id, pi.branch_id, pi.invoice_number, pi.supplier_invoice_number, pi.status, pi.invoice_date, pi.due_date,
+        SELECT pi.id, pi.branch_id, pi.invoice_number, pi.supplier_invoice_number, ${status} AS status, pi.invoice_date, pi.due_date,
                pi.purchase_order_id, pi.created_at, po.supplier_id, s.name AS supplier_name, s.payment_terms_days,
                pi.total_currency AS currency, COALESCE(pi.grand_total, 0) AS total,
-               CASE WHEN pi.status = 'posted' THEN ${paid('pi.id', 'pi.total_currency')} ELSE 0 END AS paid
+               CASE WHEN ${status} = 'posted' THEN ${paid('pi.id', 'pi.total_currency')} ELSE 0 END AS paid
         FROM purchase_invoices pi
         JOIN purchase_orders po ON po.id = pi.purchase_order_id
         JOIN suppliers s ON s.id = po.supplier_id
@@ -144,7 +147,7 @@ export class PurchaseInvoiceRegisterService {
                     ELSE GREATEST(COALESCE(pi.grand_total, 0) - ${paid('pi.id', 'pi.total_currency')}, 0) END AS unpaid
         FROM purchase_invoices pi
         JOIN order_credit oc ON oc.purchase_order_id = pi.purchase_order_id
-        WHERE pi.status = 'posted' AND pi.grand_total IS NOT NULL
+        WHERE pi.status = 'posted' AND pi.void_date IS NULL AND pi.grand_total IS NOT NULL
       ),
       spread AS (
         SELECT p.id,

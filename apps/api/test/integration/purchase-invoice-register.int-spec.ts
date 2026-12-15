@@ -123,4 +123,19 @@ describe('Purchase invoice register in SQL (integration, real Postgres)', () => 
     const other = await register.invoices(db, { supplierId: supplier, scope: { branchIds: [otherBranch], mainBranchId: main } });
     expect(other.map((r) => r.id)).toEqual([ids.otherBranch]);
   });
+
+  it('shows, filters and counts a cancelled (voided) posted invoice as cancelled, with nothing outstanding', async () => {
+    const orderLineId = (await db.selectFrom('purchase_order_lines').select('id').where('purchase_order_id', '=', orderId).executeTakeFirstOrThrow()).id;
+    const variantId = (await db.selectFrom('purchase_order_lines').select('product_variant_id').where('id', '=', orderLineId).executeTakeFirstOrThrow()).product_variant_id;
+    const voided = await invoice(orderLineId, variantId, 900, '2026-11-20', null);
+    await db.updateTable('purchase_invoices').set({ grand_total: '900', void_date: '2026-11-21', void_reason: 'duplicate', voided_at: new Date() }).where('id', '=', voided).execute();
+
+    const page = await register.invoicePage(db, { supplierId: supplier }, { limit: 50, offset: 0 });
+    expect(page.statusCounts).toEqual({ all: 5, draft: 1, posted: 3, cancelled: 1, unpaid: 2 });
+    expect(page.items.find((r) => r.id === voided)).toMatchObject({ status: 'cancelled', outstandingMinorUnits: '0' });
+    const cancelled = await register.invoices(db, { supplierId: supplier, status: 'cancelled' });
+    expect(cancelled.map((r) => r.id)).toEqual([voided]);
+    const posted = await register.invoices(db, { supplierId: supplier, status: 'posted' });
+    expect(posted.map((r) => r.id)).not.toContain(voided);
+  });
 });

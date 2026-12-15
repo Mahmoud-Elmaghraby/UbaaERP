@@ -34,7 +34,16 @@ export function LandedCostsPage() {
       {
         id: 'date',
         header: t('inventory.landedCosts.date'),
-        cell: ({ row }) => <span className="tabular-nums">{formatDate(row.original.createdAt)}</span>,
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {formatDate(row.original.createdAt)}
+            {row.original.voided ? (
+              <Badge variant="destructive" className="ms-2">
+                {t('inventory.landedCosts.voidedBadge')}
+              </Badge>
+            ) : null}
+          </span>
+        ),
       },
       {
         id: 'allocationMethod',

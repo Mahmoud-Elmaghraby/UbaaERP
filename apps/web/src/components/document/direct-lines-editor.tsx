@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -186,6 +186,17 @@ export function DirectLinesEditor({
     salePricer ?? ((variant, unitOfMeasureId) => unitPriceText(variant, unitOfMeasureId, priceKind, currency));
 
   const [gridOpen, setGridOpen] = useState(false);
+  // The size × colour grid only makes sense when some active item has more than one variant.
+  const hasModels = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const variant of variants.values()) {
+      if (!variant.isActive || !variant.productIsActive) continue;
+      const n = (counts.get(variant.productId) ?? 0) + 1;
+      if (n > 1) return true;
+      counts.set(variant.productId, n);
+    }
+    return false;
+  }, [variants]);
 
   function update(key: string, patch: Partial<DirectLineDraft>) {
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
@@ -335,10 +346,12 @@ export function DirectLinesEditor({
           <Plus />
           {t('documents.addLine')}
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="ms-2" onClick={() => setGridOpen(true)}>
-          <Grid3x3 />
-          {t('documents.grid.open')}
-        </Button>
+        {hasModels ? (
+          <Button type="button" variant="ghost" size="sm" className="ms-2" onClick={() => setGridOpen(true)}>
+            <Grid3x3 />
+            {t('documents.grid.open')}
+          </Button>
+        ) : null}
       </div>
       <VariantGridDialog
         open={gridOpen}
