@@ -1,4 +1,5 @@
 import { Client as MinioClient } from 'minio';
+import { getStorageDriver } from '../config/deployment';
 
 export const MINIO_CLIENT = Symbol('MINIO_CLIENT');
 export const MINIO_BUCKET = Symbol('MINIO_BUCKET');
@@ -23,10 +24,13 @@ export function getStorageBucketName(): string {
   return process.env.MINIO_ATTACHMENTS_BUCKET ?? 'erp-attachments';
 }
 
-/** The docker-compose defaults are for local dev only: production must set its own (security review 2026-12-09). */
-function minioCredential(name: 'MINIO_ACCESS_KEY' | 'MINIO_SECRET_KEY', devDefault: string): string {
+/**
+ * The docker-compose defaults are for local dev only: production must set its own (security review 2026-12-09).
+ * Only when files go to MinIO: with STORAGE_DRIVER=local (desktop, the demo server) the client is never used.
+ */
+export function minioCredential(name: 'MINIO_ACCESS_KEY' | 'MINIO_SECRET_KEY', devDefault: string): string {
   const value = process.env[name];
   if (value) return value;
-  if (process.env.NODE_ENV === 'production') throw new Error(`${name} is not set. Refusing the docker-compose default in production.`);
+  if (process.env.NODE_ENV === 'production' && getStorageDriver() === 'minio') throw new Error(`${name} is not set. Refusing the docker-compose default in production.`);
   return devDefault;
 }
