@@ -141,6 +141,21 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 Not a gap-tracker finding, the next roadmap item after wave A: reps' commissions, done 2026-11-29 (0157) — see 07 and 09.
 
+### Added by the full-cycle test (2026-12-15, see 13-full-cycle-test-2026-12.md)
+Fixed during the test (no tracker number before): `55d6044` (security: branch/rep filters lost on report queries), `e358f84`, `4849b5c`, `9f93ccd`, `548dcb3`, `2ba0706`, `2a0ce22`, `bd68b5a`.
+
+| # | Module | Sev | Wave | Finding | Status |
+|---|---|---|---|---|---|
+| 112 | Users | med | B | Storekeeper role template lacks transfer approval and count posting | open |
+| 113 | Sales | low | C | E-invoice credentials menu shows while taxes are off | open |
+| 114 | Sales | low | C | A user linked to a sales rep must log in again before rep-scoped screens work | open |
+| 115 | Sales | med | B | Rep cash goes to the branch default treasury, silently, when the rep has no box | open |
+| 116 | Accounting | med | B | A bank treasury with no chart account is missing from bank reconciliation, with no hint | open |
+| 117 | Fleet | low | C | Vehicle cost report doesn't flag fuel on a station's account not billed yet | open |
+| 118 | Storefront | med | B | Connector test passes when the key lacks a needed scope; the customer then gets a bare 502 | open |
+| 119 | Storefront | low | C | A re-presented cheque shows as «other» in the app statement | open |
+| 120 | Printing | low | C | Invoice prints «الإجمالي قبل الضريبة» with taxes off | open |
+
 ## Remaining wave A, in the agreed order
 1. ~~#31~~ (done 2026-11-28)
 2. ~~#57 / #61~~ (done 2026-11-28)
