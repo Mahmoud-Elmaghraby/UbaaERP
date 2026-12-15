@@ -101,7 +101,7 @@ beforeAll(async () => {
   ]);
   gold = await customerToken('01000000001', 'c-gold');
   plain = await customerToken('01000000002', 'c-plain');
-  await syncNow(); // now both customers' price lists are in use
+  // No re-sync here: linking a customer loads their price list on the spot.
 });
 
 afterAll(async () => {

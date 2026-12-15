@@ -12,6 +12,7 @@ import { hashSecret, newInviteCode } from '../../../shared/auth/secrets';
 import type { AuthenticatedStaff } from '../../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../../shared/tenancy/tenant-resolver.service';
 import { ConnectorRegistry } from '../../connectors/connector-registry';
+import { CatalogSyncService } from '../../catalog/application/catalog-sync.service';
 import { canApply, inviteExpiry, resetExpiry, type StaffAction } from '../domain/account-policy';
 import { CustomerAccountsRepository, type CustomerRow } from '../infrastructure/customer-accounts.repository';
 
@@ -27,6 +28,7 @@ export class CustomerAdminService {
   constructor(
     private readonly repo: CustomerAccountsRepository,
     private readonly connectors: ConnectorRegistry,
+    private readonly catalogSync: CatalogSyncService,
   ) {}
 
   async list(tenant: ResolvedTenant, status?: SfCustomerStatus): Promise<SfPanelCustomerDto[]> {
@@ -57,6 +59,7 @@ export class CustomerAdminService {
         rejected_reason: null,
         locked_until: null,
       });
+      await this.catalogSync.loadPriceListIfMissing(tenant, priceListRef);
       return { customerId: row.id, inviteCode: code, expiresAt };
     } catch (err) {
       throw linkConflict(err);
@@ -91,7 +94,7 @@ export class CustomerAdminService {
   async approve(tenant: ResolvedTenant, staff: AuthenticatedStaff, customerId: string, input: SfApproveCustomerInput): Promise<SfPanelCustomerDto> {
     const priceListRef = await this.sourcePriceList(tenant, input.sourceCustomerId);
     try {
-      return await this.transition(tenant, customerId, 'approve', async (db, c) => {
+      const approved = await this.transition(tenant, customerId, 'approve', async (db, c) => {
         await this.assertBranch(db, input.defaultBranchId);
         return this.repo.update(db, c.id, {
           status: 'active',
@@ -102,6 +105,8 @@ export class CustomerAdminService {
           approved_at: new Date(),
         });
       });
+      await this.catalogSync.loadPriceListIfMissing(tenant, priceListRef);
+      return approved;
     } catch (err) {
       throw linkConflict(err);
     }

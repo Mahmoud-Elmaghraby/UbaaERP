@@ -175,26 +175,48 @@ export class CatalogSyncService {
     const variants = new Map((await db.selectFrom('catalog_variants').select(['id', 'source_id']).execute()).map((v) => [v.source_id, v.id]));
 
     let prices = 0;
-    for (const ref of lists) {
-      const rows = await connector.syncPrices(ref);
-      await db.transaction().execute(async (trx) => {
-        const started = (await sql<{ now: Date }>`SELECT now() AS now`.execute(trx)).rows[0].now;
-        for (const p of rows) {
-          const variantId = variants.get(p.variantSourceId);
-          if (!variantId) continue; // not synced yet; the next catalogue run brings it
-          await sql`
-            INSERT INTO price_cache (price_list_ref, variant_id, source_unit_id, amount_minor, currency)
-            VALUES (${ref}, ${variantId}, ${p.sourceUnitId}, ${p.price.toMinorUnits().toString()}, ${p.price.currency})
-            ON CONFLICT (price_list_ref, variant_id, COALESCE(source_unit_id, ''))
-            DO UPDATE SET amount_minor = EXCLUDED.amount_minor, currency = EXCLUDED.currency, synced_at = now()
-          `.execute(trx);
-          prices++;
-        }
-        // now() is the transaction's start time, so every row written above has synced_at = started.
-        await trx.deleteFrom('price_cache').where('price_list_ref', '=', ref).where('synced_at', '<', started).execute();
-      });
-    }
+    for (const ref of lists) prices += await this.writePriceList(db, ref, await connector.syncPrices(ref), variants);
     return { priceLists: lists.length, prices, customersUpdated };
+  }
+
+  /**
+   * Loads a price list the cache does not hold yet — called when staff link a customer (invite / approve), so their
+   * own prices apply from the first quote instead of the default ones until the next sync. A source failure only
+   * logs: the next sync brings the list.
+   */
+  async loadPriceListIfMissing(tenant: ResolvedTenant, ref: string | null): Promise<void> {
+    if (!ref || ref === DEFAULT_PRICE_LIST) return;
+    const db = this.connections.getClient(tenant.schemaName);
+    if (await db.selectFrom('price_cache').select('variant_id').where('price_list_ref', '=', ref).limit(1).executeTakeFirst()) return;
+    try {
+      const rows = await (await this.connectors.forTenant(tenant)).syncPrices(ref);
+      const variants = new Map((await db.selectFrom('catalog_variants').select(['id', 'source_id']).execute()).map((v) => [v.source_id, v.id]));
+      await this.writePriceList(db, ref, rows, variants);
+    } catch (err) {
+      this.logger.warn(`${tenant.schemaName}: price list ${ref} not loaded on link (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+
+  /** Replaces one price list in the cache with the source's rows; returns how many were written. */
+  private async writePriceList(db: Db, ref: string, rows: Awaited<ReturnType<StorefrontConnector['syncPrices']>>, variants: Map<string, string>): Promise<number> {
+    let prices = 0;
+    await db.transaction().execute(async (trx) => {
+      const started = (await sql<{ now: Date }>`SELECT now() AS now`.execute(trx)).rows[0].now;
+      for (const p of rows) {
+        const variantId = variants.get(p.variantSourceId);
+        if (!variantId) continue; // not synced yet; the next catalogue run brings it
+        await sql`
+          INSERT INTO price_cache (price_list_ref, variant_id, source_unit_id, amount_minor, currency)
+          VALUES (${ref}, ${variantId}, ${p.sourceUnitId}, ${p.price.toMinorUnits().toString()}, ${p.price.currency})
+          ON CONFLICT (price_list_ref, variant_id, COALESCE(source_unit_id, ''))
+          DO UPDATE SET amount_minor = EXCLUDED.amount_minor, currency = EXCLUDED.currency, synced_at = now()
+        `.execute(trx);
+        prices++;
+      }
+      // now() is the transaction's start time, so every row written above has synced_at = started.
+      await trx.deleteFrom('price_cache').where('price_list_ref', '=', ref).where('synced_at', '<', started).execute();
+    });
+    return prices;
   }
 }
 
