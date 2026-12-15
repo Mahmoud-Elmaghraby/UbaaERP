@@ -27,10 +27,20 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
   let paymentA: string;
   let paymentB: string;
 
+  /** The user linked to each rep: the interceptor reads a user's rep from the database on every request (gap #114). */
+  const userOfRep = new Map<string, string>();
+
   async function createRep(): Promise<string> {
     const id = randomUUID();
+    const userId = randomUUID();
     const suffix = uniqueSuffix();
-    await db.insertInto('sales_reps').values({ id, code: `REP-${suffix}`, name: `Rep ${suffix}`, phone: null, user_id: null }).execute();
+    const role = await db.selectFrom('roles').select('id').executeTakeFirstOrThrow();
+    await db
+      .insertInto('users')
+      .values({ id: userId, email: `rep-${suffix}@x.test`, full_name: `Rep user ${suffix}`, password_hash: 'x', role_id: role.id, is_active: true } as never)
+      .execute();
+    await db.insertInto('sales_reps').values({ id, code: `REP-${suffix}`, name: `Rep ${suffix}`, phone: null, user_id: userId }).execute();
+    userOfRep.set(id, userId);
     return id;
   }
 
@@ -131,10 +141,12 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
   }
 
   function call(method: string, path: string, options: { body?: unknown; query?: Record<string, unknown>; result?: unknown; repId?: string | null } = {}) {
+    const repId = options.repId === undefined ? repA : options.repId;
     const user = {
-      sub: randomUUID(),
+      // A user with no rep is one linked to none.
+      sub: (repId && userOfRep.get(repId)) ?? randomUUID(),
       schema: 'test',
-      salesScope: { repId: options.repId === undefined ? repA : options.repId },
+      salesScope: { repId },
     } as unknown as JwtAccessPayload;
     const request = { user, method, path, body: options.body, query: options.query ?? {} };
     const context = { getType: () => 'http', switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext;
