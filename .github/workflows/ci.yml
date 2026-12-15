@@ -42,7 +42,7 @@ jobs:
       STOREFRONT_JWT_SECRET: "ci-only-storefront-secret-not-for-any-real-environment"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
