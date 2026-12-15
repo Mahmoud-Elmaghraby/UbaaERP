@@ -410,6 +410,26 @@ export class StockMovementsService {
     return Money.fromMinorUnits(sum.totalCostMinorUnits, sum.currency).divideByQuantity(sum.quantity);
   }
 
+  /** Lot number → lot id for one variant's lots; numbers with no lot are left out. */
+  async lotIdsByNumber(db: Kysely<TenantDatabase>, productVariantId: string, lotNumbers: readonly string[]): Promise<Map<string, string>> {
+    const ids = new Map<string, string>();
+    for (const lotNumber of new Set(lotNumbers)) {
+      const lot = await this.stockLots.findByVariantAndLotNumber(db, productVariantId, lotNumber.trim());
+      if (lot) ids.set(lotNumber, lot.id);
+    }
+    return ids;
+  }
+
+  /** Lot id → lot number. */
+  async lotNumbersById(db: Kysely<TenantDatabase>, lotIds: readonly string[]): Promise<Map<string, string>> {
+    const numbers = new Map<string, string>();
+    for (const id of new Set(lotIds)) {
+      const lot = await this.stockLots.findById(db, id);
+      if (lot) numbers.set(id, lot.lotNumber);
+    }
+    return numbers;
+  }
+
   /** See StockLotRepository.lotsMovedByReference. */
   lotsMovedByReference(
     db: Kysely<TenantDatabase>,

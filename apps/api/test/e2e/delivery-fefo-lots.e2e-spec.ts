@@ -7,6 +7,7 @@ import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 import { createTenantKyselyClient, type TenantDatabase } from '../../src/database/tenant/kysely-client';
 import { mustGetTestDatabaseUrl } from '../support/test-tenant';
 import { serializeModuleToggles } from './module-toggle-lock';
+import { DeliveryStockListener } from '../../src/modules/inventory/infrastructure/events/delivery-stock.listener';
 
 /**
  * FEFO lots written on the delivery (gap #85): a tracked line with no lots picked takes its lots when the delivery is
@@ -227,5 +228,66 @@ describe('FEFO lots on the delivery (e2e)', () => {
     } finally {
       await request(server).patch('/app-settings').set(...auth).send({ 'sales.invoiceShowLots': { reset: true } }).expect(200);
     }
+  });
+
+  it('a planned lot emptied before the outbox runs: the shortfall leaves from the next FEFO lot and the delivery says so; hand-picked lots are still exact (Alomda evaluation, 2026-12-15)', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const { s, variantId, warehouseId, customerId } = await stockedItem('R');
+    await setToggle('sales.sales_orders', true);
+    await setToggle('sales.deliveries', true);
+    const order = await request(server)
+      .post('/sales-orders')
+      .set(...auth)
+      .send({ customerId, lines: [{ productVariantId: variantId, quantity: 7, unitPrice: egp('2000') }] })
+      .expect(201);
+    await request(server).post(`/sales-orders/${order.body.id}/confirm`).set(...auth).expect(201);
+    const orderLineId = order.body.lines[0].id as string;
+    const draft = async (quantity: number) =>
+      (
+        await request(server)
+          .post('/deliveries')
+          .set(...auth)
+          .send({ salesOrderId: order.body.id, warehouseId, lines: [{ salesOrderLineId: orderLineId, quantityDelivered: quantity }] })
+          .expect(201)
+      ).body as { id: string; lines: { id: string }[] };
+
+    // All of A (4) leaves with a first delivery.
+    const first = await draft(4);
+    await request(server).post(`/deliveries/${first.id}/confirm`).set(...auth).expect(201);
+    await waitForProcessed('sales.delivery.confirmed', first.id);
+    expect(await lotOnHand(variantId, `A-${s}`)).toBe(0);
+
+    // A second delivery whose confirm had planned 3 of A, applied only now that A is empty (in real use: a transfer
+    // took A in the seconds between the confirm and the outbox).
+    const second = await draft(3);
+    const listener = app.get(DeliveryStockListener);
+    const event = (entityId: string, lineId: string, lotsAuto: boolean) => ({
+      schema: schema(),
+      entityType: 'delivery',
+      entityId,
+      action: 'confirmed',
+      actorUserId: null,
+      occurredAt: new Date(),
+      metadata: {
+        salesOrderId: order.body.id,
+        warehouseId,
+        deliveryDate: null,
+        lines: [{ deliveryLineId: lineId, productVariantId: variantId, quantity: 3, lots: [{ lotNumber: `A-${s}`, quantity: 3 }], lotsAuto }],
+      },
+    });
+    await listener.handle(event(second.id, second.lines[0]!.id, true));
+    expect(await lotOnHand(variantId, `A-${s}`)).toBe(0);
+    expect(await lotOnHand(variantId, `B-${s}`)).toBe(7);
+    await waitForProcessed('inventory.delivery_lots.replanned', second.id);
+    const line = await db.selectFrom('delivery_lines').select('lot_allocations').where('id', '=', second.lines[0]!.id).executeTakeFirstOrThrow();
+    expect(line.lot_allocations).toEqual([{ lotNumber: `B-${s}`, quantity: 3 }]);
+
+    // The same lots typed by a user are a demand, not a preference: refused, nothing moves.
+    const picked = await draft(3);
+    await expect(listener.handle(event(picked.id, picked.lines[0]!.id, false))).rejects.toMatchObject({
+      code: 'STOCK_MOVEMENT.INSUFFICIENT_LOT_STOCK',
+    });
+    expect(await lotOnHand(variantId, `B-${s}`)).toBe(7);
   });
 });

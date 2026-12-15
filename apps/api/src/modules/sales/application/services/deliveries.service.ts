@@ -323,10 +323,15 @@ export class DeliveriesService {
           // The cost-of-sales entry belongs to the delivery's own date, not to when the outbox ran.
           deliveryDate: updated.deliveryDate,
           lines: lines.map((line, index) => ({
+            deliveryLineId: line.id,
             productVariantId: line.productVariantId,
             // Inventory counts in the product's base unit (a carton line of 2 × 12 → 24).
             quantity: toBase(line.quantityDelivered, line.unitFactor),
             lots: baseLotsByIndex.get(index) ?? line.lots.map((lot) => ({ ...lot, quantity: toBase(lot.quantity, line.unitFactor) })),
+            // Lots the system planned (FEFO) rather than lots a user picked: if another document empties one of them
+            // before the outbox applies this delivery, Inventory may take the shortfall from the next FEFO lot and
+            // tells Sales which lots really left ('inventory.delivery_lots.replanned', applyReplannedLots below).
+            lotsAuto: baseLotsByIndex.has(index),
           })),
         },
         occurredAt: new Date(),
@@ -391,6 +396,31 @@ export class DeliveriesService {
       });
     }
     await this.deliveries.delete(db, id);
+  }
+
+  /**
+   * Inventory took other lots than the ones confirm() planned (a planned lot ran out before the outbox applied the
+   * delivery): the lines say which lots really left, so the delivery, its print and the invoice's lots stay true.
+   * `lots` are in base units, as Inventory counts; a line keeps them in its own unit, rounded like confirm() does.
+   */
+  async applyReplannedLots(
+    db: Kysely<TenantDatabase>,
+    deliveryId: string,
+    replanned: readonly { deliveryLineId: string; lots: DeliveryLot[] }[],
+  ): Promise<void> {
+    if (replanned.length === 0) return;
+    await withTransaction(db, async (trx) => {
+      const lines = new Map((await this.lines.listByDeliveryId(trx, deliveryId)).map((line) => [line.id, line]));
+      for (const entry of replanned) {
+        const line = lines.get(entry.deliveryLineId);
+        if (!line) continue;
+        await this.lines.setLots(
+          trx,
+          line.id,
+          entry.lots.map((lot) => ({ lotNumber: lot.lotNumber, quantity: Math.round((lot.quantity / line.unitFactor) * 10_000) / 10_000 })),
+        );
+      }
+    });
   }
 }
 

@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Kysely } from 'kysely';
+import type { TenantDatabase } from '../../../../database/tenant/kysely-client';
 import { OnOutboxEvent } from '../../../../shared/events/on-outbox-event.decorator';
 import { Money } from '@erp-platform/shared-kernel';
 import { TenantConnectionManager } from '../../../../shared/tenancy/tenant-connection-manager';
@@ -14,10 +16,17 @@ import { OutboxWriterService } from '../../../../shared/outbox/application/servi
 import { moneyToDto } from '../../presentation/money.mapper';
 
 interface DeliveryConfirmedLine {
+  /** Absent on events written before 2026-12-15. */
+  deliveryLineId?: string;
   productVariantId: string;
   quantity: number;
   /** Lots picked on the delivery line (migration 0077); empty/absent = automatic FEFO. */
   lots?: { lotNumber: string; quantity: number }[];
+  /**
+   * The lots are the FEFO plan Sales wrote at confirm, not lots a user picked: they are taken first, and when one
+   * ran out in between (another document took it before the outbox got here) the rest comes from the next FEFO lot.
+   */
+  lotsAuto?: boolean;
 }
 
 interface DeliveryConfirmedMetadata {
@@ -132,16 +141,33 @@ export class DeliveryStockListener {
         // recorded in one pass (W4, the same batched path as transfers since
         // W3): a later line sees the lots an earlier one took, and the
         // costing is the one recordMovement() would apply line by line.
+        // System-planned lots are a preference, not a demand: confirm() checks and plans them but holds nothing, so a
+        // transfer or another delivery can empty one before this runs. Hand-picked lots stay exact (refused if short).
+        // One after the other: every query here runs on the transaction's single connection.
+        const autoLotIds: (Map<string, string> | null)[] = [];
+        for (const line of stockLines) {
+          autoLotIds.push(
+            line.lotsAuto && line.lots?.length
+              ? await this.stockMovements.lotIdsByNumber(trx, line.productVariantId, line.lots.map((lot) => lot.lotNumber))
+              : null,
+          );
+        }
         const plans = await this.stockMovements.planOutgoingLotsMany(
           trx,
-          stockLines.map((line) => ({
-            productVariantId: line.productVariantId,
-            locationId: defaultLocation.id,
-            quantity: line.quantity,
-            requested: line.lots,
-            blockExpired: true,
-          })),
+          stockLines.map((line, index) => {
+            const preferred = autoLotIds[index];
+            return {
+              productVariantId: line.productVariantId,
+              locationId: defaultLocation.id,
+              quantity: line.quantity,
+              ...(preferred
+                ? { preferredLotIds: line.lots!.flatMap((lot) => preferred.get(lot.lotNumber) ?? []) }
+                : { requested: line.lots }),
+              blockExpired: true,
+            };
+          }),
         );
+        await this.reportReplannedLots(trx, payload, stockLines, plans);
         const movements = await this.stockMovements.recordTransferLegs(
           trx,
           stockLines.flatMap((line, index) =>
@@ -209,4 +235,51 @@ export class DeliveryStockListener {
       throw err;
     }
   }
+
+  /**
+   * When a system-planned line leaves from other lots than Sales wrote on it, tells Sales the lots that really left
+   * (same transaction, through the outbox: the delivery's lots must never disagree with the stock).
+   */
+  private async reportReplannedLots(
+    trx: Kysely<TenantDatabase>,
+    payload: DomainEventPayload,
+    lines: readonly DeliveryConfirmedLine[],
+    plans: readonly ({ lotId: string; quantity: number }[] | null)[],
+  ): Promise<void> {
+    const changed: { deliveryLineId: string; lots: { lotNumber: string; quantity: number }[] }[] = [];
+    const lotNumbers = await this.stockMovements.lotNumbersById(
+      trx,
+      plans.flatMap((plan, index) => (lines[index]!.lotsAuto && plan ? plan.map((piece) => piece.lotId) : [])),
+    );
+    lines.forEach((line, index) => {
+      const plan = plans[index];
+      if (!line.lotsAuto || !line.deliveryLineId || !plan) return;
+      const taken = new Map<string, number>();
+      for (const piece of plan) {
+        const lotNumber = lotNumbers.get(piece.lotId) ?? piece.lotId;
+        taken.set(lotNumber, roundQuantity((taken.get(lotNumber) ?? 0) + piece.quantity));
+      }
+      const before = new Map((line.lots ?? []).map((lot) => [lot.lotNumber, lot.quantity]));
+      const same = taken.size === before.size && [...taken].every(([lotNumber, qty]) => Math.abs((before.get(lotNumber) ?? 0) - qty) < 1e-6);
+      if (same) return;
+      changed.push({ deliveryLineId: line.deliveryLineId, lots: [...taken].map(([lotNumber, quantity]) => ({ lotNumber, quantity })) });
+    });
+    if (changed.length === 0) return;
+    this.logger.warn(
+      `Delivery "${payload.entityId}": ${changed.length} line(s) left from other lots than planned at confirm (a planned lot ran out).`,
+    );
+    await this.outboxWriter.write(trx, 'inventory.delivery_lots.replanned', {
+      schema: payload.schema,
+      entityType: 'delivery',
+      entityId: payload.entityId,
+      action: 'replanned',
+      actorUserId: payload.actorUserId,
+      metadata: { lines: changed },
+      occurredAt: new Date(),
+    });
+  }
+}
+
+function roundQuantity(quantity: number): number {
+  return Math.round(quantity * 10_000) / 10_000;
 }

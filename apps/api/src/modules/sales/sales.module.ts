@@ -21,6 +21,7 @@ import { CustomerImportService } from './application/services/customer-import.se
 import { SalesRegisterService } from './application/services/sales-register.service';
 import { ReceivedChequesService } from './application/services/received-cheques.service';
 import { ChequeEndorsementListener } from './infrastructure/events/cheque-endorsement.listener';
+import { DeliveryLotsReplannedListener } from './infrastructure/events/delivery-lots-replanned.listener';
 import { ReceivedChequesController } from './presentation/cheques.controller';
 import { CustomerRefundsService } from './application/services/customer-refunds.service';
 import { PosOperationsService } from './application/services/pos-operations.service';
@@ -274,6 +275,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     PosOperationsService,
     PosExchangeService,
     ChequeEndorsementListener,
+    DeliveryLotsReplannedListener,
     CustomerCreditService,
     SalesLimitsService,
     SalesInvoicePrintProvider,

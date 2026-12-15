@@ -623,6 +623,7 @@
         "sales_payment_received_allocated": "توزيع مقبوضات على الفواتير",
         "sales_pos_session_closed": "قيد إقفال وردية نقطة البيع",
         "inventory_stock_consumption_recorded": "قيد تكلفة المبيعات",
+        "inventory_delivery_lots_replanned": "تحديث دفعات إذن التسليم",
         "inventory_stock_restoration_recorded": "قيد عكس تكلفة المبيعات",
         "inventory_stock_count_posted": "قيد تسوية الجرد / رصيد أول المدة",
         "purchases_supplier_payment_posted": "قيد سداد لمورد",
