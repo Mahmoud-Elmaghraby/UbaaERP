@@ -31,7 +31,7 @@ export function assertSessionUsable(
  * change handed back — so the recorded cash is only what the sale kept.
  * A fully discounted sale (total 0) takes no tender at all.
  */
-export function settleTenders<T extends { paymentMethod: string; amount: Money }>(
+export function settleTenders<T extends { paymentMethod: string; amount: Money; treasuryId?: string | null }>(
   input: readonly T[],
   total: Money,
 ): { tenders: T[]; change: Money } {
@@ -46,6 +46,13 @@ export function settleTenders<T extends { paymentMethod: string; amount: Money }
   }
   if (input.some((tender) => !tender.amount.isPositive())) {
     throw new BusinessRuleError('Every payment amount must be positive.', { code: 'POS_SALE.TENDER_NOT_POSITIVE' });
+  }
+  // Card / wallet / transfer money lands in the treasury the cashier picks (the screen always sends one). Without it
+  // the receipt would post to the default bank account outside every treasury: a balance no treasury explains.
+  if (input.some((tender) => tender.paymentMethod !== 'cash' && !tender.treasuryId)) {
+    throw new BusinessRuleError('A card / wallet / transfer payment needs the treasury it goes to.', {
+      code: 'POS_SALE.TENDER_TREASURY_REQUIRED',
+    });
   }
   const tendered = sum(input);
   const nonCash = sum(input.filter((tender) => tender.paymentMethod !== 'cash'));

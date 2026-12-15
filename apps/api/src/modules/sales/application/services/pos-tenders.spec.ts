@@ -2,7 +2,7 @@ import { Money } from '@erp-platform/shared-kernel';
 import { assertSessionUsable, deepestDiscountPercent, settleTenders } from './pos-rules';
 
 const egp = (minor: number) => Money.fromMinorUnits(minor, 'EGP');
-const tender = (paymentMethod: string, minor: number) => ({ paymentMethod, amount: egp(minor) });
+const tender = (paymentMethod: string, minor: number) => ({ paymentMethod, amount: egp(minor), treasuryId: paymentMethod === 'cash' ? null : 'bank-treasury' });
 
 describe('POS tenders', () => {
   it('gives change from cash and records only what the sale kept', () => {
@@ -23,6 +23,13 @@ describe('POS tenders', () => {
   it('refuses a short payment and a card above the total', () => {
     expect(() => settleTenders([tender('cash', 100)], egp(200))).toThrow();
     expect(() => settleTenders([tender('card', 300)], egp(200))).toThrow();
+  });
+
+  it('refuses a card payment with no treasury to receive it', () => {
+    expect(() => settleTenders([{ paymentMethod: 'card', amount: egp(200), treasuryId: null }], egp(200))).toThrow(
+      expect.objectContaining({ code: 'POS_SALE.TENDER_TREASURY_REQUIRED' }),
+    );
+    expect(settleTenders([tender('cash', 200)], egp(200)).tenders).toHaveLength(1);
   });
 
   it('takes no tender for a free sale', () => {

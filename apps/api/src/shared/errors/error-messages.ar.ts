@@ -630,6 +630,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'POS_SALE.TENDERED_TOTAL_MISMATCH': 'المدفوع ({tendered}) أقل من إجمالي البيع ({total})، أو الدفع بالكارت/المحفظة أكبر من الإجمالي — الزيادة مسموحة في الكاش بس (بترجع باقي).',
   'POS_SALE.SESSION_CURRENCY_MISMATCH': 'كل الأسعار والمدفوعات لازم تكون بعملة الوردية ({currency}).',
   'POS_SALE.NOT_YOUR_SESSION': 'الوردية دي بتاعة كاشير تاني — اقفلها أو بيع فيها بس لو معاك صلاحية الإشراف على نقاط البيع.',
+  'POS_SALE.TENDER_TREASURY_REQUIRED': 'الدفع بالفيزا أو المحفظة أو التحويل لازم تختار له الخزينة اللي الفلوس هتدخلها.',
   'POS_SALE.TENDER_NOT_POSITIVE': 'كل مبلغ مدفوع لازم يكون أكبر من صفر.',
   'POS_SALE.NO_WALK_IN_CUSTOMER':
     'لا يوجد عميل "زائر" افتراضي مُعد لهذا المستأجر. يرجى تشغيل أمر db:seed-walk-in-customer، أو تحديد معرّف عميل (customerId) صراحةً.',
