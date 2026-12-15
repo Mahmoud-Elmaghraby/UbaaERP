@@ -301,7 +301,7 @@ export function PurchaseInvoiceDetailsPage() {
               </p>
             ) : null}
             {isDraft ? <PurchaseLimitsCallout check={limitsCheck} /> : null}
-            {invoice.status !== 'cancelled' ? (
+            {shownStatus !== 'cancelled' ? (
               <div className="flex items-start gap-2.5 rounded-xl border border-info/20 bg-info-soft px-4 py-3 text-[13px] text-info">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
