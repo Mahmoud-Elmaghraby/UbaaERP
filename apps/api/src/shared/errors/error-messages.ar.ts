@@ -19,6 +19,7 @@
  */
 export const AR_MESSAGES: Record<string, string> = {
   // ---- entity "not found" (see entity-errors.ts: entityNotFound) ----
+  'REQUEST.INVALID_ID': 'الرابط فيه رقم مستند غير صحيح — المستند المطلوب مش موجود.',
   'BRANCH.NOT_FOUND': 'لم يتم العثور على الفرع المطلوب.',
   'WAREHOUSE.NOT_FOUND': 'لم يتم العثور على المستودع المطلوب.',
   'WAREHOUSE_LOCATION.DEFAULT_LOCKED': 'الموقع الافتراضي للمخزن مينفعش يتغير كوده أو يتوقف أو يتمسح، لأن البيع والاستلام والمرتجعات بيمشوا عليه. تقدر تغيّر اسمه بس.',

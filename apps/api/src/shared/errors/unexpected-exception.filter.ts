@@ -46,6 +46,17 @@ export class UnexpectedExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    // A malformed id in the path (e.g. /supplier-payments/register, /x/undefined) reaches Postgres as an
+    // invalid uuid: that is a wrong address, not a server fault — answer 404 instead of a logged 500.
+    if (isInvalidUuidError(exception)) {
+      response.status(HttpStatus.NOT_FOUND).json({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: 'REQUEST.INVALID_ID',
+        message: formatArMessage('REQUEST.INVALID_ID'),
+      });
+      return;
+    }
+
     // A genuine unexpected error (programming bug, unhandled DB driver
     // throw, etc.) — log the full detail server-side; the client only
     // ever receives a safe, generic, Arabic message plus a stable code.
@@ -63,4 +74,11 @@ export class UnexpectedExceptionFilter implements ExceptionFilter {
       message: formatArMessage('UNEXPECTED.INTERNAL_ERROR'),
     });
   }
+}
+
+/** Postgres 22P02 (invalid_text_representation) raised for a uuid value. */
+function isInvalidUuidError(exception: unknown): boolean {
+  if (typeof exception !== 'object' || exception === null) return false;
+  const { code, message } = exception as { code?: unknown; message?: unknown };
+  return code === '22P02' && typeof message === 'string' && message.includes('uuid');
 }
