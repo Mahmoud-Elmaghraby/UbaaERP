@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import { AppModule } from '../../src/app.module';
 import { DomainExceptionFilter } from '../../src/shared/errors/domain-exception.filter';
+import { stableQueryMiddleware } from '../../src/shared/http/stable-query.middleware';
 
 export async function createE2eApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -18,6 +19,7 @@ export async function createE2eApp(): Promise<INestApplication> {
   // undefined and every refresh/logout call in e2e tests would silently
   // behave as if no cookie was ever sent.
   app.use(cookieParser());
+  app.use(stableQueryMiddleware);
   await app.init();
   return app;
 }

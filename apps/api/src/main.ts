@@ -10,6 +10,7 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import cookieParser from 'cookie-parser';
+import { stableQueryMiddleware } from './shared/http/stable-query.middleware';
 import helmet from 'helmet';
 import { NestFactory } from '@nestjs/core';
 import { DomainExceptionFilter } from './shared/errors/domain-exception.filter';
@@ -80,6 +81,8 @@ async function bootstrap() {
   // is undefined without this middleware; there is no built-in
   // alternative in @nestjs/platform-express.
   app.use(cookieParser());
+  // Interceptors narrow reports by writing to req.query — keep those writes (Express 5).
+  app.use(stableQueryMiddleware);
   // apps/web (Vite dev server, e.g. http://localhost:5173) is a different
   // origin from the API (http://localhost:3000), so without CORS the
   // browser silently blocks every request before a response ever comes

@@ -80,6 +80,46 @@ describe('Security review fixes (e2e)', () => {
     expect([itemCard.status, itemCard.body.code]).toEqual([403, 'BRANCH.WAREHOUSE_REQUIRED']);
   });
 
+  it('the sales analysis keeps a branch-limited user to their branches and a rep to their own sales', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const s = suffix();
+    const egp = (minor: string) => ({ amountMinorUnits: minor, currency: 'EGP' });
+    // A sale on the owner's (main) branch, with no rep.
+    const product = (await request(server).post('/products').set(...auth).send({ code: `SA-${s}`, name: `صنف تحليل ${s}` }).expect(status(201))).body;
+    const customer = (await request(server).post('/customers').set(...auth).send({ name: `عميل تحليل ${s}`, defaultCurrency: 'EGP' }).expect(status(201))).body.id as string;
+    const order = (
+      await request(server)
+        .post('/sales-orders')
+        .set(...auth)
+        .send({ customerId: customer, lines: [{ productVariantId: product.variants[0].id as string, quantity: 2, unitPrice: egp('1500') }] })
+        .expect(status(201))
+    ).body as { id: string; lines: { id: string }[] };
+    await request(server).post(`/sales-orders/${order.id}/confirm`).set(...auth).expect(status(201));
+    const invoice = (
+      await request(server)
+        .post('/sales-invoices')
+        .set(...auth)
+        .send({ salesOrderId: order.id, lines: [{ salesOrderLineId: order.lines[0]!.id, quantityInvoiced: 2 }] })
+        .expect(status(201))
+    ).body.id as string;
+    await request(server).post(`/sales-invoices/${invoice}/post`).set(...auth).expect(status(201));
+
+    const today = new Date().toISOString().slice(0, 10);
+    const path = `/sales-reports/analysis?groupBy=item&fromDate=${today}&toDate=${today}`;
+    const sold = (res: request.Response) => (res.body.rows as { label: string }[]).some((r) => r.label.includes(`صنف تحليل ${s}`));
+    expect(sold(await request(server).get(path).set(...auth).expect(200))).toBe(true);
+
+    const shop = (await request(server).post('/branches').set(...auth).send({ name: `فرع تحليل ${s}`, code: `SA-${s}` }).expect(status(201))).body.id as string;
+    const branchUser = await newUser(s, 'shop-analyst', ['sales.view', 'sales.view_all', 'sales.reports.view'], [shop]);
+    // Express 5 re-parsed req.query on every read, so the branch filter the API adds was lost.
+    expect(sold(await request(server).get(path).set(...authHeader(await branchUser.session())).expect(200))).toBe(false);
+
+    // A rep (no 'sales.view_all') with no rep record sees no one's sales.
+    const rep = await newUser(s, 'rep-analyst', ['sales.view', 'sales.reports.view']);
+    expect(sold(await request(server).get(path).set(...authHeader(await rep.session())).expect(200))).toBe(false);
+  });
+
   it('“PIN taken” is answered at most 3 times a day per user, then setting a PIN is locked', async () => {
     const server = app.getHttpServer();
     const s = suffix();
