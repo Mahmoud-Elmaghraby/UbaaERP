@@ -310,6 +310,40 @@ describe('Rep vans: the rep\'s settlement (e2e)', () => {
       .expect(status(201));
   });
 
+  it('waits while a sale from the van has not reached its stock yet (no false shortage on the rep)', async () => {
+    const server = app.getHttpServer();
+    const auth = authHeader(owner);
+    const s = Date.now().toString().slice(-6);
+    await setSetting('sales.vanUnloadDaily', false);
+    const van = await request(server).post('/warehouses').set(...auth).send({ code: `PV-${s}`, name: `عربية معلقة ${s}`, kind: 'van' }).expect(status(201));
+    await request(server).post('/sales-reps').set(...auth).send({ code: `PG-${s}`, name: `مندوب معلق ${s}`, vanWarehouseId: van.body.id }).expect(status(201));
+    // A confirmed delivery from the van whose stock movement the outbox has not applied yet (held back here).
+    const pendingId = (
+      await db
+        .insertInto('outbox_events')
+        .values({
+          id: sql<string>`gen_random_uuid()`,
+          event_type: 'sales.delivery.confirmed',
+          payload: JSON.stringify({ entityType: 'delivery', entityId: van.body.id, metadata: { warehouseId: van.body.id, lines: [] } }),
+          status: 'pending',
+          attempts: 0,
+          last_error: null,
+          processed_at: null,
+          claimed_at: null,
+          next_attempt_at: new Date(Date.now() + 3_600_000),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id;
+    try {
+      const refused = await request(server).post('/van-settlements').set(...auth).send({ vanWarehouseId: van.body.id }).expect(422);
+      expect(refused.body.code).toBe('VAN_SETTLEMENT.STOCK_PENDING');
+    } finally {
+      await db.deleteFrom('outbox_events').where('id', '=', pendingId).execute();
+    }
+    await request(server).post('/van-settlements').set(...auth).send({ vanWarehouseId: van.body.id }).expect(status(201));
+  });
+
   it('an outside agent can\'t be charged a loan, and a rep only reaches his own van\'s settlements', async () => {
     const server = app.getHttpServer();
     const auth = authHeader(owner);

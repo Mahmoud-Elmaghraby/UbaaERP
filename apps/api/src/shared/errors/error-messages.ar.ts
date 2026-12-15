@@ -945,6 +945,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'VAN_SETTLEMENT.ALREADY_OPEN': 'فيه تسوية مفتوحة للعربية دي ({number}) — كمّلها أو امسحها الأول.',
   'VAN_SETTLEMENT.WRONG_STATUS': 'التسوية {number} حالتها مش بتسمح بده.',
   'VAN_SETTLEMENT.NO_CASH_BOX': 'المندوب مالوش خزنة خاصة (عهدة) يتعدّ فيها الكاش.',
+  'VAN_SETTLEMENT.STOCK_PENDING': 'فيه {count} حركة مخزون على العربية لسه بتتسجل (بيع لسه متأكد) — استنى ثواني وجرّب تاني عشان الجرد يبقى مظبوط.',
   'VAN_SETTLEMENT.HAND_OVER_ABOVE_COUNT': 'المبلغ المسلَّم مينفعش يكون أكتر من الكاش المعدود.',
   'VAN_SETTLEMENT.SELF_APPROVAL': 'المندوب مايعتمدش تسويته بنفسه — لازم مشرف.',
   'VAN_SETTLEMENT.UNCOUNTED': 'فيه {count} سطر لسه ماتعدّش — اكتب المعدود (حتى لو صفر).',

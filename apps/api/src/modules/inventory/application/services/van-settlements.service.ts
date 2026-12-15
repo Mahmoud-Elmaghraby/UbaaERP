@@ -798,6 +798,23 @@ export class VanSettlementsService {
   /** Fills the settlement's lines, cheques and expected cash from the van and the rep's box, at `now()`. */
   private async snapshot(trx: Kysely<TenantDatabase>, id: string): Promise<void> {
     const s = await trx.selectFrom('van_settlements').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+    // A sale from the van moves its stock through the outbox a moment after it is posted, while its cash is
+    // already in the rep's box. A snapshot taken in between expects goods that were sold, and the rep's real
+    // count would show a false shortage charged to him: wait until the van's stock is up to date.
+    const pending = await trx
+      .selectFrom('outbox_events')
+      .select(sql<string>`count(*)`.as('count'))
+      .where('status', 'in', ['pending', 'processing', 'failed'])
+      // Only events whose listener moves stock (Inventory's own follow-ups, e.g. the cost of sales, come after).
+      .where('event_type', 'in', ['sales.delivery.confirmed', 'sales.sales_return.confirmed', 'purchases.goods_receipt.confirmed', 'purchases.purchase_return.confirmed'])
+      .where(sql<string>`payload->'metadata'->>'warehouseId'`, '=', s.van_warehouse_id)
+      .executeTakeFirstOrThrow();
+    if (Number(pending.count) > 0) {
+      throw new BusinessRuleError(`The van still has ${pending.count} stock movement(s) being recorded.`, {
+        code: 'VAN_SETTLEMENT.STOCK_PENDING',
+        params: { count: Number(pending.count) },
+      });
+    }
     const countAt = (await sql<{ now: Date }>`SELECT now() AS now`.execute(trx)).rows[0]!.now;
     const last = await trx
       .selectFrom('van_settlements')
