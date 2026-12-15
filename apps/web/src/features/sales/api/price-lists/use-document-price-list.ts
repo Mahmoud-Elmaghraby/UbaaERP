@@ -48,12 +48,24 @@ export function useDocumentPriceList<T extends PricedLine>(options: {
   }
 
   const lastParty = useRef(partyId);
+  // Set once a party is picked on this screen: its default list then re-prices the lines.
+  const partyPicked = useRef(false);
   useEffect(() => {
     if (lastParty.current !== partyId) {
       lastParty.current = partyId;
-      changeList(partyPriceListId ?? null);
-    } else if (!touched.current) {
-      setPriceListIdState(partyPriceListId ?? null);
+      // A new party: follow its default again. Its record (and so its list) usually loads a moment
+      // after the pick — marking the list as chosen here kept the old one when it arrived.
+      touched.current = false;
+      partyPicked.current = true;
+    }
+    if (touched.current) return;
+    const id = partyPriceListId ?? null;
+    if (!partyPicked.current) {
+      // An existing document loading: show its party's list without re-pricing saved lines.
+      setPriceListIdState(id);
+    } else if (id !== priceListId) {
+      pendingFrom.current ??= pricerRef.current;
+      setPriceListIdState(id);
     }
   }, [partyId, partyPriceListId]);
 
