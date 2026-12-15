@@ -165,6 +165,12 @@ export function useTaxRules() {
   return useQuery({ queryKey: ['tax-rules'], queryFn: () => apiGet<TaxRuleDto[]>('/tax-rules') });
 }
 
+/** True once the tenant has an active tax rule; undefined while loading (nav treats that as "no"). */
+export function useTaxesActive(): boolean {
+  const { data } = useTaxRuleLookup();
+  return (data?.length ?? 0) > 0;
+}
+
 /** Active tax rules for invoice, product and party forms (GET /tax-rules/lookup — not settings-only). */
 export function useTaxRuleLookup() {
   return useQuery({

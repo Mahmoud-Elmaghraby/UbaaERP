@@ -28,6 +28,8 @@ export interface NavItem {
   /** Plan feature key (see lib/feature-keys.ts) — hidden when the tenant doesn't have it
    * or turned it off. UX only; the API enforces it (PlanFeatureGuard). */
   feature?: string;
+  /** Hidden while the tenant has no active tax rule (gap #113): e-invoice screens mean nothing without taxes. */
+  requiresTaxes?: boolean;
   /** Sub-sections rendered as a nested list under this item, expanded whenever the current
    * route is this item's path or a descendant of it (see AppShell). */
   children?: NavItem[];
@@ -77,7 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { to: '/sales/sales-returns', permission: SALES.view, labelKey: 'sales.tabs.salesReturns' },
           { to: '/sales/sales-credit-notes', permission: SALES.view, labelKey: 'sales.tabs.salesCreditNotes' },
           { to: '/sales/reports/analysis', permission: SALES.reportsView, labelKey: 'salesAnalysis.nav' },
-          { to: '/sales/eta-credentials', permission: SALES.settingsManage, labelKey: 'sales.tabs.etaCredentials', section: 'settings' },
+          { to: '/sales/eta-credentials', permission: SALES.settingsManage, labelKey: 'sales.tabs.etaCredentials', section: 'settings', requiresTaxes: true },
         ],
       },
       {

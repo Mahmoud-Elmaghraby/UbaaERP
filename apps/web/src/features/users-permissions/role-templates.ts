@@ -32,6 +32,8 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'sales.deliveries.confirm',
       'inventory.movements.manage',
       'inventory.transfers.manage',
+      // Dispatch and receive need it (gap #112); posting a count stays with the manager: who counts doesn't approve the variance.
+      'inventory.transfers.approve',
       'inventory.counts.manage',
       'inventory.reports.view',
     ],

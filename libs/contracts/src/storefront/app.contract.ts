@@ -311,7 +311,19 @@ export const sfStatementQuerySchema = z
 export type SfStatementQuery = z.infer<typeof sfStatementQuerySchema>;
 
 /** What moved the balance. Kinds the app has no label for fall back to `other` (the source may add kinds). */
-export const sfStatementKindSchema = z.enum(['opening_balance', 'invoice', 'credit_note', 'payment', 'payment_void', 'cheque_bounced', 'other']);
+export const sfStatementKindSchema = z.enum([
+  'opening_balance',
+  'invoice',
+  'credit_note',
+  'credit_note_void',
+  'payment',
+  'payment_void',
+  'cheque_bounced',
+  'cheque_represented',
+  'refund',
+  'settlement_discount',
+  'other',
+]);
 export type SfStatementKind = z.infer<typeof sfStatementKindSchema>;
 
 export const sfStatementRowSchema = z.object({

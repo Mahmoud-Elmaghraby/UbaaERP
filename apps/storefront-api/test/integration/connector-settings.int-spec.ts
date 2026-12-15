@@ -18,6 +18,9 @@ import { provisionTestStorefront, type TestStorefront } from '../support/storefr
  */
 const prisma = new PrismaClient();
 const KEY = 'ubk_t_k_abcdefghijklmnopqrstuvwxyz012345';
+/** Reaches Ubaa but may only read the catalogue. */
+const NARROW_KEY = 'ubk_t_n_abcdefghijklmnopqrstuvwxyz012345';
+const ALL_SCOPES = ['catalog:read', 'customers:read', 'orders:write', 'orders:read', 'statements:read'];
 let sf: TestStorefront;
 let app: INestApplication;
 let erp: Server;
@@ -29,9 +32,10 @@ const http = () => request(app.getHttpServer());
 beforeAll(async () => {
   process.env.STOREFRONT_SECRETS_KEY = randomBytes(32).toString('base64');
   erp = createServer((req, res) => {
-    const ok = req.url === '/integration/v1/me' && req.headers.authorization === `Bearer ${KEY}`;
+    const full = req.headers.authorization === `Bearer ${KEY}`;
+    const ok = req.url === '/integration/v1/me' && (full || req.headers.authorization === `Bearer ${NARROW_KEY}`);
     res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(ok ? { tenantName: 'Alomda', keyName: 'Ordering app', scopes: ['catalog:read'] } : { code: 'INTEGRATION.INVALID_KEY' }));
+    res.end(JSON.stringify(ok ? { tenantName: 'Alomda', keyName: 'Ordering app', scopes: full ? ALL_SCOPES : ['catalog:read'] } : { code: 'INTEGRATION.INVALID_KEY' }));
   });
   await new Promise<void>((resolve) => erp.listen(0, '127.0.0.1', resolve));
   erpUrl = `http://127.0.0.1:${(erp.address() as AddressInfo).port}`;
@@ -62,8 +66,15 @@ it('saves the settings encrypted only after a successful test, and builds a Ubaa
   const wrong = await http().put('/panel/v1/connector').set(H()).auth(staff, { type: 'bearer' }).send({ ...settings, apiKey: `${KEY}x` }).expect(200);
   expect(wrong.body).toMatchObject({ connected: false, test: { ok: false, error: 'invalid_key' } });
 
+  // A key that reaches Ubaa but lacks scopes the storefront uses: refused up front, naming them (gap #118).
+  const narrow = await http().put('/panel/v1/connector').set(H()).auth(staff, { type: 'bearer' }).send({ ...settings, apiKey: NARROW_KEY }).expect(200);
+  expect(narrow.body).toMatchObject({
+    connected: false,
+    test: { ok: false, error: 'missing_scopes', missingScopes: ['customers:read', 'orders:write', 'orders:read', 'statements:read'] },
+  });
+
   const saved = await http().put('/panel/v1/connector').set(H()).auth(staff, { type: 'bearer' }).send(settings).expect(200);
-  expect(saved.body).toEqual({ connected: true, baseUrl: erpUrl, keyPrefix: KEY.slice(0, 12), test: { ok: true, tenantName: 'Alomda', keyName: 'Ordering app', error: null } });
+  expect(saved.body).toEqual({ connected: true, baseUrl: erpUrl, keyPrefix: KEY.slice(0, 12), test: { ok: true, tenantName: 'Alomda', keyName: 'Ordering app', error: null, missingScopes: [] } });
   expect(JSON.stringify(saved.body)).not.toContain(KEY);
 
   const row = await prisma.storefrontTenant.findUniqueOrThrow({ where: { id: sf.id } });

@@ -38,6 +38,11 @@ export async function resolveSalesScope(
   isOwner: boolean,
 ): Promise<SalesScope | undefined> {
   if (!isSalesScopeLimited(permissions, isOwner)) return undefined;
+  return { repId: await currentRepId(db, userId) };
+}
+
+/** The active sales rep linked to a user right now (the first by code), or null. */
+export async function currentRepId(db: Kysely<TenantDatabase>, userId: string): Promise<string | null> {
   const rep = await db
     .selectFrom('sales_reps')
     .select('id')
@@ -45,7 +50,7 @@ export async function resolveSalesScope(
     .where('is_active', '=', true)
     .orderBy('code')
     .executeTakeFirst();
-  return { repId: rep?.id ?? null };
+  return rep?.id ?? null;
 }
 
 export function salesScopeOf(user: Pick<JwtAccessPayload, 'salesScope'> | undefined): SalesScope | null {

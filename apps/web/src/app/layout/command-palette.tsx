@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle, cn, useFeatureChecker, usePermissio
 import { CornerDownLeft, Search } from 'lucide-react';
 
 import { NAV_ITEMS } from './nav-items';
+import { useTaxesActive } from '../../features/settings/queries';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -38,6 +39,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const navigate = useNavigate();
   const permissions = usePermissions();
   const hasFeature = useFeatureChecker();
+  const taxesActive = useTaxesActive();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
@@ -51,6 +53,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       if (item.children?.length) {
         for (const child of item.children) {
           if (child.feature && !hasFeature(child.feature)) continue;
+          if (child.requiresTaxes && !taxesActive) continue;
           if (!hasAny(permissions, child.permission)) continue;
           result.push({ to: child.to, label: t(child.labelKey), section });
         }
@@ -60,7 +63,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     }
     result.push({ to: '/profile', label: t('profile.title') });
     return result;
-  }, [permissions, hasFeature, t]);
+  }, [permissions, hasFeature, taxesActive, t]);
 
   const results = useMemo(() => {
     const q = normalize(query.trim());

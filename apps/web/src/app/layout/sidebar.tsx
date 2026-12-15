@@ -7,6 +7,7 @@ import { PanelRightClose, PanelRightOpen, Settings2 } from "lucide-react";
 import { BrandMark, BrandWordmark } from "../../components/brand/brand-mark";
 import { hasAny } from "../../lib/permissions";
 import { NAV_GROUPS, isPathActive, type NavItem } from "./nav-items";
+import { useTaxesActive } from "../../features/settings/queries";
 
 interface SidebarProps {
   /** Icon-only rail (desktop). Never true inside the mobile drawer. */
@@ -24,6 +25,7 @@ export function Sidebar({
   const { pathname } = useLocation();
   const hasFeature = useFeatureChecker();
   const granted = usePermissions();
+  const taxesActive = useTaxesActive();
 
   function renderItem(item: NavItem) {
     if (item.feature && !hasFeature(item.feature)) return null;
@@ -98,6 +100,7 @@ export function Sidebar({
               .children!.filter(
                 (child) =>
                   (!child.feature || hasFeature(child.feature)) &&
+                  (!child.requiresTaxes || taxesActive) &&
                   hasAny(granted, child.permission),
               )
               .map((child) => (

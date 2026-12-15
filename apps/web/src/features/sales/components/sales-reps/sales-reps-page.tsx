@@ -81,7 +81,16 @@ export function SalesRepsPage() {
         header: t("salesReps.user"),
         accessorFn: (row) => row.userName ?? "",
         cell: ({ row }) =>
-          row.original.userName ?? (
+          row.original.userName ? (
+            <span className="inline-flex items-center gap-1.5">
+              {row.original.userName}
+              {row.original.userHasBox ? null : (
+                <Badge variant="warning" title={t("salesReps.noBoxHint")}>
+                  {t("salesReps.noBox")}
+                </Badge>
+              )}
+            </span>
+          ) : (
             <span className="text-muted-foreground">—</span>
           ),
       },

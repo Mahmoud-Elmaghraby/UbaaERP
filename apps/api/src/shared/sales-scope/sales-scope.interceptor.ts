@@ -5,7 +5,7 @@ import type { TenantDatabase } from '../../database/tenant/kysely-client';
 import type { JwtAccessPayload } from '../auth/jwt-payload.type';
 import { formatArMessage } from '../errors/error-messages.ar';
 import { TenantConnectionManager } from '../tenancy/tenant-connection-manager';
-import { ownedIds, ownsRow, salesScopeOf, type OwnedTable, type SalesScope } from './sales-scope';
+import { currentRepId, ownedIds, ownsRow, salesScopeOf, type OwnedTable, type SalesScope } from './sales-scope';
 
 /**
  * Reps' "own records only" (gap #61, migration 0146), enforced in one place for every route, the same
@@ -84,6 +84,14 @@ export class SalesScopeInterceptor implements NestInterceptor {
 
   private async guarded(request: ScopedRequest, scope: SalesScope, next: CallHandler): Promise<unknown> {
     const db = this.connections.getClient(request.user!.schema);
+    // The token says the user is limited; which rep is theirs is read now (gap #114): a user linked to a rep — or
+    // unlinked — after logging in gets it on the next request, not after logging in again. Written back on the request
+    // so list filters and controllers reading salesScopeOf() see the same rep.
+    const fresh = await currentRepId(db, request.user!.sub);
+    if (fresh !== scope.repId) {
+      scope = { repId: fresh };
+      request.user!.salesScope = scope;
+    }
     // Lower-cased: Express matches routes regardless of case, so /Sales-Invoices/<id> reaches the same handler.
     const segments = request.path.toLowerCase().split('/').filter(Boolean);
     const route = segments.slice(0, 2).join('/');

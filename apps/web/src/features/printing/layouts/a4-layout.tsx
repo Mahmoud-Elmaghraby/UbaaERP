@@ -156,7 +156,12 @@ export function A4Layout({ document: doc, template }: { document: PrintDocumentD
           {doc.journal ? null : (
           <table className="w-72 border-collapse">
             <tbody>
-              <TotalRow label="الإجمالي قبل الضريبة" value={totals.netAmount} />
+              {/* Gap #120: no tax on the document → no «before tax» row; before a discount it is just the subtotal. */}
+              {hasTax(totals) ? (
+                <TotalRow label="الإجمالي قبل الضريبة" value={totals.netAmount} />
+              ) : nonZero(totals.discountAmount) ? (
+                <TotalRow label="الإجمالي قبل الخصم" value={totals.netAmount} />
+              ) : null}
               <TotalRow label="الخصم" value={totals.discountAmount} />
               <TotalRow label="ضريبة الجدول" value={totals.tableTaxAmount} />
               <TotalRow label="ضريبة القيمة المضافة" value={totals.vatAmount} />
@@ -229,6 +234,16 @@ function Td({ children, className = '', ltr }: { children?: React.ReactNode; cla
       {children}
     </td>
   );
+}
+
+type MaybeMoney = { amountMinorUnits: string } | null | undefined;
+
+function nonZero(value: MaybeMoney): boolean {
+  return !!value && BigInt(value.amountMinorUnits) !== 0n;
+}
+
+function hasTax(totals: { tableTaxAmount?: MaybeMoney; vatAmount?: MaybeMoney; withholdingAmount?: MaybeMoney }): boolean {
+  return nonZero(totals.tableTaxAmount) || nonZero(totals.vatAmount) || nonZero(totals.withholdingAmount);
 }
 
 function TotalRow({

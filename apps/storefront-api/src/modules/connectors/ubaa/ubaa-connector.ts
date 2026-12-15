@@ -305,6 +305,11 @@ const STATEMENT_KINDS: Partial<Record<string, StatementKind>> = {
   payment_received: 'payment',
   payment_received_void: 'payment_void',
   cheque_bounced: 'cheque_bounced',
+  // Gap #119: these used to show as «حركة».
+  cheque_represented: 'cheque_represented',
+  customer_refund: 'refund',
+  settlement_discount: 'settlement_discount',
+  financial_credit_note_void: 'credit_note_void',
 };
 
 const toMoney = (m: { amountMinorUnits: string; currency: string }) => Money.fromMinorUnits(BigInt(m.amountMinorUnits), m.currency);

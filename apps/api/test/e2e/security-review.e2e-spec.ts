@@ -1,6 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { createE2eApp } from './app';
+import { createTenantKyselyClient } from '../../src/database/tenant/kysely-client';
+import { mustGetTestDatabaseUrl } from '../support/test-tenant';
 import { authHeader, loginAs, type LoggedInSession } from './auth-helpers';
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from './global-setup';
 
@@ -118,6 +121,30 @@ describe('Security review fixes (e2e)', () => {
     // A rep (no 'sales.view_all') with no rep record sees no one's sales.
     const rep = await newUser(s, 'rep-analyst', ['sales.view', 'sales.reports.view']);
     expect(sold(await request(server).get(path).set(...authHeader(await rep.session())).expect(200))).toBe(false);
+  });
+
+  it('a user linked to a sales rep after logging in works as that rep without logging in again', async () => {
+    const server = app.getHttpServer();
+    const s = suffix();
+    const user = await newUser(s, 'late-rep', ['sales.view', 'sales.create']);
+    const session = authHeader(await user.session());
+    const customer = { name: `عميل مندوب ${s}`, defaultCurrency: 'EGP' };
+    const refused = await request(server).post('/customers').set(...session).send(customer).expect(403);
+    expect(refused.body.code).toBe('SALES.SCOPE_NO_REP');
+
+    // Linked straight in the table: the e2e tenant may have the reps module switched off, and only the link matters here.
+    const rep = randomUUID();
+    const db = createTenantKyselyClient(mustGetTestDatabaseUrl(), schema());
+    try {
+      await db.insertInto('sales_reps').values({ id: rep, code: `LR-${s}`, name: `مندوب ${s}`, user_id: user.id }).execute();
+    } finally {
+      await db.destroy();
+    }
+    // Same token: the rep is read on the request, and the new customer lands on it.
+    const created = await request(server).post('/customers').set(...session).send(customer).expect(status(201));
+    expect(created.body.salesRepId).toBe(rep);
+    const mine = await request(server).get(`/customers?search=${encodeURIComponent(customer.name)}`).set(...session).expect(200);
+    expect(JSON.stringify(mine.body)).toContain(created.body.id);
   });
 
   it('“PIN taken” is answered at most 3 times a day per user, then setting a PIN is locked', async () => {

@@ -181,6 +181,12 @@ describe('Fleet: fuel, station bills and paid maintenance (e2e)', () => {
     expect(await supplierBalance(station)).toBe('0');
     const unbilled = (await request(server).get(`/vehicle-fuel-logs?supplierId=${station}&unbilled=true`).set(...auth).expect(200)).body as { id: string }[];
     expect(unbilled.map((f) => f.id).sort()).toEqual([a.id, b.id].sort());
+    // The cost report counts their litres and says how much is still waiting for the station's bill (gap #117).
+    const costRow = async () =>
+      ((await request(server).get(`/fleet-cost-report?from=${today}&to=${today}`).set(...auth).expect(200)).body.rows as { vehicleId: string; unbilledFuelMinorUnits: string }[]).find(
+        (r) => r.vehicleId === vehicle.id,
+      );
+    expect((await costRow())?.unbilledFuelMinorUnits).toBe('90000');
 
     // The station's printed total must match the selected fill-ups.
     const mismatch = await request(server)
@@ -198,6 +204,7 @@ describe('Fleet: fuel, station bills and paid maintenance (e2e)', () => {
     ).body;
     expect(bill).toMatchObject({ fillUpCount: 2, total: { amountMinorUnits: '90000' }, supplierInvoiceNumber: `INV-${s}` });
     expect(bill.fillUps).toHaveLength(2);
+    expect((await costRow())?.unbilledFuelMinorUnits).toBe('0');
     // A billed fill-up can't be voided on its own.
     const billedVoid = await request(server).post(`/vehicle-fuel-logs/${a.id}/void`).set(...auth).send({ reason: 'x' }).expect(422);
     expect(billedVoid.body.code).toBe('FLEET.FUEL_BILLED');

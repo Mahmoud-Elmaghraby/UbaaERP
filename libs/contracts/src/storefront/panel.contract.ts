@@ -133,7 +133,14 @@ export const sfConnectorStatusSchema = z.object({
   keyPrefix: z.string().nullable(),
   /** Set by "test connection": the ERP company and key name, or the error. */
   test: z
-    .object({ ok: z.boolean(), tenantName: z.string().nullable(), keyName: z.string().nullable(), error: z.string().nullable() })
+    .object({
+      ok: z.boolean(),
+      tenantName: z.string().nullable(),
+      keyName: z.string().nullable(),
+      error: z.string().nullable(),
+      /** With error 'missing_scopes': what the key must also allow (gap #118). */
+      missingScopes: z.array(z.string()).default([]),
+    })
     .nullable(),
 });
 export type SfConnectorStatus = z.infer<typeof sfConnectorStatusSchema>;

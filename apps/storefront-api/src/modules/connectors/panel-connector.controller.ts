@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Put, UseGuards } from '@nestjs/common';
-import { sfConnectorSettingsSchema, type SfConnectorSettings, type SfConnectorStatus } from '@erp-platform/contracts';
+import { sfConnectorSettingsSchema, type IntegrationScope, type SfConnectorSettings, type SfConnectorStatus } from '@erp-platform/contracts';
 import { StaffAuthGuard } from '../../shared/auth/auth.guards';
 import { CurrentTenant } from '../../shared/tenancy/request-context';
 import type { ResolvedTenant } from '../../shared/tenancy/tenant-resolver.service';
@@ -38,16 +38,22 @@ export class PanelConnectorController {
   @HttpCode(200)
   async test(@CurrentTenant() tenant: ResolvedTenant): Promise<SfConnectorStatus> {
     const connector = await this.connectors.forTenant(tenant);
-    const test = connector instanceof UbaaConnector ? await testConnection(connector) : { ok: true, tenantName: null, keyName: null, error: null };
+    const test = connector instanceof UbaaConnector ? await testConnection(connector) : { ok: true, tenantName: null, keyName: null, error: null, missingScopes: [] };
     return { ...(await this.connectors.describe(tenant)), test };
   }
 }
 
+/** Everything the storefront reads or writes in Ubaa: a key without one of these fails later, mid-order or mid-statement. */
+const REQUIRED_SCOPES: readonly IntegrationScope[] = ['catalog:read', 'customers:read', 'orders:write', 'orders:read', 'statements:read'];
+
 async function testConnection(connector: UbaaConnector): Promise<NonNullable<SfConnectorStatus['test']>> {
   try {
     const me = await connector.whoAmI();
-    return { ok: true, tenantName: me.tenantName, keyName: me.keyName, error: null };
+    // Gap #118: a key that reaches Ubaa but lacks a scope used to pass, then the app answered a bare 502.
+    const missingScopes = REQUIRED_SCOPES.filter((scope) => !me.scopes.includes(scope));
+    if (missingScopes.length) return { ok: false, tenantName: me.tenantName, keyName: me.keyName, error: 'missing_scopes', missingScopes };
+    return { ok: true, tenantName: me.tenantName, keyName: me.keyName, error: null, missingScopes: [] };
   } catch (err) {
-    return { ok: false, tenantName: null, keyName: null, error: err instanceof ConnectorError ? err.code : 'unreachable' };
+    return { ok: false, tenantName: null, keyName: null, error: err instanceof ConnectorError ? err.code : 'unreachable', missingScopes: [] };
   }
 }

@@ -194,6 +194,8 @@ export const vehicleCostRowSchema = z.object({
   costPerKmMinorUnits: z.string().nullable(),
   liters: z.number(),
   litersPer100Km: z.number().nullable(),
+  /** Fill-ups on a station's account with no station bill yet: in `liters`, not yet in `costs` (gap #117). */
+  unbilledFuelMinorUnits: z.string().default('0'),
   /** Each account behind the figures, for the drill-down. */
   accounts: z.array(
     z.object({

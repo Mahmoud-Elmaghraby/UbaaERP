@@ -6,12 +6,16 @@ import type { BankAccountDto } from '@erp-platform/contracts';
 import { Badge, Button, DataTable } from '@erp-platform/ui';
 
 import { useBankAccounts } from '../../api/bank-accounts/queries';
+import { useTreasuries } from '../../../treasury/api/queries';
 
 /** Bank accounts (kept in Treasury) — a row opens its reconciliation. */
 export function BankAccountsTab() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { data: bankAccounts, isLoading } = useBankAccounts();
+  // Gap #116: a bank treasury with no chart account posts to the default bank account and has no register here.
+  const { data: treasuries } = useTreasuries();
+  const unlinked = (treasuries ?? []).filter((tr) => tr.kind === 'bank' && tr.isActive && !tr.chartOfAccountId);
 
   const columns = useMemo<ColumnDef<BankAccountDto>[]>(
     () => [
@@ -49,6 +53,17 @@ export function BankAccountsTab() {
           {t('treasury.title')}
         </Link>
       </p>
+      {unlinked.length > 0 ? (
+        <div role="note" className="rounded-md bg-warning-soft p-3 text-sm">
+          <p className="font-medium">{t('accounting.bankAccounts.unlinkedTitle', { count: unlinked.length })}</p>
+          <p className="mt-1 text-muted-foreground">
+            {t('accounting.bankAccounts.unlinkedHint', { names: unlinked.map((tr) => tr.name).join('، ') })}{' '}
+            <Link className="text-primary hover:underline" to="/treasury">
+              {t('treasury.title')}
+            </Link>
+          </p>
+        </div>
+      ) : null}
       <DataTable
         columns={columns}
         data={bankAccounts ?? []}

@@ -99,7 +99,7 @@ export class SalesRepsService {
       .leftJoin('commission_plans as cp', 'cp.id', 'r.commission_plan_id')
       .leftJoin('warehouses as w', 'w.id', 'r.van_warehouse_id')
       .selectAll('r')
-      .select(['u.full_name as user_name', 'e.full_name as employee_name', 'cp.name as commission_plan_name', 'w.name as van_warehouse_name']);
+      .select(['u.full_name as user_name', 'u.default_treasury_id as user_box_id', 'e.full_name as employee_name', 'cp.name as commission_plan_name', 'w.name as van_warehouse_name']);
   }
 }
 
@@ -134,6 +134,7 @@ function toDto(row: {
   phone: string | null;
   user_id: string | null;
   user_name: string | null;
+  user_box_id?: string | null;
   employee_id: string | null;
   employee_name: string | null;
   commission_plan_id: string | null;
@@ -149,6 +150,7 @@ function toDto(row: {
     phone: row.phone,
     userId: row.user_id,
     userName: row.user_name,
+    userHasBox: row.user_box_id != null,
     employeeId: row.employee_id,
     employeeName: row.employee_name,
     commissionPlanId: row.commission_plan_id,

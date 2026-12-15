@@ -888,6 +888,11 @@ export function VehicleCostsPage() {
                       {COST_KINDS.map((k) => (
                         <TableCell key={k}>
                           <Amount value={r.costs[k] ?? '0'} currency={currency} />
+                          {k === 'fuel' && BigInt(r.unbilledFuelMinorUnits ?? '0') > 0n ? (
+                            <span className="block text-xs text-warning" title={t('fleet.costReport.unbilledFuelHint')}>
+                              {t('fleet.costReport.unbilledFuel')} <Amount value={r.unbilledFuelMinorUnits} currency={currency} />
+                            </span>
+                          ) : null}
                         </TableCell>
                       ))}
                       <TableCell className="font-medium">

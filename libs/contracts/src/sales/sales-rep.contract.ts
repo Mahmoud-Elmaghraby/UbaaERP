@@ -9,6 +9,8 @@ export const salesRepSchema = z.object({
   /** The system user this rep logs in as (optional). */
   userId: z.guid().nullable(),
   userName: z.string().nullable(),
+  /** The linked user has a cash box of his own (users.default_treasury_id); without it his receipts default to the branch's treasury (gap #115). */
+  userHasBox: z.boolean().default(false),
   /** The HR employee this rep is (optional). */
   employeeId: z.guid().nullable().default(null),
   employeeName: z.string().nullable().default(null),

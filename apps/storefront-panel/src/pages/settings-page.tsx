@@ -12,7 +12,11 @@ function TestResult({ status }: { status: SfConnectorStatus }) {
   return status.test.ok ? (
     <p className="text-sm text-success">{t('settings.testOk', { tenant: status.test.tenantName, key: status.test.keyName })}</p>
   ) : (
-    <p className="text-sm text-danger">{t('settings.testFailed', { error: t(`errors.${status.test.error}`, { defaultValue: status.test.error ?? '' }) })}</p>
+    <p className="text-sm text-danger">
+      {t('settings.testFailed', {
+        error: t(`errors.${status.test.error}`, { defaultValue: status.test.error ?? '', scopes: (status.test.missingScopes ?? []).join('، ') }),
+      })}
+    </p>
   );
 }
 

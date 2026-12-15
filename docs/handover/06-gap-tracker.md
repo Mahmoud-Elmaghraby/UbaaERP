@@ -146,15 +146,15 @@ Fixed during the test (no tracker number before): `55d6044` (security: branch/re
 
 | # | Module | Sev | Wave | Finding | Status |
 |---|---|---|---|---|---|
-| 112 | Users | med | B | Storekeeper role template lacks transfer approval and count posting | open |
-| 113 | Sales | low | C | E-invoice credentials menu shows while taxes are off | open |
-| 114 | Sales | low | C | A user linked to a sales rep must log in again before rep-scoped screens work | open |
-| 115 | Sales | med | B | Rep cash goes to the branch default treasury, silently, when the rep has no box | open |
-| 116 | Accounting | med | B | A bank treasury with no chart account is missing from bank reconciliation, with no hint | open |
-| 117 | Fleet | low | C | Vehicle cost report doesn't flag fuel on a station's account not billed yet | open |
-| 118 | Storefront | med | B | Connector test passes when the key lacks a needed scope; the customer then gets a bare 502 | open |
-| 119 | Storefront | low | C | A re-presented cheque shows as «other» in the app statement | open |
-| 120 | Printing | low | C | Invoice prints «الإجمالي قبل الضريبة» with taxes off | open |
+| 112 | Users | med | B | Storekeeper role template lacks transfer approval (dispatch / receive); count posting stays with the manager by design | **done** 2026-12-15 |
+| 113 | Sales | low | C | E-invoice credentials menu shows while taxes are off | **done** 2026-12-15 |
+| 114 | Sales | low | C | A user linked to a sales rep must log in again before rep-scoped screens work | **done** 2026-12-15 |
+| 115 | Sales | med | B | Rep cash goes to the branch default treasury, silently, when the rep has no box | **done** 2026-12-15 |
+| 116 | Accounting | med | B | A bank treasury with no chart account is missing from bank reconciliation, with no hint | **done** 2026-12-15 |
+| 117 | Fleet | low | C | Vehicle cost report doesn't flag fuel on a station's account not billed yet | **done** 2026-12-15 |
+| 118 | Storefront | med | B | Connector test passes when the key lacks a needed scope; the customer then gets a bare 502 | **done** 2026-12-15 |
+| 119 | Storefront | low | C | A re-presented cheque shows as «other» in the app statement | **done** 2026-12-15 |
+| 120 | Printing | low | C | Invoice prints «الإجمالي قبل الضريبة» with taxes off | **done** 2026-12-15 |
 
 ## Remaining wave A, in the agreed order
 1. ~~#31~~ (done 2026-11-28)

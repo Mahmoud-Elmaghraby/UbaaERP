@@ -1,4 +1,4 @@
-import type { PrintResponseDto } from '@erp-platform/contracts';
+import type { PrintResponseDto, SfStatementKind } from '@erp-platform/contracts';
 import type { Money } from '@erp-platform/shared-kernel';
 import { DEFAULT_PRICE_LIST_REF } from '../../database/tenant/kysely-client';
 
@@ -91,7 +91,7 @@ export interface CustomerContext {
 }
 
 /** What moved a customer's balance, in the storefront's own words; anything else the source has is `other`. */
-export type StatementKind = 'opening_balance' | 'invoice' | 'credit_note' | 'payment' | 'payment_void' | 'cheque_bounced' | 'other';
+export type StatementKind = SfStatementKind;
 
 export interface StatementRow {
   /** YYYY-MM-DD. */

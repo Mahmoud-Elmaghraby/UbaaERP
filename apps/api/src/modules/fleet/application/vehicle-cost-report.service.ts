@@ -69,7 +69,12 @@ export class VehicleCostReportService {
       .execute();
     const fuel = await db
       .selectFrom('vehicle_fuel_logs')
-      .select(['vehicle_id', sql<string>`SUM(liters)`.as('liters')])
+      .select([
+        'vehicle_id',
+        sql<string>`SUM(liters)`.as('liters'),
+        // On a station's account the cost posts with the station's bill; until then only the litres are known here.
+        sql<string>`COALESCE(SUM(amount_minor) FILTER (WHERE payment_method = 'account' AND station_bill_id IS NULL), 0)`.as('unbilled'),
+      ])
       .where('vehicle_id', 'in', vehicleIds)
       .where('status', '=', 'posted')
       .where('fuel_date', '>=', query.from)
@@ -95,7 +100,8 @@ export class VehicleCostReportService {
         query.from,
         query.to,
       );
-      const liters = Number(fuel.find((f) => f.vehicle_id === v.id)?.liters ?? 0);
+      const fuelRow = fuel.find((f) => f.vehicle_id === v.id);
+      const liters = Number(fuelRow?.liters ?? 0);
       return {
         vehicleId: v.id,
         vehicleCode: v.code,
@@ -108,6 +114,7 @@ export class VehicleCostReportService {
         costPerKmMinorUnits: perKm(total, km),
         liters,
         litersPer100Km: km && km > 0 && liters > 0 ? Math.round((liters / km) * 100 * 100) / 100 : null,
+        unbilledFuelMinorUnits: BigInt(fuelRow?.unbilled ?? 0).toString(),
         accounts,
       };
     });
