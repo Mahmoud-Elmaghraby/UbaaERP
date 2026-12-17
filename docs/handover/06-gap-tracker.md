@@ -8,14 +8,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 - **B:** the first 2 weeks after go-live (medium).
 - **C:** later (low).
 
-**Summary (2026-12-17, after #94, #93, #35, #90, #92, #95):**
+**Summary (2026-12-18, after #94, #93, #35, #90, #92, #95, and closing #39 #52 #66 #67 #75 #78 #81 #107 on review):**
 
 | Status | Count |
 |---|---|
-| Done | 62 |
+| Done | 70 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 39 |
+| Open | 31 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -65,7 +65,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 36 | Inventory | med | B | Reorder points one at a time; no min/max or replenishment | open |
 | 37 | Inventory | med | B | Shop users can't request a transfer from the main warehouse | open |
 | 38 | Inventory | med | B | An existing lot with a different expiry is silently accepted | open |
-| 39 | Inventory | med | B | Catalogue endpoints unpaginated | open |
+| 39 | Inventory | med | B | Catalogue endpoints unpaginated | **done** (closed 2026-12-18 on review): products are server-paged since gap #59 |
 | 40 | Inventory | med | B | No near-expiry / low-stock alerts; expiry report has no export | open |
 | 41 | Inventory | low | C | Quantity tolerance mismatch; lot levels not rounded | open |
 | 42 | POS/Cheques/Channels | crit | A | Two sales can sell the same last units | **done** |
@@ -78,7 +78,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 49 | POS | med | B | Return at another shop puts stock back in the original shop | postponed (POS) |
 | 50 | POS | med | B | POS search shows no stock or expiry | postponed (POS) |
 | 51 | Cheques | med | B | No deposit step, deposit slip or cheque printing | open |
-| 52 | Cheques | low | C | Cheques list and actions not branch-scoped | open |
+| 52 | Cheques | low | C | Cheques list and actions not branch-scoped | **done** (closed 2026-12-18 on review): covered by #103 |
 | 53 | POS | low | C | Closed Z report changes later | postponed (POS) |
 | 54 | Channels | low | C | Settlements deduct refunds from the wrong invoices; no reversal | open |
 | 55 | POS | low | C | Any till user can take another shop's held carts | postponed (POS) |
@@ -92,8 +92,8 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 63 | Platform | med | B | Ctrl+K finds screens only, not records | open |
 | 64 | Platform | med | B | Home lacks the distributor's work queues | open |
 | 65 | Platform | med | B | Generic Arabic message for import and attachment errors | open |
-| 66 | Platform | low | C | Branch check skipped when printing some documents | open |
-| 67 | Platform | low | C | Main-branch documents with a null branch hidden from lists but open by id | open |
+| 66 | Platform | low | C | Branch check skipped when printing some documents | **done** (closed 2026-12-18 on review): unmapped print types refused for branch users (security review, bc350e4) |
+| 67 | Platform | low | C | Main-branch documents with a null branch hidden from lists but open by id | **done** (closed 2026-12-18 on review): lists treat a null branch as the main branch (`branchCondition`) |
 | 68 | Platform | medium | C | 2FA opt-in only, no policy for privileged roles — needed at Alomda (owner 2026-12-02); open decisions in 09 go-live gate item 9 | open |
 | 69 | Purchases | high | A | Posted purchase invoices / supplier payments can't be reversed | **done** 0141 + 0144 |
 | 70 | Purchases | high | A | No standalone debit note | **done** 0143 |
@@ -101,13 +101,13 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 72 | Purchases | high | A | Returns only against one GRN, no lot choice, no return action on the invoice | **done** 0153: a return is by supplier + warehouse; each item is spread over that supplier's confirmed receipts, newest first (or only one invoice's / one receipt's goods); «مرتجع» on the purchase invoice fills its lines; lots / serials picked per line (serials required, expired lots allowed); drafts editable (PATCH, audited) and numbered at confirmation; e2e in all four purchase-order × goods-receipt module combinations |
 | 73 | Purchases | high | A | Drafts can't be edited; deleting leaves numbering gaps | **done** 0152: `PATCH /purchase-invoices/:id` edits a draft whole (header, lines, line / document discounts, taxes, lots) on the create page (`/purchase-invoices/:id/edit`); a direct invoice's hidden order and draft receipt follow it in place with their numbers kept; field-level audit entry per edit. The official number is allocated at posting (drafts show «مسودة N»), so deleting a draft leaves no gap |
 | 74 | Purchases | high | A | Invoice list has no amount / paid / outstanding / filters / export | **done** (with #59 / #83, confirmed 2026-11-29): server-paged, total and outstanding columns, «غير مسدد» tab with counts, date / branch / supplier filters, search, whole-result totals, Excel export |
-| 75 | Purchases | med | B | Purchase lists unpaginated | open |
+| 75 | Purchases | med | B | Purchase lists unpaginated | **done** (closed 2026-12-18 on review): purchase lists server-paged since gap #59 |
 | 76 | Purchases | med | B | Lot expiry optional and unvalidated on receipt | open |
 | 77 | Purchases | med | B | Issued cheques: no cancel or return; endorsed cheque can't come back | open |
-| 78 | Purchases | med | B | Landed costs not linked to invoice / receipt / supplier | open |
+| 78 | Purchases | med | B | Landed costs not linked to invoice / receipt / supplier | **done** (closed 2026-12-18 on review): 0169 links a landed cost to the freight / customs bill line, so to its supplier (accounting review A2) |
 | 79 | Purchases | med | B | No supplier refund receipt | open |
 | 80 | Purchases | low | C | Inactive suppliers still usable | open |
-| 81 | Purchases | low | C | Branch-limited users see all issued cheques | open |
+| 81 | Purchases | low | C | Branch-limited users see all issued cheques | **done** (closed 2026-12-18 on review): covered by #103 |
 | 82 | Sales | crit | A | Balances / aging / orders send all ids in one IN(...); break past 65,535 | **done** 0148: stored totals; balances, statements, both invoice registers and purchase balances are SQL with no id lists (array parameters where a list remains) |
 | 83 | Sales | high | A | Invoice list shows only the newest 2,000; no date filter | **done**: sales and purchase invoice lists are server-paged with date / status / branch / rep filters, search, totals of the whole result, Excel export |
 | 84 | Sales | high | A | Invoicing by ordered, not delivered, quantity | **done** |
@@ -133,7 +133,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 104 | Treasury | high | A | No per-user treasury access | **done** 0155: `user_treasury_access` (deposit / withdraw per treasury, like Daftra); no rows = every treasury of the user's branches; an Owner is never limited; read fresh (no new login). Enforced on receipts, supplier payments, refunds, cheque collection, vouchers (create / cancel), POS shift open and non-cash tenders, HR loan payout / repayment / from-custody, payroll payment; the treasuries list / statement shows only usable ones; the user page has a «الخزائن المتاحة» section |
 | 105 | Treasury | med | B | Voucher cancel needs no separate permission | open |
 | 106 | Treasury | med | B | Balances load every movement in memory under a lock | open |
-| 107 | Treasury | med | B | Vouchers list: no date range / search / totals / export; stops at 1000 | open |
+| 107 | Treasury | med | B | Vouchers list: no date range / search / totals / export; stops at 1000 | **done** (closed 2026-12-18 on review): server-paged with dates, search, totals and Excel export, no 1,000 cap (gap #59, c879f2b) |
 | 108 | Treasury | med | B | No cash-position report | open |
 | 109 | Treasury | med | B | Inter-branch transfers have no in-transit step | open |
 | 110 | Treasury | low | C | Vouchers can't carry attachments | open |
