@@ -184,3 +184,49 @@ describe('buildPricer with a price list', () => {
     expect(buildPricer(breaks, 'EGP')(undefined, null, '1')).toBeNull();
   });
 });
+
+describe('buildPricer: prices per unit and dates (gap #92)', () => {
+  const item = (o: Partial<PricingList['items'][number]>) => ({
+    productId: 'p1',
+    productVariantId: 'v1',
+    minQuantity: '0',
+    priceAmountMinorUnits: '900',
+    ...o,
+  });
+  const onDate = (l: PricingList, date: string) => buildPricer(l, 'EGP', 'sale', { date });
+
+  it('a carton price in the list wins over N × the piece price; its breaks count cartons', () => {
+    const l = list({
+      items: [
+        item({}),
+        item({ unitOfMeasureId: CARTON, priceAmountMinorUnits: '9600' }),
+        item({ unitOfMeasureId: CARTON, minQuantity: '10', priceAmountMinorUnits: '9000' }),
+      ],
+    });
+    const pricer = onDate(l, '2026-12-17');
+    expect(pricer(variant(), CARTON, '1')).toBe('9600');
+    expect(pricer(variant(), CARTON, '10')).toBe('9000');
+    expect(pricer(variant(), null, '1')).toBe('900');
+    // A unit with no list price of its own: the piece price × its factor.
+    expect(pricer(variant(), HALF, '1')).toBe('450');
+  });
+
+  it('a product-wide unit price applies to every variant', () => {
+    const l = list({ items: [item({ productVariantId: null, unitOfMeasureId: CARTON, priceAmountMinorUnits: '9500' })] });
+    expect(onDate(l, '2026-12-17')(variant(), CARTON, '2')).toBe('9500');
+  });
+
+  it('a dated offer wins while in force; outside its dates the regular price applies', () => {
+    const l = list({ items: [item({}), item({ priceAmountMinorUnits: '800', validFrom: '2026-12-01', validTo: '2026-12-31' })] });
+    expect(onDate(l, '2026-12-17')(variant(), null, '1')).toBe('800');
+    expect(onDate(l, '2026-12-31')(variant(), null, '1')).toBe('800');
+    expect(onDate(l, '2027-01-01')(variant(), null, '1')).toBe('900');
+    expect(onDate(l, '2026-11-30')(variant(), null, '1')).toBe('900');
+  });
+
+  it('a list outside its own dates is ignored (normal price)', () => {
+    const l = list({ items: [item({})], validFrom: '2027-01-01', validTo: null });
+    expect(onDate(l, '2026-12-17')(variant(), null, '1')).toBe('1000');
+    expect(onDate(l, '2027-01-01')(variant(), null, '1')).toBe('900');
+  });
+});

@@ -21,6 +21,7 @@ import {
   toast,
 } from '@erp-platform/ui';
 
+import { LineUnitSelect } from '../../../../components/product/unit-select';
 import { DocumentBody, DocumentHeaderBar, SectionCard } from '../../../../components/document/document-layout';
 import { CurrencySelect } from '../../../../components/document/currency-select';
 import { ProductVariantPicker } from '../../../../components/product/product-variant-picker';
@@ -106,13 +107,29 @@ interface ItemRow {
   /** The picked variant; with allVariants it only names the product. */
   variantId: string;
   allVariants: boolean;
+  /** Gap #92: the unit this price is for; null = the base unit. */
+  unitOfMeasureId: string | null;
   minQuantity: string;
   price: string;
+  /** A temporary offer's dates (YYYY-MM-DD); '' = open. */
+  validFrom: string;
+  validTo: string;
 }
 
 let keySeq = 0;
 const newKey = () => `row-${++keySeq}`;
-const emptyRow = (): ItemRow => ({ key: newKey(), variantId: '', allVariants: false, minQuantity: '', price: '' });
+const emptyRow = (): ItemRow => ({
+  key: newKey(),
+  variantId: '',
+  allVariants: false,
+  unitOfMeasureId: null,
+  minQuantity: '',
+  price: '',
+  validFrom: '',
+  validTo: '',
+});
+/** The plain rows Excel carries: base unit, no dates (unit prices and offers are edited on screen only). */
+const isPlainRow = (row: ItemRow) => !row.unitOfMeasureId && !row.validFrom && !row.validTo;
 
 /** A price list (sales, or supplier with kind 'purchase'): header + its fixed prices (per product or per variant, with optional quantity breaks). */
 export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto }) {
@@ -128,7 +145,16 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
   const save = useSavePriceList(kind);
   const remove = useDeletePriceList(kind);
 
-  const [header, setHeader] = useState({ name: '', currency: '', adjustMode: 'discount' as AdjustMode, adjustValue: '', isActive: true, notes: '' });
+  const [header, setHeader] = useState({
+    name: '',
+    currency: '',
+    adjustMode: 'discount' as AdjustMode,
+    adjustValue: '',
+    isActive: true,
+    notes: '',
+    validFrom: '',
+    validTo: '',
+  });
   const [rows, setRows] = useState<ItemRow[]>(() => [emptyRow()]);
   const [rules, setRules] = useState<RuleRow[]>([]);
   const { options: categoryOptions } = useCategoryOptions();
@@ -166,6 +192,8 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
       adjustValue: adjust.value,
       isActive: list.isActive,
       notes: list.notes ?? '',
+      validFrom: list.validFrom ?? '',
+      validTo: list.validTo ?? '',
     });
     setRules(list.categoryRules.map((rule) => ({ key: newKey(), categoryId: rule.categoryId, ...splitAdjust(rule.adjustPercent) })));
     setRows(
@@ -173,8 +201,11 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
         key: newKey(),
         variantId: item.productVariantId ?? variantsByProduct.get(item.productId)?.[0]?.id ?? '',
         allVariants: item.productVariantId === null,
+        unitOfMeasureId: item.unitOfMeasureId,
         minQuantity: Number(item.minQuantity) > 0 ? item.minQuantity : '',
         price: minorUnitsToDecimalString(item.priceAmountMinorUnits),
+        validFrom: item.validFrom ?? '',
+        validTo: item.validTo ?? '',
       })),
     );
   }, [list, variants.size, variantsByProduct]);
@@ -203,9 +234,13 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
       }
       const minQuantity = row.minQuantity.trim() === '' ? '0' : row.minQuantity.trim();
       if (!/^\d+(\.\d{1,3})?$/.test(minQuantity) || priceAmountMinorUnits.startsWith('-')) return null;
+      if (row.validFrom && row.validTo && row.validTo < row.validFrom) return null;
       items.push({
         productId: variant.productId,
         productVariantId: row.allVariants ? null : variant.id,
+        unitOfMeasureId: row.unitOfMeasureId,
+        validFrom: row.validFrom || null,
+        validTo: row.validTo || null,
         minQuantity,
         priceAmountMinorUnits,
       });
@@ -226,7 +261,7 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
 
   /** The sheet doubles as a template: every active variant, with the list's price where set. */
   function exportExcel() {
-    const sheet = exportSheet(variants.values(), rows, (variant) => unitPriceText(variant, null, config.priceKind, header.currency));
+    const sheet = exportSheet(variants.values(), rows.filter(isPlainRow), (variant) => unitPriceText(variant, null, config.priceKind, header.currency));
     downloadXlsx(`${header.name || t('priceLists.title')}.xlsx`, sheet.header, sheet.body);
   }
 
@@ -248,8 +283,8 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
     const key = (variantId: string, min: string) => `${variantId}|${Number(min) || 0}`;
     const incoming = new Map(result.rows.map((r) => [key(r.variantId, r.minQuantity), r]));
     setRows((all) => {
-      const kept = all.filter((row) => row.allVariants || !incoming.has(key(row.variantId, row.minQuantity)));
-      const added = result.rows.map((r) => ({ key: newKey(), variantId: r.variantId, allVariants: false, minQuantity: r.minQuantity, price: r.price }));
+      const kept = all.filter((row) => row.allVariants || !isPlainRow(row) || !incoming.has(key(row.variantId, row.minQuantity)));
+      const added = result.rows.map((r) => ({ ...emptyRow(), variantId: r.variantId, minQuantity: r.minQuantity, price: r.price }));
       return [...kept.filter((row) => row.variantId || row.price.trim()), ...added];
     });
     toast.success(
@@ -279,6 +314,8 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
           currency: header.currency,
           adjustPercent,
           isActive: header.isActive,
+          validFrom: header.validFrom || null,
+          validTo: header.validTo || null,
           notes: header.notes.trim() || null,
           items,
           categoryRules,
@@ -353,6 +390,15 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                 <div className="grid gap-1.5 sm:col-span-2">
                   <Label>{t('priceLists.notes')}</Label>
                   <Textarea rows={2} value={header.notes} onChange={(e) => setHeader({ ...header, notes: e.target.value })} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>{t('priceLists.validFrom')}</Label>
+                  <Input type="date" value={header.validFrom} onChange={(e) => setHeader({ ...header, validFrom: e.target.value })} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>{t('priceLists.validTo')}</Label>
+                  <Input type="date" value={header.validTo} onChange={(e) => setHeader({ ...header, validTo: e.target.value })} />
+                  <p className="text-xs text-muted-foreground">{t('priceLists.validityHint')}</p>
                 </div>
                 <label className="flex items-center gap-2 self-end text-sm">
                   <Checkbox checked={header.isActive} onCheckedChange={(v) => setHeader({ ...header, isActive: v === true })} />
@@ -438,13 +484,15 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                 </div>
               }
             >
-              <Table className="min-w-[760px]">
+              <Table className="min-w-[1080px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('priceLists.item')}</TableHead>
+                    <TableHead className="w-40">{t('priceLists.unit')}</TableHead>
                     <TableHead className="w-28">{t('priceLists.minQuantity')}</TableHead>
                     <TableHead className="w-36">{t('priceLists.price', { currency: header.currency })}</TableHead>
                     <TableHead className="w-32">{t('priceLists.normalPrice')}</TableHead>
+                    <TableHead className="w-72">{t('priceLists.offerDates')}</TableHead>
                     <TableHead className="w-10" />
                   </TableRow>
                 </TableHeader>
@@ -452,7 +500,7 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                   {visible.map((row) => {
                     const variant = variants.get(row.variantId);
                     const siblings = variant ? (variantsByProduct.get(variant.productId)?.length ?? 1) : 1;
-                    const normal = variant ? unitPriceText(variant, null, config.priceKind, header.currency) : null;
+                    const normal = variant ? unitPriceText(variant, row.unitOfMeasureId, config.priceKind, header.currency) : null;
                     return (
                       <TableRow key={row.key}>
                         <TableCell>
@@ -460,7 +508,7 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                             <ProductVariantPicker
                               className="h-9"
                               value={row.variantId}
-                              onChange={(variantId) => update(row.key, { variantId })}
+                              onChange={(variantId) => update(row.key, { variantId, unitOfMeasureId: null })}
                             />
                             {siblings > 1 ? (
                               <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -472,6 +520,18 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                               </label>
                             ) : null}
                           </div>
+                        </TableCell>
+                        <TableCell>
+                          {variant && variant.units.length > 0 ? (
+                            <LineUnitSelect
+                              className="h-9 w-full"
+                              variant={variant}
+                              value={row.unitOfMeasureId}
+                              onChange={(unitOfMeasureId) => update(row.key, { unitOfMeasureId })}
+                            />
+                          ) : (
+                            <span className="text-sm text-muted-foreground">{variant?.unitOfMeasureSymbol ?? '—'}</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Input
@@ -493,6 +553,24 @@ export function PriceListEditorPage({ kind = 'sale' }: { kind?: PriceListKindDto
                           />
                         </TableCell>
                         <TableCell className="tabular text-muted-foreground">{normal ?? '—'}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Input
+                              type="date"
+                              className="h-9"
+                              aria-label={t('priceLists.validFrom')}
+                              value={row.validFrom}
+                              onChange={(e) => update(row.key, { validFrom: e.target.value })}
+                            />
+                            <Input
+                              type="date"
+                              className="h-9"
+                              aria-label={t('priceLists.validTo')}
+                              value={row.validTo}
+                              onChange={(e) => update(row.key, { validTo: e.target.value })}
+                            />
+                          </div>
+                        </TableCell>
                         <TableCell>
                           <Button
                             type="button"

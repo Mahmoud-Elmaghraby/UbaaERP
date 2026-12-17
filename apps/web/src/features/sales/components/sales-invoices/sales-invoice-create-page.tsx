@@ -270,6 +270,7 @@ export function SalesInvoiceCreatePage() {
     currency,
     variants,
     setLines: setDirectLines,
+    date: invoiceDate,
   });
 
   // Sales rep: follows the order's rep (else the customer's default) until picked by hand.

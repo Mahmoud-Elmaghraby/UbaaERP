@@ -4,17 +4,26 @@ const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'currency must be a three-
 /** Decimal text, up to 3 places (quantities) — never a float on the wire. */
 const quantityTextSchema = z.string().regex(/^\d+(\.\d{1,3})?$/, 'Must be a non-negative number');
 /** Signed %, two places: −100 (free) … +1000. Negative = discount, positive = markup. */
+/** Inclusive calendar date, YYYY-MM-DD. */
+const dateTextSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be a date (YYYY-MM-DD)');
 const adjustTextSchema = z
   .string()
   .regex(/^-?\d+(\.\d{1,2})?$/, 'Must be a number')
   .refine((v) => Number(v) >= -100 && Number(v) <= 1000, 'Must be between -100 and 1000');
 
-/** One fixed price: a product (all its variants) or one variant, from a minimum quantity in base units. */
+/**
+ * One fixed price: a product (all its variants) or one variant, in one unit, from a minimum quantity in that unit
+ * (base units when no unit), optionally only between two dates (a temporary offer) — migration 0174, gap #92.
+ */
 export const priceListItemSchema = z.object({
   id: z.guid(),
   productId: z.guid(),
   /** Null = every variant of the product. */
   productVariantId: z.guid().nullable(),
+  /** Null = the base unit (a carton line then pays N × this price unless the carton has a price of its own). */
+  unitOfMeasureId: z.guid().nullable().default(null),
+  validFrom: dateTextSchema.nullable().default(null),
+  validTo: dateTextSchema.nullable().default(null),
   minQuantity: quantityTextSchema,
   /** Minor units, in the list's currency. */
   priceAmountMinorUnits: z.string().regex(/^\d+$/),
@@ -36,6 +45,9 @@ export const priceListSummarySchema = z.object({
    */
   adjustPercent: z.string(),
   isActive: z.boolean(),
+  /** Migration 0174: the list applies only between these dates (inclusive); null = open. */
+  validFrom: dateTextSchema.nullable().default(null),
+  validTo: dateTextSchema.nullable().default(null),
   notes: z.string().nullable(),
   itemCount: z.number().int(),
   customerCount: z.number().int(),
@@ -64,6 +76,9 @@ export type PriceListDto = z.infer<typeof priceListSchema>;
 export const savePriceListItemSchema = z.object({
   productId: z.guid(),
   productVariantId: z.guid().nullable().optional(),
+  unitOfMeasureId: z.guid().nullable().optional(),
+  validFrom: dateTextSchema.nullable().optional(),
+  validTo: dateTextSchema.nullable().optional(),
   minQuantity: quantityTextSchema.optional(),
   priceAmountMinorUnits: z.string().regex(/^\d+$/, 'amountMinorUnits must be a non-negative integer string'),
 });
@@ -75,6 +90,8 @@ export const savePriceListSchema = z.object({
   currency: currencySchema,
   adjustPercent: adjustTextSchema.optional(),
   isActive: z.boolean().optional(),
+  validFrom: dateTextSchema.nullable().optional(),
+  validTo: dateTextSchema.nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
   items: z.array(savePriceListItemSchema).max(20000),
   categoryRules: z.array(priceListCategoryRuleSchema).max(2000).optional(),

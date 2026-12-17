@@ -116,6 +116,49 @@ describe('SalePricingService (integration, real Postgres)', () => {
     expect(pricer(variants.get(ownPrice), cartonId, '1')).toBe('12960');
   });
 
+  it('gap #92: a carton price of its own, breaks in cartons, offers in force today, list dates; bad rows refused', async () => {
+    const { suffix, productId, plain, cartonId } = await seed();
+    const list = await lists.save(db, null, {
+      name: `Units ${suffix}`,
+      currency: 'EGP',
+      items: [
+        { productId, productVariantId: plain, minQuantity: '0', priceAmountMinorUnits: '900' },
+        { productId, productVariantId: plain, unitOfMeasureId: cartonId, minQuantity: '0', priceAmountMinorUnits: '9600' },
+        { productId, productVariantId: plain, unitOfMeasureId: cartonId, minQuantity: '10', priceAmountMinorUnits: '9000' },
+        // An offer in force now beats the regular piece price; an ended one doesn't.
+        { productId, productVariantId: plain, minQuantity: '0', priceAmountMinorUnits: '800', validFrom: '2000-01-01', validTo: '2999-12-31' },
+        { productId, productVariantId: plain, unitOfMeasureId: cartonId, minQuantity: '0', priceAmountMinorUnits: '1', validTo: '2001-01-01' },
+      ],
+    });
+    expect(list.items.find((i) => i.validTo === '2999-12-31')).toMatchObject({ validFrom: '2000-01-01', unitOfMeasureId: null });
+    const variants = await pricing.loadVariants(db, [plain]);
+    const { pricer } = await pricing.forCustomer(db, await customer(list.id));
+    expect(pricer(variants.get(plain), cartonId, '1')).toBe('9600');
+    expect(pricer(variants.get(plain), cartonId, '10')).toBe('9000');
+    expect(pricer(variants.get(plain), null, '1')).toBe('800');
+
+    // A list that starts later is not in force: the normal price.
+    const later = await lists.save(db, null, {
+      name: `Later ${suffix}`,
+      currency: 'EGP',
+      validFrom: '2999-01-01',
+      items: [{ productId, productVariantId: plain, minQuantity: '0', priceAmountMinorUnits: '1' }],
+    });
+    expect(later.validFrom).toBe('2999-01-01');
+    expect((await pricing.forCustomer(db, await customer(later.id))).pricer(variants.get(plain), null, '1')).toBe('1000');
+
+    const base = { productId, productVariantId: plain, minQuantity: '0', priceAmountMinorUnits: '700' };
+    await expect(
+      lists.save(db, null, { name: `Dup ${suffix}`, currency: 'EGP', items: [{ ...base, validFrom: '2030-01-01', validTo: '2030-01-31' }, { ...base, validFrom: '2030-01-15' }] }),
+    ).rejects.toMatchObject({ code: 'PRICE_LIST.DUPLICATE_ITEM' });
+    await expect(
+      lists.save(db, null, { name: `Unit ${suffix}`, currency: 'EGP', items: [{ ...base, unitOfMeasureId: randomUUID() }] }),
+    ).rejects.toMatchObject({ code: 'PRICE_LIST.UNIT_NOT_OF_PRODUCT' });
+    await expect(
+      lists.save(db, null, { name: `Dates ${suffix}`, currency: 'EGP', validFrom: '2030-02-01', validTo: '2030-01-01', items: [] }),
+    ).rejects.toMatchObject({ code: 'PRICE_LIST.INVALID_DATES' });
+  });
+
   it('loads only the asked variants, and an unknown customer is not found', async () => {
     const { plain } = await seed();
     expect([...(await pricing.loadVariants(db, [plain])).keys()]).toEqual([plain]);

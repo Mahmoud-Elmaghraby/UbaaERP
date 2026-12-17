@@ -1261,6 +1261,9 @@ export interface PriceListsTable {
   kind: Generated<'sale' | 'purchase'>;
   /** Migration 0122 — signed % on the normal price (− discount, + markup); replaces discount_percent. */
   adjust_percent: Generated<string>;
+  /** Migration 0174 — the list applies only between these dates (inclusive); NULL = open. */
+  valid_from: Generated<string | Date | null>;
+  valid_to: Generated<string | Date | null>;
 }
 
 /** Migration 0122 — a % per category inside a price list. */
@@ -1281,6 +1284,11 @@ export interface PriceListItemsTable {
   /** NUMERIC(18,3), base units — the break this price starts at. */
   min_quantity: Generated<string>;
   price_amount: string;
+  /** Migration 0174 — the unit this price is for (min_quantity then counts that unit); NULL = the base unit. */
+  unit_of_measure_id: Generated<string | null>;
+  /** Migration 0174 — a temporary offer's dates (inclusive); NULL = open. */
+  valid_from: Generated<string | Date | null>;
+  valid_to: Generated<string | Date | null>;
 }
 
 export interface ChannelSettlementsTable {

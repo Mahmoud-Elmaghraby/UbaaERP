@@ -351,6 +351,7 @@ export function PurchaseInvoiceCreatePage({ editing }: { editing?: PurchaseInvoi
     variants: variantMap,
     setLines: setDirectLines,
     kind: 'purchase',
+    date: invoiceDate,
   });
 
   useEffect(() => {

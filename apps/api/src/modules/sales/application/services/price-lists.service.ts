@@ -10,6 +10,7 @@ import {
   isPostgresUniqueViolation,
 } from '../../../../shared/errors/domain-errors';
 import { duplicateEntity, entityNotFound } from '../../../../shared/errors/entity-errors';
+import { localIsoDate } from '../../../../shared/time/local-date';
 
 /**
  * Price lists (wholesale, retail, distributors…) — plain CRUD (CLAUDE.md
@@ -38,10 +39,12 @@ export class PriceListsService {
     if (!row) throw entityNotFound('PRICE_LIST', id);
     const items = await db
       .selectFrom('price_list_items')
-      .select(['id', 'product_id', 'product_variant_id', 'min_quantity', 'price_amount'])
+      .select(['id', 'product_id', 'product_variant_id', 'unit_of_measure_id', 'valid_from', 'valid_to', 'min_quantity', 'price_amount'])
       .where('price_list_id', '=', id)
       .orderBy('product_id')
       .orderBy('product_variant_id')
+      .orderBy('unit_of_measure_id')
+      .orderBy('valid_from')
       .orderBy('min_quantity')
       .execute();
     const rules = await db
@@ -57,6 +60,9 @@ export class PriceListsService {
         id: item.id,
         productId: item.product_id,
         productVariantId: item.product_variant_id,
+        unitOfMeasureId: item.unit_of_measure_id,
+        validFrom: dateText(item.valid_from),
+        validTo: dateText(item.valid_to),
         minQuantity: trimDecimal(item.min_quantity),
         priceAmountMinorUnits: String(item.price_amount),
       })),
@@ -72,15 +78,21 @@ export class PriceListsService {
     const items = input.items.map((item) => ({
       productId: item.productId,
       productVariantId: item.productVariantId ?? null,
+      unitOfMeasureId: item.unitOfMeasureId ?? null,
+      validFrom: item.validFrom ?? null,
+      validTo: item.validTo ?? null,
       minQuantity: item.minQuantity ?? '0',
       price: item.priceAmountMinorUnits,
     }));
+    assertDateRange(input.validFrom, input.validTo);
+    for (const item of items) assertDateRange(item.validFrom, item.validTo);
     this.assertNoDuplicateItems(items);
     const rules = input.categoryRules ?? [];
     if (new Set(rules.map((r) => r.categoryId)).size !== rules.length) {
       throw new BusinessRuleError('The same category appears twice in the list.', { code: 'PRICE_LIST.DUPLICATE_CATEGORY' });
     }
     await this.assertVariantsBelongToProducts(db, items);
+    await this.assertUnitsBelongToProducts(db, items);
 
     const listId = id ?? randomUUID();
     const header = {
@@ -88,6 +100,8 @@ export class PriceListsService {
       currency: input.currency,
       adjust_percent: input.adjustPercent ?? '0',
       is_active: input.isActive ?? true,
+      valid_from: input.validFrom ?? null,
+      valid_to: input.validTo ?? null,
       notes: input.notes ?? null,
     };
     try {
@@ -121,6 +135,9 @@ export class PriceListsService {
                 price_list_id: listId,
                 product_id: item.productId,
                 product_variant_id: item.productVariantId,
+                unit_of_measure_id: item.unitOfMeasureId,
+                valid_from: item.validFrom,
+                valid_to: item.validTo,
                 min_quantity: item.minQuantity,
                 price_amount: item.price,
               })),
@@ -175,16 +192,47 @@ export class PriceListsService {
     return out;
   }
 
-  private assertNoDuplicateItems(items: { productId: string; productVariantId: string | null; minQuantity: string }[]) {
-    const seen = new Set<string>();
+  /**
+   * One price per (item, unit, quantity break) at any date: two rows of the same key may only differ by dates that
+   * don't overlap (a regular price and a dated offer may sit together: the offer wins while in force).
+   */
+  private assertNoDuplicateItems(
+    items: { productId: string; productVariantId: string | null; unitOfMeasureId: string | null; minQuantity: string; validFrom: string | null; validTo: string | null }[],
+  ) {
+    const byKey = new Map<string, { from: string; to: string; dated: boolean }[]>();
     for (const item of items) {
-      const key = `${item.productId}|${item.productVariantId ?? ''}|${Number(item.minQuantity)}`;
-      if (seen.has(key)) {
-        throw new BusinessRuleError('The same item and minimum quantity appear twice in the list.', {
+      const key = `${item.productId}|${item.productVariantId ?? ''}|${item.unitOfMeasureId ?? ''}|${Number(item.minQuantity)}`;
+      const dated = Boolean(item.validFrom || item.validTo);
+      const range = { from: item.validFrom ?? '0000-01-01', to: item.validTo ?? '9999-12-31', dated };
+      const others = byKey.get(key) ?? [];
+      // An undated row only clashes with another undated row; dated rows clash when their dates overlap.
+      if (others.some((o) => o.dated === dated && (!dated || (o.from <= range.to && range.from <= o.to)))) {
+        throw new BusinessRuleError('The same item, unit and minimum quantity appear twice in the list for the same dates.', {
           code: 'PRICE_LIST.DUPLICATE_ITEM',
         });
       }
-      seen.add(key);
+      others.push(range);
+      byKey.set(key, others);
+    }
+  }
+
+  /** A unit price must be in one of the product's own trading units. */
+  private async assertUnitsBelongToProducts(db: Kysely<TenantDatabase>, items: { productId: string; unitOfMeasureId: string | null }[]) {
+    const wanted = items.filter((item) => item.unitOfMeasureId);
+    if (wanted.length === 0) return;
+    const rows = await db
+      .selectFrom('product_units')
+      .select(['product_id', 'unit_of_measure_id'])
+      .where('product_id', 'in', [...new Set(wanted.map((item) => item.productId))])
+      .execute();
+    const known = new Set(rows.map((row) => `${row.product_id}|${row.unit_of_measure_id}`));
+    for (const item of wanted) {
+      if (!known.has(`${item.productId}|${item.unitOfMeasureId}`)) {
+        throw new BusinessRuleError('This unit is not one of the product\'s units.', {
+          code: 'PRICE_LIST.UNIT_NOT_OF_PRODUCT',
+          params: { productId: item.productId },
+        });
+      }
     }
   }
 
@@ -230,6 +278,8 @@ function toSummary(row: {
   currency: string;
   adjust_percent: string;
   is_active: boolean;
+  valid_from: string | Date | null;
+  valid_to: string | Date | null;
   notes: string | null;
   item_count: number;
   customer_count: number;
@@ -242,9 +292,23 @@ function toSummary(row: {
     currency: row.currency,
     adjustPercent: trimDecimal(row.adjust_percent),
     isActive: row.is_active,
+    validFrom: dateText(row.valid_from),
+    validTo: dateText(row.valid_to),
     notes: row.notes,
     itemCount: Number(row.item_count),
     customerCount: Number(row.customer_count),
     supplierCount: Number(row.supplier_count),
   };
+}
+
+/** A DATE column as YYYY-MM-DD (pg may hand it back as a local-midnight Date). */
+function dateText(value: string | Date | null): string | null {
+  if (value === null) return null;
+  return typeof value === 'string' ? value.slice(0, 10) : localIsoDate(value);
+}
+
+function assertDateRange(from: string | null | undefined, to: string | null | undefined): void {
+  if (from && to && to < from) {
+    throw new BusinessRuleError('The end date is before the start date.', { code: 'PRICE_LIST.INVALID_DATES' });
+  }
 }

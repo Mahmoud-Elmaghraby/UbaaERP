@@ -15,8 +15,13 @@
  *      the nearest parent with a rule);
  *   4. the list's general % on the normal price (− discount, + markup);
  *   5. the normal price.
- * Breaks and list prices are in base units; a line in a carton converts
- * through the unit's factor. Null = no price (leave it to the user).
+ * Steps 1–2 first look for a price given for the line's own unit (a carton at
+ * its own price, gap #92) — its breaks counted in that unit — then for the
+ * base-unit price, whose breaks are in base units and which a line in a
+ * carton converts through the unit's factor. Within each, a dated offer in
+ * force on the document's date wins over the undated price. A list whose own
+ * dates don't cover the document's date is ignored, as is an item whose dates
+ * don't. Null = no price (leave it to the user).
  */
 
 export interface PricingMoney {
@@ -44,6 +49,11 @@ export interface PricingVariant {
 export interface PricingListItem {
   productId: string;
   productVariantId: string | null;
+  /** The unit this price is for (gap #92); null / absent = the base unit. */
+  unitOfMeasureId?: string | null;
+  /** Inclusive YYYY-MM-DD; null / absent = open. */
+  validFrom?: string | null;
+  validTo?: string | null;
   /** Decimal text, base units. */
   minQuantity: string;
   priceAmountMinorUnits: string;
@@ -57,6 +67,14 @@ export interface PricingList {
   /** categoryId → signed % already resolved through the category tree. */
   categoryAdjust?: Record<string, string> | null;
   items: readonly PricingListItem[];
+  /** The whole list applies only between these dates (inclusive YYYY-MM-DD); null / absent = open. */
+  validFrom?: string | null;
+  validTo?: string | null;
+}
+
+export interface PricerOptions {
+  /** The document's date (YYYY-MM-DD) list and item dates are checked against; default today (local). */
+  date?: string | null;
 }
 
 export type PriceKind = 'sale' | 'purchase';
@@ -175,18 +193,39 @@ export function normalPriceMinor(
 interface ItemBreak {
   minQuantity: Decimal;
   priceMinor: string;
+  /** A dated offer: wins over the undated price at the same key. */
+  dated: boolean;
 }
 
-/** Breaks per key, highest first, so the first one the quantity reaches wins. */
-function indexItems(list: PricingList): Map<string, ItemBreak[]> {
+/** YYYY-MM-DD of today, local time. */
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** Inclusive YYYY-MM-DD range check; a missing end is open. */
+export function inDateRange(date: string, from: string | null | undefined, to: string | null | undefined): boolean {
+  return (!from || from.slice(0, 10) <= date) && (!to || date <= to.slice(0, 10));
+}
+
+/**
+ * Breaks per key — `<v|p>:<id>|<unit id or "">` — dated offers first, then highest break first, so the first one the
+ * quantity reaches wins. Items not in force on `date` are left out.
+ */
+function indexItems(list: PricingList, date: string): Map<string, ItemBreak[]> {
   const index = new Map<string, ItemBreak[]>();
   for (const item of list.items) {
-    const key = item.productVariantId ? `v:${item.productVariantId}` : `p:${item.productId}`;
+    if (!inDateRange(date, item.validFrom, item.validTo)) continue;
+    const key = `${item.productVariantId ? `v:${item.productVariantId}` : `p:${item.productId}`}|${item.unitOfMeasureId ?? ''}`;
     const breaks = index.get(key) ?? [];
-    breaks.push({ minQuantity: parseDecimal(item.minQuantity) ?? { value: 0n, scale: 0 }, priceMinor: item.priceAmountMinorUnits });
+    breaks.push({
+      minQuantity: parseDecimal(item.minQuantity) ?? { value: 0n, scale: 0 },
+      priceMinor: item.priceAmountMinorUnits,
+      dated: Boolean(item.validFrom || item.validTo),
+    });
     index.set(key, breaks);
   }
-  for (const breaks of index.values()) breaks.sort((a, b) => compare(b.minQuantity, a.minQuantity));
+  for (const breaks of index.values()) breaks.sort((a, b) => Number(b.dated) - Number(a.dated) || compare(b.minQuantity, a.minQuantity));
   return index;
 }
 
@@ -199,19 +238,31 @@ export function buildPricer(
   list: PricingList | null | undefined,
   currency: string,
   kind: PriceKind = 'sale',
+  options: PricerOptions = {},
 ): Pricer {
-  const active = list && list.isActive && (!currency || list.currency === currency) ? list : null;
+  const date = (options.date || todayIso()).slice(0, 10);
+  const active =
+    list && list.isActive && (!currency || list.currency === currency) && inDateRange(date, list.validFrom, list.validTo) ? list : null;
   if (!active) return (variant, unitId) => normalPriceMinor(variant, unitId, kind, currency);
 
-  const index = indexItems(active);
+  const index = indexItems(active, date);
   const general = adjustFactor(active.adjustPercent);
   const categoryFactors = new Map(Object.entries(active.categoryAdjust ?? {}).map(([id, pct]) => [id, adjustFactor(pct)]));
 
   return (variant, unitId, quantity) => {
     if (!variant) return null;
-    const unitFactor = factorDecimal(findPricingUnit(variant, unitId)?.factor);
-    const baseQuantity = times(lineQuantity(quantity), unitFactor);
-    for (const key of [`v:${variant.id}`, `p:${variant.productId}`]) {
+    const unit = findPricingUnit(variant, unitId);
+    const unitFactor = factorDecimal(unit?.factor);
+    const quantityInUnit = lineQuantity(quantity);
+    const baseQuantity = times(quantityInUnit, unitFactor);
+    // The line's own unit's price first (breaks in that unit), then the base-unit price (breaks in base units).
+    if (unit) {
+      for (const key of [`v:${variant.id}|${unit.unitOfMeasureId}`, `p:${variant.productId}|${unit.unitOfMeasureId}`]) {
+        const hit = index.get(key)?.find((entry) => compare(quantityInUnit, entry.minQuantity) >= 0);
+        if (hit) return hit.priceMinor;
+      }
+    }
+    for (const key of [`v:${variant.id}|`, `p:${variant.productId}|`]) {
       const hit = index.get(key)?.find((entry) => compare(baseQuantity, entry.minQuantity) >= 0);
       if (hit) return multiply(hit.priceMinor, unitFactor);
     }

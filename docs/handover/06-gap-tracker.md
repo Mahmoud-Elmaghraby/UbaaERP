@@ -8,14 +8,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 - **B:** the first 2 weeks after go-live (medium).
 - **C:** later (low).
 
-**Summary (2026-12-17, after #94, #93, #35, #90):**
+**Summary (2026-12-17, after #94, #93, #35, #90, #92):**
 
 | Status | Count |
 |---|---|
-| Done | 60 |
+| Done | 61 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 41 |
+| Open | 40 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -118,7 +118,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 89 | Sales | high | A | No bulk customer import | **done** |
 | 90 | Sales | med | B | No short-close for sales orders | **done** 2026-12-17 (0173): «قفل الباقي» `POST /sales-orders/:id/close {reason}` on a confirmed / partly delivered order with no draft delivery; the rest stops being reserved and owed (credit exposure), no more deliveries, invoicing bills only what was delivered (`sales-order-reservation.e2e-spec.ts`) |
 | 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | **done** with W1 (simulation, 2026-12-02): open orders and cheques in hand count, checked inside the posting transaction under a lock on the customer (confirmed 2026-12-17) |
-| 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | open |
+| 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | **done** 2026-12-17 (0174): a list price per trading unit (carton at its own price, its breaks counted in cartons), dated offers per row (win over the regular price while in force), list validity dates; checked against the document's date (shared pricer, web + API) (`pricer.spec.ts`, `sale-pricing.int-spec.ts`) |
 | 93 | Sales | med | B | No availability / reservation when taking orders | **done** 2026-12-17 (0173): the order's warehouse; confirmed orders reserve their undelivered rest (computed, not stored); setting `sales.stockReservationMode` allow / warn / block (default warn) checked on confirm through the sales limits, override `sales.override_limits`; the order form shows on hand / reserved / available per line (`sales-order-reservation.e2e-spec.ts`). Phase 2 not built: warnings when transfers, van loads or POS take reserved stock |
 | 94 | Sales | med | B | Receipt allocation ignores credit notes | **done** 2026-12-17, no migration: financial credit notes were already counted (0142); returns' credit notes now come off too, the same «outstanding» as the invoice register (`receipt-allocation-credits.e2e-spec.ts`) |
 | 95 | Sales | med | B | No collections per rep / rep scoping | open |

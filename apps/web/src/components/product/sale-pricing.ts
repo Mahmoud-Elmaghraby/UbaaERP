@@ -25,8 +25,10 @@ export function buildSalePricer(
   list: PriceListDto | null | undefined,
   currency: string,
   priceKind: 'sale' | 'purchase' = 'sale',
+  /** The document's date (YYYY-MM-DD): list and offer dates (gap #92); default today. */
+  date?: string | null,
 ): SalePricer {
-  const pricer = buildPricer(list, currency, priceKind);
+  const pricer = buildPricer(list, currency, priceKind, { date });
   return (variant, unitId, quantity) => {
     const minor = pricer(variant, unitId, quantity);
     return minor === null ? null : minorUnitsToDecimalString(minor);

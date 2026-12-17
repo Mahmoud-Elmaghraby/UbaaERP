@@ -204,3 +204,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0168 | Purchase expense accounts: a product category's account for its service items and a purchase invoice line's own account (accounting review A3) |
 | 0169 | Landed costs: the source freight / customs bill line, the void (date, reason, who), and the on-hand quantity per allocation when spread (accounting review A2) |
 | 0173 | Sales orders: the warehouse they are delivered from (reservation, gaps #93 / #35) and «close the rest» (`closed_at`, `closed_by_user_id`, `close_reason`, gap #90); partial index on open orders per warehouse |
+| 0174 | Price lists by unit and date (gap #92): `price_list_items.unit_of_measure_id`, `valid_from`, `valid_to`; `price_lists.valid_from`, `valid_to`; unique key now per unit and dates |

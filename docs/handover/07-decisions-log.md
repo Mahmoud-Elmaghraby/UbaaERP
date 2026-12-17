@@ -2,6 +2,12 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-12-17: Price lists by unit and by date (#92) — owner approved the design
+- **Decision:** a price list row may name a trading unit (carton, sack): a carton line takes that price as-is, its quantity breaks counted in cartons; without one it falls back to the base-unit price × the unit's factor, as before. Rows may carry dates (a temporary offer), which win over the undated price while in force; the whole list may carry validity dates too. Dates are checked against the document's date (an invoice's date; today for other documents).
+- **Where:** the shared pricer (`libs/shared-kernel/src/pricing/pricer.ts`), so the web, POS and the storefront / integration API price alike.
+- **Benchmark:** Odoo pricelist rules (min quantity, start / end date per rule, list validity period; price per unit or packaging only through add-ons); Zoho Inventory price lists (unit and volume pricing, no dates — an open request in their forum).
+- **Not in Excel:** the price list's Excel import / export still carries base-unit, undated rows only; unit prices and offers are edited on screen.
+
 ## 2026-12-17: Stock reservation on sales orders (#93 / #35) and «close the rest» (#90) — owner approved the design
 - **Decision:** a sales order names the warehouse it is delivered from (default: the branch's only active warehouse; the user can pick; deliveries default to it). A confirmed / partly delivered order that is not closed **reserves** its undelivered rest there: (ordered − confirmed deliveries) × unit factor, **computed on read, never stored**. Available = on hand at the sellable location (expired lots left out) − confirmed documents about to take it out − reserved.
 - **Rule:** setting `sales.stockReservationMode` allow / warn / block (default **warn**), checked on confirm through the existing sales limits; block refuses unless the user holds `sales.override_limits`, and refuses an order with no warehouse.

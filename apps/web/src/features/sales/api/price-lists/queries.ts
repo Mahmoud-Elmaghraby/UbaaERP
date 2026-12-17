@@ -32,11 +32,13 @@ export function useSalePricer(
   priceListId: string | null | undefined,
   currency: string,
   kind: PriceListKindDto = 'sale',
+  /** The document's date (YYYY-MM-DD); default today. */
+  date?: string | null,
 ): { pricer: SalePricer; ready: boolean } {
   const { data } = usePriceList(priceListId, kind);
   const list = priceListId ? data : null;
   const ready = !priceListId || data?.id === priceListId;
-  const pricer = useMemo(() => buildSalePricer(list, currency, PRICE_LIST_KINDS[kind].priceKind), [list, currency, kind]);
+  const pricer = useMemo(() => buildSalePricer(list, currency, PRICE_LIST_KINDS[kind].priceKind, date), [list, currency, kind, date]);
   return { pricer, ready };
 }
 
