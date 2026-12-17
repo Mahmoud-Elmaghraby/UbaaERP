@@ -25,6 +25,8 @@ export interface InvoiceRegisterFilters {
   toDate?: string;
   /** Only these orders' invoices. */
   salesOrderIds?: string[];
+  /** Only these invoices. */
+  invoiceIds?: string[];
   /** Invoices of this sales rep (migration 0110). */
   salesRepId?: string;
   /** Invoices on no rep. */
@@ -183,6 +185,7 @@ export class SalesRegisterService {
     if (filters.fromDate) where.push(sql<boolean>`COALESCE(si.invoice_date, si.created_at::date) >= ${filters.fromDate}::date`);
     if (filters.toDate) where.push(sql<boolean>`COALESCE(si.invoice_date, si.created_at::date) <= ${filters.toDate}::date`);
     if (filters.salesOrderIds) where.push(sql<boolean>`si.sales_order_id = ANY(${filters.salesOrderIds}::uuid[])`);
+    if (filters.invoiceIds) where.push(sql<boolean>`si.id = ANY(${filters.invoiceIds}::uuid[])`);
     if (filters.q) {
       const like = containsPattern(filters.q);
       where.push(sql<boolean>`(si.invoice_number ILIKE ${like} OR c.name ILIKE ${like})`);
@@ -240,6 +243,23 @@ export class SalesRegisterService {
   }
 
   /** The plain list (pickers, a customer's invoices, installment checks): newest first, at most 2,000. */
+  /**
+   * What returns' credit notes already took off each invoice (gap #94), in minor units: the register's «credited»
+   * without the financial credit notes, which the payment allocations already count as settled (migration 0142). A
+   * receipt can then never be allocated past what the customer still owes.
+   */
+  async returnCreditByInvoice(db: Kysely<TenantDatabase>, invoiceIds: string[]): Promise<Map<string, bigint>> {
+    const credited = new Map<string, bigint>();
+    if (invoiceIds.length === 0) return credited;
+    const rows = await sql<{ id: string; return_credit: string }>`
+      SELECT r.id, (r.credited::bigint - COALESCE((SELECT SUM(a.amount) FROM financial_credit_note_allocations a
+          JOIN financial_credit_notes n ON n.id = a.financial_credit_note_id
+          WHERE n.status = 'posted' AND a.sales_invoice_id = r.id), 0))::bigint::text AS return_credit
+      FROM (${this.registerSql({ invoiceIds })}) r`.execute(db);
+    for (const row of rows.rows) credited.set(row.id, BigInt(row.return_credit));
+    return credited;
+  }
+
   async invoices(db: Kysely<TenantDatabase>, filters: InvoiceRegisterFilters = {}): Promise<SalesInvoiceRegisterRowDto[]> {
     if (filters.salesOrderIds && filters.salesOrderIds.length === 0) return [];
     const rows = await sql<RegisterRow>`

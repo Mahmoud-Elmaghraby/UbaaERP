@@ -12,10 +12,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 
 | Status | Count |
 |---|---|
-| Done | 55 |
+| Done | 57 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 46 |
+| Open | 44 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -117,10 +117,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | **done** 0154: each sales return line is sellable / damaged / expired; damaged and expired goods go to the warehouse's «تالف ومنتهي» location (DAMAGED, auto-created, never sold from) or are written off on arrival (Dr the «تالف / هالك» / «منتهي الصلاحية» reason's account, else the default adjustment account / Cr Inventory); purchase returns can take goods from the damaged location |
 | 89 | Sales | high | A | No bulk customer import | **done** |
 | 90 | Sales | med | B | No short-close for sales orders | open |
-| 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | open |
+| 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | **done** with W1 (simulation, 2026-12-02): open orders and cheques in hand count, checked inside the posting transaction under a lock on the customer (confirmed 2026-12-17) |
 | 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | open |
 | 93 | Sales | med | B | No availability / reservation when taking orders | open |
-| 94 | Sales | med | B | Receipt allocation ignores credit notes | open |
+| 94 | Sales | med | B | Receipt allocation ignores credit notes | **done** 2026-12-17, no migration: financial credit notes were already counted (0142); returns' credit notes now come off too, the same «outstanding» as the invoice register (`receipt-allocation-credits.e2e-spec.ts`) |
 | 95 | Sales | med | B | No collections per rep / rep scoping | open |
 | 96 | Sales | low | C | Drafts not editable; orders list lacks filters / export | open |
 | 97 | Treasury/Branches | crit | A | POS drawer `from_treasury` pulls from any treasury, no approval | **done** 0155: change comes only from a treasury of the shift's branch, always with a supervisor's approval (logged as `cash_in`), and the approver must hold the withdraw right on it; the drawer offers same-branch sources and any-branch destinations |

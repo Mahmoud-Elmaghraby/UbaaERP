@@ -579,7 +579,7 @@ export const AR_MESSAGES: Record<string, string> = {
   'PAYMENT.INVOICE_CUSTOMER_MISMATCH': 'فاتورة البيع "{invoiceId}" لا تخص العميل "{customerId}".',
   'PAYMENT.INVOICE_CURRENCY_MISMATCH': 'عملة التخصيص "{requestedCurrency}" لا تطابق عملة فاتورة البيع "{invoiceCurrency}".',
   'PAYMENT.ALLOCATION_EXCEEDS_OUTSTANDING':
-    'لا يمكن تخصيص {requested} لفاتورة البيع — المتبقي المستحق {outstanding} فقط (الإجمالي {total}، تم سداد {alreadyPaid} سابقًا).',
+    'لا يمكن تخصيص {requested} لفاتورة البيع — المتبقي المستحق {outstanding} فقط (الإجمالي {total}، تم سداد {alreadyPaid} سابقًا، ومرتجعات {credited}).',
   'PAYMENT.CUSTOMER_OR_INVOICE_NOT_FOUND': 'العميل أو فاتورة البيع المحددة غير موجودة.',
   'PAYMENT.NO_NUMBERING_SEQUENCE':
     'لا يوجد تسلسل ترقيم مُعد للدفعات المستلمة بعد. يرجى إنشاء تسلسل لنوع المستند "payment_received" من الإعدادات ← تسلسلات الترقيم أولاً.',

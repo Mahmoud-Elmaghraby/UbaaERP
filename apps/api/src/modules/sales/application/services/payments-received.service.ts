@@ -41,6 +41,7 @@ import { OVERRIDE_LIMITS_PERMISSION } from './sales-limits.service';
 import { assertMappingsConfigured } from '../../../../shared/accounting-mappings/accounting-mapping-guard';
 import { TreasuryMovementRegistry } from '../../../../shared/treasury/treasury-movements';
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
+import { SalesRegisterService } from './sales-register.service';
 
 type AllocationInput = { salesInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
@@ -104,6 +105,7 @@ export class PaymentsReceivedService {
     private readonly outboxWriter: OutboxWriterService,
     private readonly appSettings: AppSettingsRepository,
     private readonly treasuryMovements: TreasuryMovementRegistry,
+    private readonly register: SalesRegisterService,
   ) {}
 
   list(db: Kysely<TenantDatabase>): Promise<PaymentReceived[]> {
@@ -198,6 +200,7 @@ export class PaymentsReceivedService {
 
     const invoiceIds = [...new Set(allocationInputs.map((a) => a.salesInvoiceId))];
     const alreadyAllocated = await this.allocations.sumAllocatedAmountBySalesInvoiceIds(db, invoiceIds);
+    const credited = await this.register.returnCreditByInvoice(db, invoiceIds);
 
     const requestedByInvoice = new Map<string, Money>();
     for (const allocation of allocationInputs) {
@@ -276,12 +279,16 @@ export class PaymentsReceivedService {
       }
 
       const alreadyPaid = alreadyAllocated[invoiceId] ?? Money.zero(invoiceTotal.currency);
-      const outstanding = invoiceTotal.subtract(alreadyPaid);
+      // Returns already took part of the invoice off (gap #94): only the rest is still owed. Financial credit notes
+      // are in alreadyPaid (migration 0142).
+      const creditedMoney = Money.fromMinorUnits(credited.get(invoiceId) ?? 0n, invoiceTotal.currency);
+      const remaining = invoiceTotal.subtract(alreadyPaid).subtract(creditedMoney);
+      const outstanding = remaining.isNegative() ? Money.zero(invoiceTotal.currency) : remaining;
       if (requested.greaterThan(outstanding)) {
         throw new BusinessRuleError(
           `Cannot allocate ${requested.toDecimalString()} to sales invoice "${invoiceId}" — only ` +
             `${outstanding.toDecimalString()} is still outstanding (total ${invoiceTotal.toDecimalString()}, ` +
-            `already paid ${alreadyPaid.toDecimalString()}).`,
+            `already paid ${alreadyPaid.toDecimalString()}, credited ${creditedMoney.toDecimalString()}).`,
           {
             code: 'PAYMENT.ALLOCATION_EXCEEDS_OUTSTANDING',
             params: {
@@ -289,6 +296,7 @@ export class PaymentsReceivedService {
               outstanding: outstanding.toDecimalString(),
               total: invoiceTotal.toDecimalString(),
               alreadyPaid: alreadyPaid.toDecimalString(),
+              credited: creditedMoney.toDecimalString(),
             },
           },
         );
