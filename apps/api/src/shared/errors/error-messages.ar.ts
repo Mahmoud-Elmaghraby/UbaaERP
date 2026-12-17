@@ -734,6 +734,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'FIXED_ASSET.PROCEEDS_ACCOUNT_REQUIRED': 'اختار الحساب اللي استلمت فيه قيمة البيع.',
   'BANK_STATEMENT.LINE_MISMATCH': 'سطر القيد ده مش حركة مرحّلة على حساب البنك ده.',
   'BANK_STATEMENT.ALREADY_MATCHED': 'السطر ده متطابق بالفعل — فك المطابقة الأول.',
+  'PAYMENT.COLLECTOR_INVALID': 'المحصّل لازم يكون مندوب موجود ومش موقوف.',
+  'PAYMENT.COLLECTOR_CANCELLED': 'السند ده ملغي، مينفعش تغيّر المحصّل بتاعه.',
   'CHEQUE.DETAILS_REQUIRED': 'الدفع بشيك محتاج رقم الشيك وتاريخ استحقاقه.',
   'CHEQUE.NOT_IN_HAND': 'الشيك "{number}" مش في الخزنة (حالته: {status}) — مينفعش يتحصّل أو يرتد أو يتظهّر.',
   'CHEQUE.ENDORSE_AMOUNT_MISMATCH': 'الشيك "{number}" بيتظهّر بقيمته كاملة — خلّي مبلغ السداد نفس قيمة الشيك.',

@@ -1374,6 +1374,8 @@ export interface PaymentsReceivedTable {
   void_reason: Generated<string | null>;
   voided_at: Generated<Date | null>;
   voided_by: Generated<string | null>;
+  /** Migration 0175 — the rep who collected it (gap #95); NULL = nobody. */
+  collected_by_rep_id: Generated<string | null>;
 }
 
 /** Migration 0111 — installment schedule (التقسيط) of a sales invoice. */

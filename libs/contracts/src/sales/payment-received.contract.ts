@@ -54,6 +54,10 @@ export const paymentReceivedSchema = z.object({
   posSessionId: z.guid().nullable(),
   /** Bank account a non-cash receipt was deposited to (null = cash, or the default bank account). */
   treasuryId: z.guid().nullable(),
+  /** Migration 0175 (gap #95): the rep who collected the money; null = nobody. */
+  collectedByRepId: z.guid().nullable().default(null),
+  /** The collector's name (on a single receipt; absent elsewhere). */
+  collectedByRepName: z.string().nullable().optional(),
   /** Cheque receipts (payment method 'check'); null otherwise. */
   cheque: z
     .object({
@@ -102,6 +106,8 @@ export const createPaymentReceivedSchema = z.object({
   referenceNumber: z.string().nullable().optional(),
   allocations: z.array(createReceiptAllocationSchema).optional(),
   treasuryId: z.guid().nullable().optional(),
+  /** Gap #95: who collected it — omitted = the user's own rep, else the customer's rep; null = nobody. */
+  collectedByRepId: z.guid().nullable().optional(),
   /** Required when paymentMethod is 'check'. */
   cheque: z
     .object({ number: z.string().trim().min(1).max(60), bank: z.string().trim().max(120).nullable().optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
@@ -116,6 +122,10 @@ export const allocatePaymentReceivedSchema = z.object({
   allocations: z.array(createPaymentAllocationSchema).min(1),
 });
 export type AllocatePaymentReceivedDto = z.infer<typeof allocatePaymentReceivedSchema>;
+
+/** Gap #95: change who collected a receipt (null = nobody). */
+export const setPaymentCollectorSchema = z.object({ salesRepId: z.guid().nullable() });
+export type SetPaymentCollectorDto = z.infer<typeof setPaymentCollectorSchema>;
 
 /**
  * A row of the receipts register: a payment with its customer name and how
@@ -139,6 +149,9 @@ export const paymentReceivedRegisterRowSchema = z.object({
   allocatedMinorUnits: z.string(),
   unallocatedMinorUnits: z.string(),
   allocatedToInvoiceMinorUnits: z.string().nullable(),
+  /** Migration 0175 (gap #95): who collected it. */
+  collectedByRepId: z.guid().nullable().default(null),
+  collectedByRepName: z.string().nullable().default(null),
   createdAt: z.coerce.date(),
 });
 export type PaymentReceivedRegisterRowDto = z.infer<typeof paymentReceivedRegisterRowSchema>;

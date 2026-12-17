@@ -42,6 +42,7 @@ import { assertMappingsConfigured } from '../../../../shared/accounting-mappings
 import { TreasuryMovementRegistry } from '../../../../shared/treasury/treasury-movements';
 import { toIsoDay } from '../../../../shared/time/document-date-guard';
 import { SalesRegisterService } from './sales-register.service';
+import { currentRepId } from '../../../../shared/sales-scope/sales-scope';
 
 type AllocationInput = { salesInvoiceId: string; allocatedAmount: Money; settlementDiscount?: Money };
 
@@ -337,6 +338,11 @@ export class PaymentsReceivedService {
           branchId: input.posSessionId ? await resolveBranchId(db, { posSessionId: input.posSessionId }) : null,
         });
 
+    const collectedByRepId =
+      input.collectedByRepId === undefined
+        ? ((input.actorUserId ? await currentRepId(db, input.actorUserId) : null) ?? customer.salesRepId ?? null)
+        : await assertCollector(db, input.collectedByRepId);
+
     try {
       return await withTransaction(db, async (trx) => {
         const allocated = await this.numberingSequences.allocateNext(trx, 'payment_received', null);
@@ -353,6 +359,7 @@ export class PaymentsReceivedService {
           customFields: input.customFields ?? {},
           posSessionId: input.posSessionId ?? null,
           treasuryId,
+          collectedByRepId,
           cheque: isCheque && input.cheque ? { number: input.cheque.number.trim(), bank: input.cheque.bank ?? null, dueDate: input.cheque.dueDate } : null,
         });
 
@@ -640,6 +647,18 @@ export class PaymentsReceivedService {
     });
   }
 
+  /** Gap #95: who collected the money (null = nobody); any status but cancelled. */
+  async setCollector(db: Kysely<TenantDatabase>, id: string, repId: string | null): Promise<{ before: PaymentReceived; after: PaymentReceived }> {
+    const before = await this.payments.findById(db, id);
+    if (!before) throw entityNotFound('PAYMENT', id);
+    if (before.status === 'cancelled') {
+      throw new BusinessRuleError('A cancelled receipt cannot change its collector.', { code: 'PAYMENT.COLLECTOR_CANCELLED' });
+    }
+    const after = await this.payments.setCollector(db, id, await assertCollector(db, repId));
+    if (!after) throw entityNotFound('PAYMENT', id);
+    return { before, after };
+  }
+
   async cancel(db: Kysely<TenantDatabase>, id: string): Promise<PaymentReceived> {
     const existing = await this.payments.findById(db, id);
     if (!existing) throw entityNotFound('PAYMENT', id);
@@ -666,6 +685,16 @@ export class PaymentsReceivedService {
     }
     await this.payments.delete(db, id);
   }
+}
+
+/** Gap #95: a chosen collector must be an existing, active sales rep; null = nobody. */
+async function assertCollector(db: Kysely<TenantDatabase>, repId: string | null): Promise<string | null> {
+  if (repId === null) return null;
+  const rep = await db.selectFrom('sales_reps').select('is_active').where('id', '=', repId).executeTakeFirst();
+  if (!rep?.is_active) {
+    throw new BusinessRuleError('The collector must be an existing, active sales rep.', { code: 'PAYMENT.COLLECTOR_INVALID' });
+  }
+  return repId;
 }
 
 /** Company currency (tenant settings), read-only. */

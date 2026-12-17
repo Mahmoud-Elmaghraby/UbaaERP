@@ -8,14 +8,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 - **B:** the first 2 weeks after go-live (medium).
 - **C:** later (low).
 
-**Summary (2026-12-17, after #94, #93, #35, #90, #92):**
+**Summary (2026-12-17, after #94, #93, #35, #90, #92, #95):**
 
 | Status | Count |
 |---|---|
-| Done | 61 |
+| Done | 62 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 40 |
+| Open | 39 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -121,7 +121,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | **done** 2026-12-17 (0174): a list price per trading unit (carton at its own price, its breaks counted in cartons), dated offers per row (win over the regular price while in force), list validity dates; checked against the document's date (shared pricer, web + API) (`pricer.spec.ts`, `sale-pricing.int-spec.ts`) |
 | 93 | Sales | med | B | No availability / reservation when taking orders | **done** 2026-12-17 (0173): the order's warehouse; confirmed orders reserve their undelivered rest (computed, not stored); setting `sales.stockReservationMode` allow / warn / block (default warn) checked on confirm through the sales limits, override `sales.override_limits`; the order form shows on hand / reserved / available per line (`sales-order-reservation.e2e-spec.ts`). Phase 2 not built: warnings when transfers, van loads or POS take reserved stock |
 | 94 | Sales | med | B | Receipt allocation ignores credit notes | **done** 2026-12-17, no migration: financial credit notes were already counted (0142); returns' credit notes now come off too, the same «outstanding» as the invoice register (`receipt-allocation-credits.e2e-spec.ts`) |
-| 95 | Sales | med | B | No collections per rep / rep scoping | open |
+| 95 | Sales | med | B | No collections per rep / rep scoping | **done** 2026-12-17 (0175): each receipt records who collected it (default: the recording user's rep, else the customer's rep; a rep limited to own records is always the collector; the accountant changes it, audited); a rep also sees receipts they collected for another rep's customer; collector filter and column on the receipts list; «تحصيلات المناديب» report by method and allocated / unallocated, drill-down to the list; commission stays with the seller (`receipt-collector.e2e-spec.ts`, `sales-scope.int-spec.ts`) |
 | 96 | Sales | low | C | Drafts not editable; orders list lacks filters / export | open |
 | 97 | Treasury/Branches | crit | A | POS drawer `from_treasury` pulls from any treasury, no approval | **done** 0155: change comes only from a treasury of the shift's branch, always with a supervisor's approval (logged as `cash_in`), and the approver must hold the withdraw right on it; the drawer offers same-branch sources and any-branch destinations |
 | 98 | Treasury | high | A | Vouchers not date-guarded | **done** |

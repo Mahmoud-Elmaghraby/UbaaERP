@@ -31,6 +31,7 @@ function toDomain(row: Selectable<PaymentsReceivedTable>): PaymentReceived {
     customFields: (row.custom_fields ?? {}) as Record<string, unknown>,
     posSessionId: row.pos_session_id,
     treasuryId: row.treasury_id,
+    collectedByRepId: row.collected_by_rep_id ?? null,
     cheque:
       row.payment_method === 'check'
         ? {
@@ -90,6 +91,7 @@ export class KyselyPaymentReceivedRepository implements PaymentReceivedRepositor
         custom_fields: JSON.stringify(input.customFields ?? {}),
         pos_session_id: input.posSessionId,
         treasury_id: input.treasuryId,
+        collected_by_rep_id: input.collectedByRepId,
         cheque_number: input.cheque?.number ?? null,
         cheque_bank: input.cheque?.bank ?? null,
         cheque_due_date: input.cheque?.dueDate ?? null,
@@ -97,6 +99,16 @@ export class KyselyPaymentReceivedRepository implements PaymentReceivedRepositor
       .returningAll()
       .executeTakeFirstOrThrow();
     return toDomain(row);
+  }
+
+  async setCollector(db: Kysely<TenantDatabase>, id: string, repId: string | null): Promise<PaymentReceived | null> {
+    const row = await db
+      .updateTable('payments_received')
+      .set({ collected_by_rep_id: repId, updated_at: new Date() })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toDomain(row) : null;
   }
 
   async updateStatus(

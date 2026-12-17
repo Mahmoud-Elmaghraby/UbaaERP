@@ -173,6 +173,11 @@ const SalesAnalysisPage = lazy(() =>
     default: m.SalesAnalysisPage,
   })),
 );
+const CollectionsReportPage = lazy(() =>
+  import("./components/sales-reps").then((m) => ({
+    default: m.CollectionsReportPage,
+  })),
+);
 const CommissionSheetsPage = lazy(() =>
   import("./components/sales-reps").then((m) => ({
     default: m.CommissionSheetsPage,
@@ -231,6 +236,7 @@ export const salesRoutes: RouteObject[] = [
       { path: "commissions/setup", element: <CommissionSetupPage /> },
       { path: "commissions/:id", element: <CommissionSheetPage /> },
       { path: "reports/analysis", element: <SalesAnalysisPage /> },
+      { path: "reports/collections", element: <CollectionsReportPage /> },
       { path: "installments-due", element: <InstallmentsDuePage /> },
       { path: "settlements", element: <SettlementsPage /> },
       { path: "settlements/:id", element: <SettlementEditorPage /> },

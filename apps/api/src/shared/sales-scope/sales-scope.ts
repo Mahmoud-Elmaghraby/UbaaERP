@@ -12,7 +12,7 @@ import { SALES_PERMISSIONS as S } from '../auth/trade-permissions';
  *  - customers whose rep is theirs;
  *  - quotations, orders, invoices whose rep is theirs, or whose customer is theirs (collection
  *    follows the customer when a customer moves to another rep);
- *  - receipts, cheques, refunds, credit notes of their customers;
+ *  - receipts, cheques, refunds, credit notes of their customers, and receipts they collected (gap #95);
  *  - deliveries and returns of their orders.
  * A limited user with no linked rep owns nothing. An Owner is never limited.
  *
@@ -86,7 +86,11 @@ const OWNERSHIP: Record<OwnedTable, { from: string; owned: string }> = {
     from: 'sales_invoices d JOIN sales_orders o ON o.id = d.sales_order_id JOIN customers c ON c.id = o.customer_id',
     owned: '(d.sales_rep_id = $rep OR c.sales_rep_id = $rep)',
   },
-  payments_received: { from: 'payments_received d JOIN customers c ON c.id = d.customer_id', owned: 'c.sales_rep_id = $rep' },
+  // Gap #95: also the receipts the rep collected for another rep's customer.
+  payments_received: {
+    from: 'payments_received d JOIN customers c ON c.id = d.customer_id',
+    owned: '(d.collected_by_rep_id = $rep OR c.sales_rep_id = $rep)',
+  },
   sales_credit_notes: { from: 'sales_credit_notes d JOIN customers c ON c.id = d.customer_id', owned: 'c.sales_rep_id = $rep' },
   customer_refunds: { from: 'customer_refunds d JOIN customers c ON c.id = d.customer_id', owned: 'c.sales_rep_id = $rep' },
   financial_credit_notes: { from: 'financial_credit_notes d JOIN customers c ON c.id = d.customer_id', owned: 'c.sales_rep_id = $rep' },

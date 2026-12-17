@@ -22,6 +22,8 @@ export interface CreatePaymentReceivedRow {
   customFields: Record<string, unknown>;
   posSessionId: string | null;
   treasuryId: string | null;
+  /** Migration 0175 (gap #95). */
+  collectedByRepId: string | null;
   cheque?: { number: string; bank?: string | null; dueDate: string } | null;
 }
 
@@ -30,6 +32,8 @@ export interface PaymentReceivedRepository {
   listByCustomerId(db: Kysely<TenantDatabase>, customerId: string): Promise<PaymentReceived[]>;
   findById(db: Kysely<TenantDatabase>, id: string): Promise<PaymentReceived | null>;
   create(db: Kysely<TenantDatabase>, input: CreatePaymentReceivedRow): Promise<PaymentReceived>;
+  /** Gap #95: who collected it; null when the receipt doesn't exist. */
+  setCollector(db: Kysely<TenantDatabase>, id: string, repId: string | null): Promise<PaymentReceived | null>;
   updateStatus(
     db: Kysely<TenantDatabase>,
     id: string,

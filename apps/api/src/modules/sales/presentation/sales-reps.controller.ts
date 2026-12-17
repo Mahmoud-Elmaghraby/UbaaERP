@@ -1,5 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
+  collectionsReportQuerySchema,
+  type CollectionsReportDto,
+  type CollectionsReportQueryDto,
   salesAnalysisQuerySchema,
   saveSalesRepSchema,
   type SalesAnalysisQueryDto,
@@ -16,6 +19,10 @@ import { SALES_PERMISSIONS as S } from '../../../shared/auth/trade-permissions';
 import { ZodValidationPipe } from '../../../shared/validation/zod-validation.pipe';
 import { SalesRepsService } from '../application/services/sales-reps.service';
 import { SalesAnalysisService } from '../application/services/sales-analysis.service';
+import { CollectionsReportService } from '../application/services/collections-report.service';
+import { CurrentUser } from '../../../shared/auth/current-user.decorator';
+import type { JwtAccessPayload } from '../../../shared/auth/jwt-payload.type';
+import { salesScopeOf } from '../../../shared/sales-scope/sales-scope';
 import { PlanFeatureGuard } from '../../../shared/auth/plan-feature.guard';
 import { RequireFeature } from '../../../shared/auth/require-feature.decorator';
 import { FEATURE_KEYS } from '../../../shared/plans/feature-catalog';
@@ -29,6 +36,7 @@ export class SalesRepsController {
   constructor(
     private readonly reps: SalesRepsService,
     private readonly analysis: SalesAnalysisService,
+    private readonly collections: CollectionsReportService,
     private readonly connections: TenantConnectionManager,
   ) {}
 
@@ -82,5 +90,18 @@ export class SalesRepsController {
     @Query(new ZodValidationPipe(salesAnalysisQuerySchema)) query: SalesAnalysisQueryDto,
   ): Promise<SalesAnalysisReportDto> {
     return this.analysis.report(this.connections.getClient(schema), query);
+  }
+
+  /** Collections per rep (gap #95): a rep limited to their own records sees only their own row. */
+  @Get('sales-reports/collections')
+  @RequireFeature(FEATURE_KEYS.SALES_REPS)
+  @RequirePermissions(S.reportsView)
+  collectionsReport(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Query(new ZodValidationPipe(collectionsReportQuerySchema)) query: CollectionsReportQueryDto,
+  ): Promise<CollectionsReportDto> {
+    const scope = salesScopeOf(user);
+    return this.collections.report(this.connections.getClient(schema), query, scope ? scope.repId : undefined);
   }
 }

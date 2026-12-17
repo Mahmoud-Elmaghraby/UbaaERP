@@ -8,7 +8,7 @@ import type {
   VoidPaymentDto,
 } from '@erp-platform/contracts';
 
-import { apiDelete, apiGet, apiPost } from '../../../../lib/api-client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../../../../lib/api-client';
 
 const LIST_KEY = ['payments-received'];
 
@@ -135,5 +135,19 @@ export function useDeletePaymentReceived() {
   return useMutation({
     mutationFn: (id: string) => apiDelete<void>(`/payments-received/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST_KEY }),
+  });
+}
+
+/** Gap #95: change who collected a receipt (null = nobody). */
+export function useSetPaymentCollector() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, salesRepId }: { id: string; salesRepId: string | null }) =>
+      apiPatch<PaymentReceivedDto>(`/payments-received/${id}/collector`, { salesRepId }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: ['payments-received', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['sales-reports', 'collections'] });
+    },
   });
 }

@@ -73,11 +73,13 @@ const ORDER_BY: Record<NonNullable<InvoiceRegisterFilters['sort']>, string> = {
 const PAYMENT_LIST: DocumentListSpec = {
   from: `payments_received d JOIN customers c ON c.id = d.customer_id
     LEFT JOIN LATERAL (SELECT COALESCE(SUM(pa.allocated_amount_amount), 0) AS allocated
-                       FROM payment_allocations pa WHERE pa.payment_received_id = d.id) al ON TRUE`,
-  extraColumns: 'c.name AS customer_name, al.allocated::text AS allocated',
+                       FROM payment_allocations pa WHERE pa.payment_received_id = d.id) al ON TRUE
+    LEFT JOIN sales_reps cr ON cr.id = d.collected_by_rep_id`,
+  extraColumns: 'c.name AS customer_name, al.allocated::text AS allocated, cr.name AS collector_name',
   dateExpr: 'COALESCE(d.payment_date, d.created_at::date)',
   branchColumn: 'd.branch_id',
-  docRepColumn: null,
+  // Gap #95: a rep also sees what they collected for another rep's customer.
+  docRepColumn: 'd.collected_by_rep_id',
   customerRepColumn: 'c.sales_rep_id',
   partyColumn: 'd.customer_id',
   searchColumns: ['d.payment_number', 'd.reference_number', 'd.cheque_number', 'c.name'],
@@ -128,6 +130,8 @@ type PaymentRow = {
   amount_amount: string;
   amount_currency: string;
   allocated: string | null;
+  collected_by_rep_id: string | null;
+  collector_name: string | null;
   created_at: Date;
 };
 
@@ -149,6 +153,8 @@ function toPaymentRow(row: PaymentRow, allocatedToInvoice: bigint | null): Payme
     allocatedMinorUnits: allocated.toString(),
     unallocatedMinorUnits: (amount - allocated).toString(),
     allocatedToInvoiceMinorUnits: allocatedToInvoice === null ? null : allocatedToInvoice.toString(),
+    collectedByRepId: row.collected_by_rep_id ?? null,
+    collectedByRepName: row.collector_name ?? null,
     createdAt: row.created_at,
   };
 }
@@ -356,7 +362,10 @@ export class SalesRegisterService {
     let query = db
       .selectFrom('payments_received as p')
       .innerJoin('customers as c', 'c.id', 'p.customer_id')
+      .leftJoin('sales_reps as cr', 'cr.id', 'p.collected_by_rep_id')
       .select([
+        'p.collected_by_rep_id',
+        'cr.name as collector_name',
         'p.id',
         'p.branch_id',
         'p.payment_number',
@@ -413,7 +422,18 @@ export class SalesRegisterService {
     filters: DocumentPageFilters,
     scope: ListScope,
     page: { limit: number; offset: number },
+    /** Gap #95: only this collector's receipts; 'none' = receipts with no collector. */
+    collectorId?: string,
   ): Promise<DocumentPageDto<PaymentReceivedRegisterRowDto>> {
+    if (collectorId) {
+      filters = {
+        ...filters,
+        narrow: [
+          ...(filters.narrow ?? []),
+          collectorId === 'none' ? sql<boolean>`d.collected_by_rep_id IS NULL` : sql<boolean>`d.collected_by_rep_id = ${collectorId}::uuid`,
+        ],
+      };
+    }
     const unallocated = filters.status === 'unallocated';
     const result = await pageDocuments<PaymentRow>(
       db,

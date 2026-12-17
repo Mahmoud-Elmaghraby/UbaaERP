@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SalesAnalysisQueryDto, SalesAnalysisReportDto, SalesRepDto, SaveSalesRepDto } from '@erp-platform/contracts';
+import type {
+  CollectionsReportDto,
+  CollectionsReportQueryDto,
+  SalesAnalysisQueryDto,
+  SalesAnalysisReportDto,
+  SalesRepDto,
+  SaveSalesRepDto,
+} from '@erp-platform/contracts';
 
 import { apiDelete, apiGet, apiPost, apiPut } from '../../../../lib/api-client';
 
@@ -34,6 +41,17 @@ export function useSalesAnalysis(query: SalesAnalysisQueryDto, enabled = true) {
   return useQuery({
     queryKey: ['sales-reports', 'analysis', query],
     queryFn: () => apiGet<SalesAnalysisReportDto>(`/sales-reports/analysis?${params.toString()}`),
+    enabled,
+  });
+}
+
+/** Collections per rep (gap #95). */
+export function useCollectionsReport(query: CollectionsReportQueryDto, enabled = true) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
+  return useQuery({
+    queryKey: ['sales-reports', 'collections', query],
+    queryFn: () => apiGet<CollectionsReportDto>(`/sales-reports/collections?${params.toString()}`),
     enabled,
   });
 }

@@ -17,6 +17,7 @@ import {
   FormLabel,
   FormMessage,
   Input,
+  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -59,6 +60,8 @@ import { toOpenInvoiceRows } from './open-invoices-allocation';
 import { PAYMENTS_RECEIVED_PATH } from './payment-received-status';
 import { usePaymentReceivedActions } from './use-payment-received-actions';
 import { FEATURE_KEYS } from '../../../../lib/feature-keys';
+import { WhenFeature } from '../../../../components/feature/when-feature';
+import { SalesRepSelect } from '../sales-reps/sales-rep-select';
 
 const PAYMENT_RECEIVED_ENTITY_TYPE = 'payment_received';
 const PAYMENT_METHODS = paymentMethodSchema.options;
@@ -102,6 +105,8 @@ function PaymentReceivedEditor() {
   const createPayment = useCreatePaymentReceived();
   const actions = usePaymentReceivedActions();
   const [treasuryId, setTreasuryId] = useState<string | null>(null);
+  // Gap #95: undefined until picked = the server's default (the user's own rep, else the customer's).
+  const [collector, setCollector] = useState<string | null | undefined>(undefined);
   const [cheque, setCheque] = useState<ChequeDraft>(EMPTY_CHEQUE_DRAFT);
   const [chequeErrors, setChequeErrors] = useState<ChequeDraftErrors>({});
   const [drafts, setDrafts] = useState<AllocationDrafts>({});
@@ -207,6 +212,7 @@ function PaymentReceivedEditor() {
         paymentDate: values.paymentDate || undefined,
         referenceNumber: values.referenceNumber?.trim() || undefined,
         treasuryId: chequePayload ? null : treasuryId,
+        ...(collector !== undefined ? { collectedByRepId: collector } : {}),
         cheque: chequePayload,
         notes: values.notes?.trim() || undefined,
         customFields: values.customFields,
@@ -377,6 +383,17 @@ function PaymentReceivedEditor() {
                   ) : (
                     <TreasurySelect value={treasuryId} onChange={setTreasuryId} currency={currency} paymentMethod={paymentMethod} />
                   )}
+                  <WhenFeature feature={FEATURE_KEYS.SALES_REPS}>
+                    <div className="space-y-2">
+                      <Label htmlFor="payment-collector">{t('sales.paymentsReceived.collector')}</Label>
+                      <SalesRepSelect
+                        id="payment-collector"
+                        value={collector === undefined ? (customer?.salesRepId ?? null) : collector}
+                        onChange={setCollector}
+                      />
+                      <p className="text-xs text-muted-foreground">{t('sales.paymentsReceived.collectorHint')}</p>
+                    </div>
+                  </WhenFeature>
                   <FormField
                     control={form.control}
                     name="referenceNumber"

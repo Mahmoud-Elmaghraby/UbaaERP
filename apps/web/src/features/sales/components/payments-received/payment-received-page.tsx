@@ -14,12 +14,15 @@ import {
   TableHeader,
   TableRow,
   toast,
+  useHasFeature,
 } from '@erp-platform/ui';
 import { Ban, CheckCircle2, FileQuestion, Landmark, Undo2 } from 'lucide-react';
 
 import { useTreasuryLookup } from '../../../treasury/api/queries';
 import { useCustomer } from '../../api/customers/queries';
-import { useAllocatePaymentReceived, usePaymentReceived, useVoidPaymentReceived } from '../../api/payments-received/queries';
+import { useAllocatePaymentReceived, usePaymentReceived, useSetPaymentCollector, useVoidPaymentReceived } from '../../api/payments-received/queries';
+import { SalesRepSelect } from '../sales-reps/sales-rep-select';
+import { FEATURE_KEYS } from '../../../../lib/feature-keys';
 import { useSalesInvoiceRegister } from '../../api/sales-invoices/queries';
 import { ApiError } from '../../../../lib/api-client';
 import { formatDate } from '../../../../lib/format-date';
@@ -64,6 +67,7 @@ export function PaymentReceivedPage() {
   const branchInfo = useBranchInfo(payment?.branchId);
   const { data: customer } = useCustomer(payment?.customerId);
   const { data: treasuries } = useTreasuryLookup();
+  const repsEnabled = useHasFeature(FEATURE_KEYS.SALES_REPS);
   const { data: customerInvoices } = useSalesInvoiceRegister(
     { customerId: payment?.customerId },
     Boolean(payment?.customerId),
@@ -285,6 +289,9 @@ export function PaymentReceivedPage() {
                     value: t(`sales.paymentsReceived.paymentMethodValue.${payment.paymentMethod}`),
                   },
                   ...(payment.treasuryId ? [{ label: t('treasury.select.label'), value: treasuryName ?? '—' }] : []),
+                  ...(repsEnabled
+                    ? [{ label: t('sales.paymentsReceived.collector'), value: <CollectorValue paymentId={payment.id} status={payment.status} repId={payment.collectedByRepId} name={payment.collectedByRepName ?? null} /> }]
+                    : []),
                   ...(payment.referenceNumber
                     ? [
                         {
@@ -459,5 +466,42 @@ export function PaymentReceivedPage() {
       />
       {chequeActions.dialog}
     </div>
+  );
+}
+
+/** Gap #95: who collected the money, with a «change» action (not on a cancelled receipt). */
+function CollectorValue({ paymentId, status, repId, name }: { paymentId: string; status: string; repId: string | null; name: string | null }) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const setCollector = useSetPaymentCollector();
+  if (editing) {
+    return (
+      <SalesRepSelect
+        className="h-8"
+        value={repId}
+        disabled={setCollector.isPending}
+        onChange={async (next) => {
+          try {
+            await setCollector.mutateAsync({ id: paymentId, salesRepId: next });
+            toast.success(t('sales.paymentsReceived.collectorChanged'));
+            setEditing(false);
+          } catch (err) {
+            toast.error(err instanceof ApiError ? err.message : t('common.error'));
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <span className="flex items-center gap-2">
+      <span>{name ?? t('sales.paymentsReceived.noCollector')}</span>
+      {status !== 'cancelled' ? (
+        <Can permission={SALES.paymentsPost}>
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setEditing(true)}>
+            {t('sales.paymentsReceived.changeCollector')}
+          </Button>
+        </Can>
+      ) : null}
+    </span>
   );
 }

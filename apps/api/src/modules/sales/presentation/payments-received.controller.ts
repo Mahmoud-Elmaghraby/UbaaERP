@@ -1,10 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   paymentReceivedSchema,
   paymentReceivedWithAllocationsSchema,
   createPaymentReceivedSchema,
   allocatePaymentReceivedSchema,
   voidPaymentSchema,
+  setPaymentCollectorSchema,
+  type SetPaymentCollectorDto,
   type VoidPaymentDto,
   type PaymentReceivedDto,
   type PaymentReceivedWithAllocationsDto,
@@ -33,6 +35,19 @@ import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor
 import { documentPageQuerySchema, LIST_PAGE_DEFAULT_SIZE, type DocumentPageDto, type DocumentPageQueryDto } from '@erp-platform/contracts';
 import { listScopeOf } from '../../../shared/list-scope/list-scope';
 import { documentFiltersOf, requestedPage } from '../../../shared/list-scope/paged-documents';
+import { salesScopeOf } from '../../../shared/sales-scope/sales-scope';
+import { formatArMessage } from '../../../shared/errors/error-messages.ar';
+import type { Kysely } from 'kysely';
+import type { TenantDatabase } from '../../../database/tenant/kysely-client';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The collector's name, for a single receipt (gap #95). */
+async function withCollectorName<T extends { collectedByRepId: string | null }>(db: Kysely<TenantDatabase>, dto: T): Promise<T> {
+  if (!dto.collectedByRepId) return { ...dto, collectedByRepName: null };
+  const rep = await db.selectFrom('sales_reps').select('name').where('id', '=', dto.collectedByRepId).executeTakeFirst();
+  return { ...dto, collectedByRepName: rep?.name ?? null };
+}
 
 function paymentToDto(payment: PaymentReceived): PaymentReceivedDto {
   return paymentReceivedSchema.parse({
@@ -89,11 +104,14 @@ export class PaymentsReceivedController {
     @Query('customerId') customerId?: string,
     @Query('salesInvoiceId') salesInvoiceId?: string,
     @Query('status') status?: string,
+    /** Gap #95: the collector (a rep id, or 'none' = no collector). */
+    @Query('salesRepId') salesRepId?: string,
   ): Promise<PaymentReceivedRegisterRowDto[] | DocumentPageDto<PaymentReceivedRegisterRowDto>> {
     const paging = requestedPage(query, LIST_PAGE_DEFAULT_SIZE);
     if (paging) {
       const db = this.connections.getClient(schema);
-      return this.register.paymentPage(db, documentFiltersOf(query), await listScopeOf(db, user), paging);
+      const collector = salesRepId === 'none' || (salesRepId && UUID.test(salesRepId)) ? salesRepId : undefined;
+      return this.register.paymentPage(db, documentFiltersOf(query), await listScopeOf(db, user), paging, collector);
     }
     return this.register.payments(this.connections.getClient(schema), {
       customerId: customerId || undefined,
@@ -123,7 +141,7 @@ export class PaymentsReceivedController {
   ): Promise<PaymentReceivedWithAllocationsDto> {
     const db = this.connections.getClient(schema);
     const payment = await this.service.getById(db, id);
-    return paymentWithAllocationsToDto(payment);
+    return withCollectorName(db, paymentWithAllocationsToDto(payment));
   }
 
   @Post()
@@ -136,10 +154,13 @@ export class PaymentsReceivedController {
   ): Promise<PaymentReceivedWithAllocationsDto> {
     if (body.paymentMethod === 'check') assertFeatureOn(user, FEATURE_KEYS.CHEQUES);
     const db = this.connections.getClient(schema);
+    // Gap #95: a rep limited to their own records is always the collector of what they record.
+    const scope = salesScopeOf(user);
     const payment = await this.service.create(
       db,
       {
         ...body,
+        collectedByRepId: scope ? scope.repId : body.collectedByRepId,
         amount: moneyFromDto(body.amount),
         allocations: body.allocations?.map((allocation) => ({
           salesInvoiceId: allocation.salesInvoiceId,
@@ -205,6 +226,31 @@ export class PaymentsReceivedController {
       })),
     );
     return paymentWithAllocationsToDto(payment);
+  }
+
+  /** Gap #95: who collected the money (null = nobody); not on a cancelled receipt. */
+  @Patch(':id/collector')
+  @RequirePermissions(S.paymentsPost)
+  async setCollector(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(setPaymentCollectorSchema)) body: SetPaymentCollectorDto,
+  ): Promise<PaymentReceivedDto> {
+    // A rep limited to their own records may only name themselves.
+    const scope = salesScopeOf(user);
+    if (scope && body.salesRepId !== scope.repId) {
+      throw new ForbiddenException({ statusCode: 403, code: 'SALES.SCOPE_DENIED', message: formatArMessage('SALES.SCOPE_DENIED') });
+    }
+    const db = this.connections.getClient(schema);
+    const { before, after } = await this.service.setCollector(db, id, body.salesRepId);
+    this.events.publish('payment_received', 'updated', {
+      schema,
+      entityId: id,
+      actorUserId: user.sub,
+      metadata: { collectedByRepId: { from: before.collectedByRepId, to: after.collectedByRepId } },
+    });
+    return withCollectorName(db, paymentToDto(after));
   }
 
   @Post(':id/cancel')

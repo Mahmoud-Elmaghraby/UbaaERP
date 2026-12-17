@@ -13,6 +13,7 @@ import { CommissionMovements } from './infrastructure/commission-movements';
 import { SalesRepsService } from './application/services/sales-reps.service';
 import { SalesInvoiceCollectService } from './application/services/sales-invoice-collect.service';
 import { SalesAnalysisService } from './application/services/sales-analysis.service';
+import { CollectionsReportService } from './application/services/collections-report.service';
 import { ChannelSettlementsService } from './application/services/channel-settlements.service';
 import { SalesTreasuryMovements } from './infrastructure/statements/sales-treasury-movements';
 import { CustomerStatementsController } from './presentation/customer-statements.controller';
@@ -265,6 +266,7 @@ import { SalesLedgerChecks } from './infrastructure/statements/sales-ledger-chec
     CommissionSheetsService,
     CommissionMovements,
     SalesAnalysisService,
+    CollectionsReportService,
     PriceListsService,
     SalePricingService,
     ChannelSettlementsService,

@@ -94,3 +94,36 @@ export const salesAnalysisReportSchema = z.object({
   excludedForeignCurrencyDocuments: z.number().int(),
 });
 export type SalesAnalysisReportDto = z.infer<typeof salesAnalysisReportSchema>;
+
+/** Collections per rep (GET /sales-reports/collections, gap #95): posted, not-voided receipts by collector. */
+export const collectionsReportQuerySchema = z.object({
+  fromDate: isoDate.optional(),
+  toDate: isoDate.optional(),
+});
+export type CollectionsReportQueryDto = z.infer<typeof collectionsReportQuerySchema>;
+
+export const collectionsReportRowSchema = z.object({
+  /** The collector rep; null = receipts with no collector. */
+  salesRepId: z.guid().nullable(),
+  label: z.string(),
+  receiptCount: z.number().int(),
+  totalMinorUnits: z.string(),
+  cashMinorUnits: z.string(),
+  chequeMinorUnits: z.string(),
+  /** Bank transfer, card and other. */
+  otherMinorUnits: z.string(),
+  allocatedMinorUnits: z.string(),
+  unallocatedMinorUnits: z.string(),
+});
+export type CollectionsReportRowDto = z.infer<typeof collectionsReportRowSchema>;
+
+export const collectionsReportSchema = z.object({
+  fromDate: z.string().nullable(),
+  toDate: z.string().nullable(),
+  currency: z.string(),
+  rows: z.array(collectionsReportRowSchema),
+  totals: collectionsReportRowSchema.omit({ salesRepId: true, label: true }),
+  /** Receipts in another currency than the company's — left out of the figures. */
+  excludedForeignCurrencyReceipts: z.number().int(),
+});
+export type CollectionsReportDto = z.infer<typeof collectionsReportSchema>;

@@ -205,3 +205,4 @@ Auto-discovered by filename and applied in order to every tenant schema (`pnpm -
 | 0169 | Landed costs: the source freight / customs bill line, the void (date, reason, who), and the on-hand quantity per allocation when spread (accounting review A2) |
 | 0173 | Sales orders: the warehouse they are delivered from (reservation, gaps #93 / #35) and «close the rest» (`closed_at`, `closed_by_user_id`, `close_reason`, gap #90); partial index on open orders per warehouse |
 | 0174 | Price lists by unit and date (gap #92): `price_list_items.unit_of_measure_id`, `valid_from`, `valid_to`; `price_lists.valid_from`, `valid_to`; unique key now per unit and dates |
+| 0175 | Who collected a receipt (gap #95): `payments_received.collected_by_rep_id` (FK `sales_reps`, ON DELETE SET NULL) and its index; existing receipts take their customer's rep |

@@ -2,6 +2,13 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-12-17: Who collected a receipt and «collections per rep» (#95) — owner approved the design
+- **Decision:** every customer receipt records the rep who collected the money (`collected_by_rep_id`). Default: the recording user's own rep, else the customer's rep; the accountant may pick another rep or nobody, and change it later (`PATCH /payments-received/:id/collector`, `sales.payments.post`, audited; not on a cancelled receipt). A rep limited to their own records is always recorded as the collector of what they enter, and may only name themselves.
+- **Scoping:** a rep's own receipts are now those of their customers **or** those they collected (a rep collecting on another rep's route sees it).
+- **Report:** «تحصيلات المناديب» (`GET /sales-reports/collections`): posted, not-voided receipts by collector plus a «no collector» row — count, total, cash / cheques / other, allocated vs unallocated; company currency only; a limited rep sees only their own row; a row opens the receipts list filtered by that collector.
+- **Commission unchanged:** commission on collections still goes to the invoice's rep (the seller), not the collector.
+- **Benchmark:** Daftra «Payments by Staff» report with a «Collected By» filter, details / summary views; Odoo only through an add-on (payment report by salesman); Zoho Books only splits overdue balances by salesperson.
+
 ## 2026-12-17: Price lists by unit and by date (#92) — owner approved the design
 - **Decision:** a price list row may name a trading unit (carton, sack): a carton line takes that price as-is, its quantity breaks counted in cartons; without one it falls back to the base-unit price × the unit's factor, as before. Rows may carry dates (a temporary offer), which win over the undated price while in force; the whole list may carry validity dates too. Dates are checked against the document's date (an invoice's date; today for other documents).
 - **Where:** the shared pricer (`libs/shared-kernel/src/pricing/pricer.ts`), so the web, POS and the storefront / integration API price alike.

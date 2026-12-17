@@ -116,7 +116,7 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
     return { orderId, invoiceId };
   }
 
-  async function createPayment(customerId: string): Promise<string> {
+  async function createPayment(customerId: string, collectedByRepId: string | null = null): Promise<string> {
     const id = randomUUID();
     await db
       .insertInto('payments_received')
@@ -135,6 +135,7 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
         pos_session_id: null,
         treasury_id: null,
         branch_id: null,
+        collected_by_rep_id: collectedByRepId,
       })
       .execute();
     return id;
@@ -197,6 +198,14 @@ describe('SalesScopeInterceptor — reps’ own records (integration, real Postg
     await expect(call('GET', `/payments-received/${paymentA}`).result).resolves.toEqual({ ok: true });
     await expect(call('GET', `/payments-received/${paymentB}`).result).rejects.toMatchObject(denied);
     await expect(call('POST', `/cheques/received/${paymentB}/collect`).result).rejects.toMatchObject(denied);
+  });
+
+  it('a receipt the rep collected for another rep’s customer is theirs too (gap #95)', async () => {
+    const collected = await createPayment(customerB, repA);
+    await expect(call('GET', `/payments-received/${collected}`).result).resolves.toEqual({ ok: true });
+    await expect(call('GET', `/payments-received/${collected}`, { repId: repB }).result).resolves.toEqual({ ok: true });
+    const list = call('GET', '/payments-received', { result: [{ id: paymentA }, { id: paymentB }, { id: collected }] });
+    await expect(list.result).resolves.toEqual([{ id: paymentA }, { id: collected }]);
   });
 
   it('a request naming another rep’s customer or order is refused', async () => {
