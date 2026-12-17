@@ -58,7 +58,8 @@ export type CreateDeliveryLineDto = z.infer<typeof createDeliveryLineSchema>;
 
 export const createDeliverySchema = z.object({
   salesOrderId: z.guid(),
-  warehouseId: z.guid(),
+  /** Omitted = the order's own warehouse (migration 0173). */
+  warehouseId: z.guid().optional(),
   lines: z.array(createDeliveryLineSchema).min(1),
   deliveryDate: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),

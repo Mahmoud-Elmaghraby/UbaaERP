@@ -62,7 +62,8 @@ export interface CreateDeliveryLineInput {
 
 export interface CreateDeliveryInput {
   salesOrderId: string;
-  warehouseId: string;
+  /** Omitted = the order's own warehouse (migration 0173). */
+  warehouseId?: string;
   lines: CreateDeliveryLineInput[];
   deliveryDate?: string | null;
   notes?: string | null;

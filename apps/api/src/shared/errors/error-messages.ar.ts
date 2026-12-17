@@ -527,6 +527,11 @@ export const AR_MESSAGES: Record<string, string> = {
     'لا يوجد تسلسل ترقيم مُعد لأوامر البيع بعد. يرجى إنشاء تسلسل لنوع المستند "sales_order" من الإعدادات ← تسلسلات الترقيم أولاً.',
   'SALES_ORDER.INVALID_DISCOUNT': 'تعذّر تطبيق الخصم: {reason}',
   'SALES_ORDER.NOT_EDITABLE': 'أمر البيع "{id}" في حالة "{status}" ولم يعد قابلاً للتعديل.',
+  'SALES_ORDER.WAREHOUSE_INVALID': 'المخزن ده مينفعش يتسلّم منه أمر بيع (موقوف، أو عربية مندوب).',
+  'SALES_ORDER.NOT_CLOSABLE': 'مينفعش تقفل باقي الأمر وهو في حالة "{status}" — بيتقفل بس الأمر المؤكد أو المتسلّم جزء منه.',
+  'SALES_ORDER.ALREADY_CLOSED': 'باقي الأمر ده اتقفل قبل كده.',
+  'SALES_ORDER.HAS_DRAFT_DELIVERY': 'فيه إذن تسليم مسودة ({documentNumber}) على الأمر — أكّده أو الغيه الأول.',
+  'SALES_ORDER.CLOSED': 'باقي أمر البيع ده اتقفل، فمفيش تسليم تاني عليه.',
   'SALES_ORDER.AT_LEAST_ONE_LINE_REQUIRED': 'يجب أن يحتوي أمر البيع على سطر واحد على الأقل.',
   'SALES_ORDER.INVALID_STATUS_TRANSITION':
     'لا يمكن نقل أمر البيع "{id}" إلى الحالة "{to}" من حالته الحالية "{from}" (الحالات المتوقعة: {expected}).',
@@ -545,6 +550,7 @@ export const AR_MESSAGES: Record<string, string> = {
     'لا يمكن نقل مرتجع البيع "{id}" إلى الحالة "{to}" من حالته الحالية "{from}" (الحالات المتوقعة: {expected}).',
   'SALES_RETURN.NOT_DELETABLE': 'مرتجع البيع "{id}" في حالة "{status}" ولا يمكن حذفه.',
   'DELIVERY.AT_LEAST_ONE_LINE_REQUIRED': 'يجب أن يحتوي إذن التسليم على سطر واحد على الأقل.',
+  'DELIVERY.WAREHOUSE_REQUIRED': 'اختار المخزن اللي البضاعة هتطلع منه.',
   'DELIVERY.SALES_ORDER_NOT_DELIVERABLE':
     'أمر البيع "{id}" في حالة "{status}" — يمكن تسليم البضاعة فقط مقابل أمر بيع مؤكد (أو مُسلَّم جزئيًا).',
   'DELIVERY.SALES_ORDER_LINE_NOT_FOUND': 'سطر أمر البيع "{lineId}" غير موجود ضمن أمر البيع "{salesOrderId}".',
@@ -786,6 +792,8 @@ export const AR_MESSAGES: Record<string, string> = {
   'APP_SETTING.UNKNOWN': 'إعداد غير معروف: {key}.',
   'APP_SETTING.INVALID': 'قيمة غير صالحة للإعداد {key}.',
   'SALES_LIMITS.REP_REQUIRED': 'لازم تختار مندوب قبل التأكيد (إعدادات المبيعات).',
+  'SALES_LIMITS.WAREHOUSE_REQUIRED': 'اختار المخزن اللي الأمر هيتسلّم منه قبل التأكيد: البضاعة بتتحجز فيه (إعدادات المبيعات).',
+  'SALES_LIMITS.STOCK_NOT_AVAILABLE': 'الكمية مش متاحة في المخزن بعد خصم المحجوز لأوامر تانية: {details}. محتاج صلاحية تجاوز قيود البيع.',
   'SALES_LIMITS.DISCOUNT_ABOVE_LIMIT': 'الخصم {discount}% أكتر من الحد المسموح ({limit}%). محتاج صلاحية تجاوز قيود البيع.',
   'SALES_LIMITS.BELOW_COST': 'سعر "{product}" ({price} {currency}) أقل من التكلفة. الإعدادات بتمنع البيع بخسارة إلا بصلاحية تجاوز قيود البيع.',
   'SALES_LIMITS.BELOW_MIN_PRICE': 'سعر "{product}" ({price} {currency}) أقل من أقل سعر بيع ({floor} {currency}). محتاج صلاحية تجاوز قيود البيع.',

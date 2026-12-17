@@ -8,14 +8,14 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 - **B:** the first 2 weeks after go-live (medium).
 - **C:** later (low).
 
-**Summary (2026-11-29, after #97 / #101–104, #46, #74):**
+**Summary (2026-12-17, after #94, #93, #35, #90):**
 
 | Status | Count |
 |---|---|
-| Done | 57 |
+| Done | 60 |
 | Partly done | 1 (#19) |
 | Postponed, POS not used yet (user, 2026-11-23) | 9 |
-| Open | 44 |
+| Open | 41 |
 
 **How to work an item:**
 1. Benchmark against competitors.
@@ -61,7 +61,7 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 32 | Inventory | high | A | Race between the delivery pre-check and the async stock listener | **done** |
 | 33 | Inventory | high | A | Product import can't create pack units | **done** |
 | 34 | Inventory | med | B | Counts and opening balances in base units only | open |
-| 35 | Inventory | med | B | No stock reservation / available-to-promise | open |
+| 35 | Inventory | med | B | No stock reservation / available-to-promise | **done** 2026-12-17 with #93 (0173): `GET /stock/availability` (on hand / about to leave / reserved / available per warehouse) and reserved / available-to-sell columns on the stock levels list |
 | 36 | Inventory | med | B | Reorder points one at a time; no min/max or replenishment | open |
 | 37 | Inventory | med | B | Shop users can't request a transfer from the main warehouse | open |
 | 38 | Inventory | med | B | An existing lot with a different expiry is silently accepted | open |
@@ -116,10 +116,10 @@ The audit ran on 2026-11-20 across 8 module areas, for the Alomda go-live. The u
 | 87 | Sales | high | A | Posted receipt can't be reversed | **done** 0141 |
 | 88 | Sales | high | A | Returns always go to sellable stock; no damaged / expired handling | **done** 0154: each sales return line is sellable / damaged / expired; damaged and expired goods go to the warehouse's «تالف ومنتهي» location (DAMAGED, auto-created, never sold from) or are written off on arrival (Dr the «تالف / هالك» / «منتهي الصلاحية» reason's account, else the default adjustment account / Cr Inventory); purchase returns can take goods from the damaged location |
 | 89 | Sales | high | A | No bulk customer import | **done** |
-| 90 | Sales | med | B | No short-close for sales orders | open |
+| 90 | Sales | med | B | No short-close for sales orders | **done** 2026-12-17 (0173): «قفل الباقي» `POST /sales-orders/:id/close {reason}` on a confirmed / partly delivered order with no draft delivery; the rest stops being reserved and owed (credit exposure), no more deliveries, invoicing bills only what was delivered (`sales-order-reservation.e2e-spec.ts`) |
 | 91 | Sales | med | B | Credit limit ignores open orders; checked outside the transaction | **done** with W1 (simulation, 2026-12-02): open orders and cheques in hand count, checked inside the posting transaction under a lock on the customer (confirmed 2026-12-17) |
 | 92 | Sales | med | B | Pack price must be N × piece price; lists have no validity dates | open |
-| 93 | Sales | med | B | No availability / reservation when taking orders | open |
+| 93 | Sales | med | B | No availability / reservation when taking orders | **done** 2026-12-17 (0173): the order's warehouse; confirmed orders reserve their undelivered rest (computed, not stored); setting `sales.stockReservationMode` allow / warn / block (default warn) checked on confirm through the sales limits, override `sales.override_limits`; the order form shows on hand / reserved / available per line (`sales-order-reservation.e2e-spec.ts`). Phase 2 not built: warnings when transfers, van loads or POS take reserved stock |
 | 94 | Sales | med | B | Receipt allocation ignores credit notes | **done** 2026-12-17, no migration: financial credit notes were already counted (0142); returns' credit notes now come off too, the same «outstanding» as the invoice register (`receipt-allocation-credits.e2e-spec.ts`) |
 | 95 | Sales | med | B | No collections per rep / rep scoping | open |
 | 96 | Sales | low | C | Drafts not editable; orders list lacks filters / export | open |

@@ -18,6 +18,18 @@ export const priceViolationSchema = z.object({
 });
 export type PriceViolationDto = z.infer<typeof priceViolationSchema>;
 
+/** Gaps #93 / #35: an item the document needs more of than its warehouse has available (base units). */
+export const stockShortageSchema = z.object({
+  productVariantId: z.string(),
+  productName: z.string(),
+  requested: z.number(),
+  /** On hand − about to leave − reserved by other confirmed orders; may be negative. */
+  available: z.number(),
+  /** What other confirmed orders hold of it. */
+  reserved: z.number(),
+});
+export type StockShortageDto = z.infer<typeof stockShortageSchema>;
+
 export const salesLimitsCheckSchema = z.object({
   /** Deepest discount on the document (%), and the limit (null = none). */
   discountPercent: z.number(),
@@ -28,6 +40,11 @@ export const salesLimitsCheckSchema = z.object({
   violations: z.array(priceViolationSchema),
   /** A sales rep is required and the document has none. */
   repMissing: z.boolean(),
+  /** 'sales.stockReservationMode' (migration 0173); always 'allow' for a document that takes no stock reservation. */
+  stockReservationMode: z.enum(['allow', 'warn', 'block']),
+  stockShortages: z.array(stockShortageSchema),
+  /** A sales order with reservation on and no warehouse to reserve from. */
+  warehouseMissing: z.boolean(),
   /** The user holds 'sales.override_limits'. */
   canOverride: z.boolean(),
   /** Something to confirm first (warn-mode prices, or a limit this user may override). */

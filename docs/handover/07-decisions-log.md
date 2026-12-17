@@ -2,6 +2,13 @@
 
 Each entry gives the date, the decision, and the reason or benchmark behind it. Older decisions (Aug to Nov 12) are in the `docs/claude-context/` docs.
 
+## 2026-12-17: Stock reservation on sales orders (#93 / #35) and «close the rest» (#90) — owner approved the design
+- **Decision:** a sales order names the warehouse it is delivered from (default: the branch's only active warehouse; the user can pick; deliveries default to it). A confirmed / partly delivered order that is not closed **reserves** its undelivered rest there: (ordered − confirmed deliveries) × unit factor, **computed on read, never stored**. Available = on hand at the sellable location (expired lots left out) − confirmed documents about to take it out − reserved.
+- **Rule:** setting `sales.stockReservationMode` allow / warn / block (default **warn**), checked on confirm through the existing sales limits; block refuses unless the user holds `sales.override_limits`, and refuses an order with no warehouse.
+- **Close the rest:** reason required (audit log), only with no draft delivery; the rest is no longer reserved nor in the customer's credit exposure, no more deliveries, and invoicing bills only what was delivered. Same permission as cancel.
+- **Benchmark:** Odoo (reservation on confirm, «reserve manually / at confirmation» methods), Zoho Inventory (committed stock vs available for sale), Business Central (reservations, available-to-promise). Computed reservations follow Zoho's «committed» model: nothing to keep in sync, nothing to repair.
+- **Phase 2, not built:** warnings when a stock transfer, a van load or a POS sale takes stock reserved for orders; reserving by lot / location.
+
 ## 2026-12-11: Storefront build order — Alomda's wholesale version first (owner)
 - **Decision (owner, later the same day):** build the storefront's first vertical for **Alomda's customers (wholesale)**, then restaurants and cafés (the café pilot moves to phase 1b). Same product and architecture; only the order of verticals changed.
 - **Why (proposed by Claude, accepted):** Alomda is the only client on Ubaa, so it gives real feedback; per-customer prices, credit, statement and open invoices already exist in the ERP; the MVP is smaller (no modifiers, delivery zones, hours or SMS OTP; the order lands as a draft sales order for review).

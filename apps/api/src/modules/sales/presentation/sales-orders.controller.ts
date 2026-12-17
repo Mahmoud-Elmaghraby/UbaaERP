@@ -6,6 +6,8 @@ import {
   salesOrderWithLinesSchema,
   createSalesOrderSchema,
   updateSalesOrderSchema,
+  closeSalesOrderSchema,
+  type CloseSalesOrderDto,
   type SalesOrderDto,
   type SalesOrderWithLinesDto,
   type CreateSalesOrderDto,
@@ -202,6 +204,21 @@ export class SalesOrdersController {
     const db = this.connections.getClient(schema);
     const order = await this.service.cancel(db, id);
     this.events.publish('sales_order', 'cancelled', { schema, entityId: id, actorUserId: user.sub });
+    return orderToDto(order);
+  }
+
+  /** Gap #90: close what is left undelivered of the order (reason required, kept in the audit log). */
+  @Post(':id/close')
+  @RequirePermissions(S.cancel)
+  async close(
+    @CurrentTenantSchema() schema: string,
+    @CurrentUser() user: JwtAccessPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(closeSalesOrderSchema)) body: CloseSalesOrderDto,
+  ): Promise<SalesOrderDto> {
+    const db = this.connections.getClient(schema);
+    const order = await this.service.close(db, id, { userId: user.sub, reason: body.reason });
+    this.events.publish('sales_order', 'closed', { schema, entityId: id, actorUserId: user.sub, metadata: { reason: body.reason } });
     return orderToDto(order);
   }
 

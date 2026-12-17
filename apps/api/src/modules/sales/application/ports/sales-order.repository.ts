@@ -17,6 +17,8 @@ export interface CreateSalesOrderRow {
   discountPercentage: number | null;
   discountFixedAmount: Money | null;
   salesRepId: string | null;
+  /** Migration 0173. */
+  warehouseId: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;
   /** Migration 0171: where the order came from (omitted = typed in the ERP). */
@@ -30,6 +32,7 @@ export interface UpdateSalesOrderRow {
   discountPercentage?: number | null;
   discountFixedAmount?: Money | null;
   salesRepId?: string | null;
+  warehouseId?: string | null;
 }
 
 export interface SalesOrderRepository {
@@ -44,6 +47,8 @@ export interface SalesOrderRepository {
   findById(db: Kysely<TenantDatabase>, id: string): Promise<SalesOrder | null>;
   create(db: Kysely<TenantDatabase>, input: CreateSalesOrderRow): Promise<SalesOrder>;
   update(db: Kysely<TenantDatabase>, id: string, input: UpdateSalesOrderRow): Promise<SalesOrder | null>;
+  /** Migration 0173 (gap #90): «close the rest»; null when it was closed meanwhile. */
+  markClosed(db: Kysely<TenantDatabase>, id: string, input: { userId: string | null; reason: string }): Promise<SalesOrder | null>;
   updateStatus(
     db: Kysely<TenantDatabase>,
     id: string,

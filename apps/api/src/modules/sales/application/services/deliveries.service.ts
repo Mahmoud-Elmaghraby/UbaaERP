@@ -111,6 +111,17 @@ export class DeliveriesService {
         },
       );
     }
+    // Gap #90: what is left of a closed order is no longer owed.
+    if (order.closedAt) {
+      throw new BusinessRuleError(`Sales order "${input.salesOrderId}" is closed: nothing more is delivered against it.`, {
+        code: 'SALES_ORDER.CLOSED',
+        params: { id: input.salesOrderId },
+      });
+    }
+    const warehouseId = input.warehouseId ?? order.warehouseId;
+    if (!warehouseId) {
+      throw new BusinessRuleError('Pick the warehouse the goods leave from.', { code: 'DELIVERY.WAREHOUSE_REQUIRED' });
+    }
 
     const orderLines = await this.salesOrderLines.listBySalesOrderId(db, order.id);
     const orderLineById = new Map(orderLines.map((line) => [line.id, line]));
@@ -159,7 +170,7 @@ export class DeliveriesService {
         const delivery = await this.deliveries.create(trx, {
           deliveryNumber: allocated.formatted,
           salesOrderId: order.id,
-          warehouseId: input.warehouseId,
+          warehouseId,
           deliveryDate: input.deliveryDate ?? null,
           notes: input.notes ?? null,
           customFields: input.customFields ?? {},

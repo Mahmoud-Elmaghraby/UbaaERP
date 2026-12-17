@@ -74,6 +74,19 @@ export function useCancelSalesOrder() {
   return useStatusTransition('cancel');
 }
 
+/** Gap #90: close what is left undelivered of the order. */
+export function useCloseSalesOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => apiPost<SalesOrderDto>(`/sales-orders/${id}/close`, { reason }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: ['sales-orders', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['stock'] });
+    },
+  });
+}
+
 export function useDeleteSalesOrder() {
   const queryClient = useQueryClient();
   return useMutation({

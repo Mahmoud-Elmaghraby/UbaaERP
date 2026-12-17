@@ -35,6 +35,7 @@ import { assertCurrencyAllowedForTenant } from '../../../../shared/plans/currenc
 import { ProductUnitResolver } from '../../../../shared/catalog/product-unit-resolver';
 import { resolveSalesRepId } from './sales-reps.service';
 import { CustomerCreditService } from './customer-credit.service';
+import { resolveOrderWarehouseId } from './order-warehouse';
 import { SalesLimitsService } from './sales-limits.service';
 import type { SalesLimitsCheckDto } from '@erp-platform/contracts';
 import type { DocumentPage, DocumentPageFilters } from '../../../../shared/list-scope/paged-documents';
@@ -131,7 +132,7 @@ export class SalesOrdersService {
     const order = await this.orders.findById(db, id);
     if (!order) throw entityNotFound('SALES_ORDER', id);
     const lines = await this.lines.listBySalesOrderId(db, id);
-    return this.limits.check(db, { ...order, lines, schema }, permissions);
+    return this.limits.check(db, { ...order, lines, schema, reservation: order.status === 'draft' ? { orderId: id, warehouseId: order.warehouseId } : undefined }, permissions);
   }
 
   async getById(db: Kysely<TenantDatabase>, id: string): Promise<SalesOrderWithLines> {
@@ -263,8 +264,10 @@ export class SalesOrdersService {
         ? (await trx.selectFrom('quotations').select('branch_id').where('id', '=', input.sourceQuotationId).executeTakeFirst())
             ?.branch_id
         : null;
+      const warehouseId = await resolveOrderWarehouseId(trx, input.warehouseId, input.branchId ?? quotationBranch ?? null);
       const order = await this.orders.create(trx, {
         branchId: input.branchId ?? quotationBranch ?? null,
+        warehouseId,
         soNumber: allocated.formatted,
         customerId,
         sourceQuotationId: input.sourceQuotationId ?? null,
@@ -327,8 +330,13 @@ export class SalesOrdersService {
       input.salesRepId === undefined || input.salesRepId === existing.salesRepId
         ? undefined
         : await resolveSalesRepId(db, input.salesRepId, null);
+    const warehouseId =
+      input.warehouseId === undefined || input.warehouseId === existing.warehouseId
+        ? undefined
+        : await resolveOrderWarehouseId(db, input.warehouseId, existing.branchId);
     return withTransaction(db, async (trx) => {
       const updated = await this.orders.update(trx, id, {
+        warehouseId,
         notes: input.notes,
         customFields: input.customFields,
         discountType: input.discountType,
@@ -405,7 +413,13 @@ export class SalesOrdersService {
       const order = await this.orders.findById(trx, id);
       const lines = order?.status === 'draft' ? await this.lines.listBySalesOrderId(trx, id) : [];
       if (order && lines.length > 0) {
-        if (limits) await this.limits.assert(trx, { ...order, lines, schema: limits.schema }, limits.permissions);
+        if (limits) {
+          await this.limits.assert(
+            trx,
+            { ...order, lines, schema: limits.schema, reservation: { orderId: id, warehouseId: order.warehouseId } },
+            limits.permissions,
+          );
+        }
         if (creditCheck) {
           const { totalAmount } = calculateSalesOrderTotal(order, lines);
           await this.customerCredit.assertWithinLimit(trx, order.customerId, totalAmount, {
@@ -444,6 +458,42 @@ export class SalesOrdersService {
       const cancelled = await this.transitionStatus(trx, id, ['draft', 'confirmed'], 'cancelled');
       await this.writeStatusEvent(trx, cancelled, 'cancelled');
       return cancelled;
+    });
+  }
+
+  /**
+   * «Close the rest» (gap #90, migration 0173): what is not delivered yet of a confirmed / partly delivered order
+   * won't be — it stops being reserved (gap #93) and counted in the customer's credit exposure, and no more deliveries
+   * are made against it. What was delivered stays, to be invoiced as usual. A draft delivery on the order must be
+   * confirmed or cancelled first. The reason is kept on the order and in the audit log (the controller).
+   */
+  close(db: Kysely<TenantDatabase>, id: string, input: { userId: string | null; reason: string }): Promise<SalesOrder> {
+    return withTransaction(db, async (trx) => {
+      await lockRowsForUpdate(trx, 'sales_orders', [id]);
+      const existing = await this.orders.findById(trx, id);
+      if (!existing) throw entityNotFound('SALES_ORDER', id);
+      if (existing.closedAt) throw new BusinessRuleError(`Sales order "${id}" is already closed.`, { code: 'SALES_ORDER.ALREADY_CLOSED', params: { id } });
+      if (existing.status !== 'confirmed' && existing.status !== 'partially_delivered') {
+        throw new BusinessRuleError(`Sales order "${id}" is "${existing.status}": only a confirmed or partly delivered order can be closed.`, {
+          code: 'SALES_ORDER.NOT_CLOSABLE',
+          params: { id, status: existing.status },
+        });
+      }
+      const draft = await trx
+        .selectFrom('deliveries')
+        .select('delivery_number as number')
+        .where('sales_order_id', '=', id)
+        .where('status', '=', 'draft')
+        .executeTakeFirst();
+      if (draft) {
+        throw new BusinessRuleError(`Sales order "${id}" has draft delivery "${draft.number}".`, {
+          code: 'SALES_ORDER.HAS_DRAFT_DELIVERY',
+          params: { id, documentNumber: draft.number },
+        });
+      }
+      const closed = await this.orders.markClosed(trx, id, input);
+      if (!closed) throw statusChanged('SALES_ORDER', id);
+      return closed;
     });
   }
 

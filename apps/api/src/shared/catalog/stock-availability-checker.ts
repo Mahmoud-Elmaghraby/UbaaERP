@@ -12,6 +12,47 @@ export interface StockNeedLine {
   lots?: { lotNumber: string; quantity: number }[];
 }
 
+export interface StockAvailability {
+  onHand: number;
+  pending: number;
+  reserved: number;
+  available: number;
+}
+
+/**
+ * What confirmed sales orders still promise from this warehouse, per item, in base units (migration 0173): each open
+ * line's ordered quantity minus what confirmed deliveries took, never below zero, times its unit factor.
+ */
+export async function reservedByOrders(
+  db: Kysely<TenantDatabase>,
+  warehouseId: string,
+  variantIds: readonly string[],
+  excludeOrderId?: string,
+): Promise<Map<string, number>> {
+  const reserved = new Map<string, number>();
+  if (variantIds.length === 0) return reserved;
+  const rows = await sql<{ variant_id: string; quantity: string }>`
+    SELECT l.product_variant_id AS variant_id,
+           SUM(GREATEST(l.quantity::numeric - COALESCE(d.delivered, 0), 0) * l.unit_factor::numeric)::text AS quantity
+      FROM sales_order_lines l
+      JOIN sales_orders o ON o.id = l.sales_order_id
+      LEFT JOIN (
+        SELECT dl.sales_order_line_id, SUM(dl.quantity_delivered::numeric) AS delivered
+          FROM delivery_lines dl
+          JOIN deliveries dv ON dv.id = dl.delivery_id
+         WHERE dv.status = 'confirmed'
+         GROUP BY dl.sales_order_line_id
+      ) d ON d.sales_order_line_id = l.id
+     WHERE o.warehouse_id = ${warehouseId}::uuid
+       AND o.status IN ('confirmed', 'partially_delivered')
+       AND o.closed_at IS NULL
+       AND l.product_variant_id = ANY(${[...variantIds]}::uuid[])
+       ${excludeOrderId ? sql`AND o.id <> ${excludeOrderId}::uuid` : sql``}
+     GROUP BY l.product_variant_id`.execute(db);
+  for (const row of rows.rows) reserved.set(row.variant_id, Number(row.quantity));
+  return reserved;
+}
+
 interface Shortage {
   productVariantId: string;
   /** Lot/serial tracked — a quick stock add would need lot numbers, so the UI doesn't offer it. */
@@ -176,6 +217,84 @@ export class StockAvailabilityChecker {
       if (picked.length > 0) plan.set(index, picked);
     }
     return plan;
+  }
+
+  /**
+   * What each item has in this warehouse for selling (gaps #93 / #35), in base units, at its DEFAULT location:
+   * - onHand: on the shelf (expired lots left out — they can't be sold);
+   * - pending: confirmed documents still in the outbox are about to take out;
+   * - reserved: confirmed sales orders promised from this warehouse (migration 0173) and not delivered yet — the
+   *   ordered rest minus confirmed deliveries, orders closed with «close the rest» left out; computed, never stored;
+   * - available = onHand − pending − reserved (may go below zero when more was promised than there is).
+   * `excludeOrderId`: the order being checked doesn't count against itself. Services are left out. Inside a
+   * transaction it takes the items' stock locks, so concurrent confirms of the same items run one after the other.
+   */
+  async availability(
+    db: Kysely<TenantDatabase>,
+    warehouseId: string,
+    variantIds: readonly string[],
+    options: { excludeOrderId?: string } = {},
+  ): Promise<Map<string, StockAvailability>> {
+    const result = new Map<string, StockAvailability>();
+    const ids = [...new Set(variantIds)];
+    if (ids.length === 0) return result;
+    const products = await db
+      .selectFrom('product_variants')
+      .innerJoin('products', 'products.id', 'product_variants.product_id')
+      .select(['product_variants.id as id', 'products.item_type as item_type', 'products.tracking_type as tracking_type'])
+      .where('product_variants.id', 'in', ids)
+      .execute();
+    const stocked = products.filter((p) => p.item_type !== 'service');
+    if (stocked.length === 0) return result;
+    const stockedIds = stocked.map((p) => p.id);
+    if (db.isTransaction) {
+      // Two orders confirmed at once must not both take the last units: the same item locks as findShortages().
+      const keys = [...stockedIds].sort().map((id) => `stock:${id}`);
+      await sql`select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest(${keys}::text[]) as k order by k) ordered`.execute(db);
+    }
+
+    const location = await db
+      .selectFrom('warehouse_locations')
+      .select('id')
+      .where('warehouse_id', '=', warehouseId)
+      .where('code', '=', 'DEFAULT')
+      .executeTakeFirst();
+    const onHand = new Map<string, number>();
+    if (location) {
+      const levels = await db
+        .selectFrom('stock_levels')
+        .select(['product_variant_id', 'quantity_on_hand'])
+        .where('location_id', '=', location.id)
+        .where('product_variant_id', 'in', stockedIds)
+        .execute();
+      for (const row of levels) onHand.set(row.product_variant_id, Number(row.quantity_on_hand));
+      const trackedIds = stocked.filter((p) => p.tracking_type !== 'none').map((p) => p.id);
+      if (trackedIds.length > 0) {
+        const expired = await db
+          .selectFrom('stock_lots')
+          .innerJoin('stock_lot_levels', 'stock_lot_levels.stock_lot_id', 'stock_lots.id')
+          .select(['stock_lots.product_variant_id as variant_id', sql<string>`SUM(stock_lot_levels.quantity_on_hand)`.as('quantity')])
+          .where('stock_lot_levels.location_id', '=', location.id)
+          .where('stock_lots.product_variant_id', 'in', trackedIds)
+          .where(sql<boolean>`stock_lots.expiry_date IS NOT NULL AND stock_lots.expiry_date < ${localIsoDate()}::date`)
+          .groupBy('stock_lots.product_variant_id')
+          .execute();
+        for (const row of expired) onHand.set(row.variant_id, (onHand.get(row.variant_id) ?? 0) - Number(row.quantity));
+      }
+    }
+    const pending = (await this.pendingOutgoingDetail(db, warehouseId, stockedIds)).byVariant;
+    const reserved = await reservedByOrders(db, warehouseId, stockedIds, options.excludeOrderId);
+    for (const id of stockedIds) {
+      const entry = {
+        onHand: round(onHand.get(id) ?? 0),
+        pending: round(pending.get(id) ?? 0),
+        reserved: round(reserved.get(id) ?? 0),
+        available: 0,
+      };
+      entry.available = round(entry.onHand - entry.pending - entry.reserved);
+      result.set(id, entry);
+    }
+    return result;
   }
 
   async findShortages(

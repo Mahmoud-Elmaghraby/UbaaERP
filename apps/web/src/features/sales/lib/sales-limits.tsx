@@ -21,7 +21,7 @@ export function useSalesLimitsCheck(kind: 'sales-orders' | 'sales-invoices', id:
 }
 
 function hasIssues(check: SalesLimitsCheckDto | undefined): check is SalesLimitsCheckDto {
-  return Boolean(check && (check.repMissing || check.discountExceeded || check.violations.length > 0));
+  return Boolean(check && (check.repMissing || check.discountExceeded || check.violations.length > 0 || check.warehouseMissing || check.stockShortages.length > 0));
 }
 
 /** Before confirming / posting: false = stop (blocked, or the user said no). */
@@ -51,6 +51,12 @@ export function SalesLimitsCallout({ check }: { check: SalesLimitsCheckDto | und
         {check.discountExceeded ? (
           <span className="font-medium">{t('sales.limits.discountExceeded', { discount: check.discountPercent, limit: check.discountLimit })}</span>
         ) : null}
+        {check.warehouseMissing ? <span className="font-medium">{t('sales.limits.warehouseMissing')}</span> : null}
+        {check.stockShortages.map((x) => (
+          <span key={`stock-${x.productVariantId}`} className="font-medium">
+            {t('sales.limits.stockShortage', { product: x.productName, requested: x.requested, available: x.available, reserved: x.reserved })}
+          </span>
+        ))}
         {check.violations.map((v) => (
           <span key={`${v.lineId}-${v.kind}`} className="font-medium">
             {violationText(t, v)}

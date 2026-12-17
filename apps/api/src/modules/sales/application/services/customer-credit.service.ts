@@ -209,6 +209,8 @@ export class CustomerCreditService {
       ])
       .where('so.customer_id', '=', customerId)
       .where('so.status', 'in', PENDING_ORDER_STATUSES)
+      // Gap #90: a closed order's undelivered rest is no longer owed. What was delivered of it and not invoiced yet
+      // still counts (the order total is capped at what its confirmed deliveries took).
       .groupBy('so.id')
       .having(
         sql<boolean>`COALESCE((SELECT SUM(COALESCE(si.net_total, 0)) FROM sales_invoices si WHERE si.sales_order_id = so.id AND si.status <> 'cancelled'), 0) < SUM(l.quantity::numeric * l.unit_price_amount::numeric)`,
@@ -220,14 +222,38 @@ export class CustomerCreditService {
     let total = 0n;
     for (const row of rows) {
       const order = await this.orders.findById(db, row.id);
-      const own = lines.filter((l) => l.salesOrderId === row.id);
+      let own = lines.filter((l) => l.salesOrderId === row.id);
       if (!order || own.length === 0) continue;
-      const { totalAmount } = calculateSalesOrderTotal(order, own);
+      if (order.closedAt) {
+        // Gap #90: only what was delivered of a closed order is owed.
+        const delivered = await this.deliveredByLine(db, own.map((l) => l.id));
+        own = own.map((l) => ({ ...l, quantity: Math.min(l.quantity, delivered.get(l.id) ?? 0) })).filter((l) => l.quantity > 0);
+        if (own.length === 0) continue;
+      }
+      let totalAmount;
+      try {
+        ({ totalAmount } = calculateSalesOrderTotal(order, own));
+      } catch {
+        continue; // A fixed header discount above what was delivered: nothing owed from the order.
+      }
       if (totalAmount.currency !== currency) continue;
       const remaining = totalAmount.toMinorUnits() - BigInt(row.invoiced);
       if (remaining > 0n) total += remaining;
     }
     return total;
+  }
+
+  /** What confirmed deliveries took of each order line (the line's own unit). */
+  private async deliveredByLine(db: Kysely<TenantDatabase>, lineIds: string[]): Promise<Map<string, number>> {
+    const rows = await db
+      .selectFrom('delivery_lines as dl')
+      .innerJoin('deliveries as d', 'd.id', 'dl.delivery_id')
+      .select(['dl.sales_order_line_id as line_id', sql<string>`SUM(dl.quantity_delivered::numeric)::text`.as('quantity')])
+      .where('d.status', '=', 'confirmed')
+      .where('dl.sales_order_line_id', 'in', lineIds)
+      .groupBy('dl.sales_order_line_id')
+      .execute();
+    return new Map(rows.map((r) => [r.line_id, Number(r.quantity)]));
   }
 
   /** His cheques received and not collected yet (in hand). */

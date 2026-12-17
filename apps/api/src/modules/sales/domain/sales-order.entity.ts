@@ -54,6 +54,11 @@ export interface SalesOrder extends Discountable {
   currency: string | null;
   /** Migration 0110 — the rep the order counts for; null = none. */
   salesRepId: string | null;
+  /** Migration 0173: the warehouse the order is promised from — a confirmed order reserves its undelivered rest there. */
+  warehouseId: string | null;
+  /** Migration 0173: «close the rest» (gap #90) — set, the undelivered rest is no longer owed nor reserved. */
+  closedAt: Date | null;
+  closeReason: string | null;
   notes: string | null;
   customFields: Record<string, unknown>;
   createdAt: Date;
@@ -101,6 +106,8 @@ export interface CreateSalesOrderInput extends Discountable {
   lines?: CreateSalesOrderLineInput[];
   /** Omitted = the customer's default rep (when active); null = none. */
   salesRepId?: string | null;
+  /** Migration 0173: omitted = the branch's only warehouse (none when it has several); null = none. */
+  warehouseId?: string | null;
   notes?: string | null;
   customFields?: Record<string, unknown>;
   /** Set by the integration API only (never from the ERP's own screens). */
@@ -113,6 +120,7 @@ export interface UpdateSalesOrderInput extends Discountable {
   customFields?: Record<string, unknown>;
   lines?: CreateSalesOrderLineInput[];
   salesRepId?: string | null;
+  warehouseId?: string | null;
 }
 
 /** All lines on one sales order must share a currency — same rule as Purchase Orders/Quotations. */

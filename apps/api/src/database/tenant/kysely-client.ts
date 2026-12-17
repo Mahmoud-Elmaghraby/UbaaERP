@@ -613,6 +613,12 @@ export interface SalesOrdersTable {
   source: Generated<string>;
   external_ref: Generated<string | null>;
   external_key: Generated<string | null>;
+  /** Migration 0173: the warehouse the order is promised from (stock reservation, gap #93). */
+  warehouse_id: Generated<string | null>;
+  /** Migration 0173: «close the rest» (gap #90) — what is not delivered yet is no longer owed. */
+  closed_at: Generated<Date | null>;
+  closed_by_user_id: Generated<string | null>;
+  close_reason: Generated<string | null>;
 }
 
 export interface SalesOrderLinesTable {

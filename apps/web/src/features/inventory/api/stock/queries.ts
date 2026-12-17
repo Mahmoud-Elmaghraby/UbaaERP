@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   ExpiringLotDto,
+  StockAvailabilityDto,
   RecordStockMovementDto,
   SetReorderPointDto,
   StockLevelDto,
@@ -79,5 +80,21 @@ export function useExpiringLots(withinDays: number) {
   return useQuery({
     queryKey: ['stock-expiring-lots', withinDays],
     queryFn: () => apiGet<ExpiringLotDto[]>(`/stock/expiring-lots?withinDays=${withinDays}`),
+  });
+}
+
+/**
+ * Gaps #93 / #35: on hand / reserved by confirmed sales orders / available per item of one warehouse (base units).
+ * `excludeOrderId`: the order being edited, so its own reservation isn't taken off.
+ */
+export function useStockAvailability(warehouseId: string | null | undefined, variantIds: string[], excludeOrderId?: string) {
+  const ids = [...new Set(variantIds.filter(Boolean))].sort();
+  return useQuery({
+    queryKey: ['stock', 'availability', warehouseId, ids, excludeOrderId ?? null],
+    queryFn: () =>
+      apiGet<StockAvailabilityDto[]>(
+        `/stock/availability?warehouseId=${warehouseId}&variantIds=${ids.join(',')}${excludeOrderId ? `&excludeOrderId=${excludeOrderId}` : ''}`,
+      ),
+    enabled: Boolean(warehouseId) && ids.length > 0,
   });
 }

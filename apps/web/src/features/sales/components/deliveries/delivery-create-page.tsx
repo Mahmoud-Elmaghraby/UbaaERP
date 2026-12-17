@@ -118,7 +118,7 @@ function DeliveryEditor() {
   // Only a confirmed (or partly delivered) order can be delivered — DeliveriesService.create() checks the same.
   const orderDocuments = useMemo<PickableDocument[]>(() => {
     return (salesOrders ?? [])
-      .filter((so) => so.status === 'confirmed' || so.status === 'partially_delivered')
+      .filter((so) => (so.status === 'confirmed' || so.status === 'partially_delivered') && !so.closedAt)
       .map((so) => ({
         id: so.id,
         number: so.soNumber,
@@ -144,9 +144,13 @@ function DeliveryEditor() {
     },
   });
 
+  // The goods leave from the order's own warehouse (migration 0173) unless the user picks another.
+  const pickedOrderId = form.watch('salesOrderId');
+  const orderWarehouseId = (salesOrders ?? []).find((so) => so.id === pickedOrderId)?.warehouseId ?? null;
   useEffect(() => {
-    if (!form.getValues('warehouseId') && warehouses?.[0]) form.setValue('warehouseId', warehouses[0].id);
-  }, [warehouses, form]);
+    if (orderWarehouseId && !form.getFieldState('warehouseId').isDirty) form.setValue('warehouseId', orderWarehouseId);
+    else if (!form.getValues('warehouseId') && warehouses?.[0]) form.setValue('warehouseId', warehouses[0].id);
+  }, [warehouses, form, orderWarehouseId]);
 
   const salesOrderId = form.watch('salesOrderId');
   const warehouseId = form.watch('warehouseId');
@@ -283,7 +287,7 @@ function DeliveryEditor() {
                     <Skeleton className="h-24 w-full" />
                   </div>
                 ) : (
-                  <DeliveryWorksheet lines={lines} drafts={drafts} onChange={setDrafts} warehouseId={warehouseId} />
+                  <DeliveryWorksheet lines={lines} drafts={drafts} onChange={setDrafts} warehouseId={warehouseId ?? ''} />
                 )}
                 {linesError ? <p className="px-5 pb-4 text-sm text-destructive">{linesError}</p> : null}
               </SectionCard>

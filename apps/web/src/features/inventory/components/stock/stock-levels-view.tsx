@@ -85,6 +85,24 @@ export function StockLevelsView({ filters }: { filters: StockLevelFilters }) {
           return <div className={`${AMOUNT_CELL} font-medium ${tone}`}>{formatQuantity(quantityOnHand)}</div>;
         },
       },
+      // Gap #35: what confirmed sales orders still wait for, on the sellable (DEFAULT) location rows only.
+      {
+        id: 'reserved',
+        header: () => <div className="text-end">{t('inventory.stock.reserved')}</div>,
+        accessorFn: (row: StockLevelDto) => row.reserved ?? 0,
+        cell: ({ row }: { row: Row<StockLevelDto> }) =>
+          row.original.reserved === undefined ? '' : <div className={AMOUNT_CELL}>{formatQuantity(row.original.reserved)}</div>,
+      },
+      {
+        id: 'availableToSell',
+        header: () => <div className="text-end">{t('inventory.stock.availableToSell')}</div>,
+        accessorFn: (row: StockLevelDto) => (row.reserved === undefined ? null : row.quantityOnHand - row.reserved),
+        cell: ({ row }: { row: Row<StockLevelDto> }) => {
+          if (row.original.reserved === undefined) return '';
+          const available = row.original.quantityOnHand - row.original.reserved;
+          return <div className={`${AMOUNT_CELL} ${available < 0 ? 'text-danger' : ''}`}>{formatQuantity(available)}</div>;
+        },
+      },
       {
         id: 'reorderPoint',
         header: t('inventory.stock.reorderPoint'),

@@ -140,7 +140,8 @@ export class SalesInvoicesService {
     return {
       policy,
       lines: orderLines.map((line) => {
-        const cap = policy === 'delivered' ? (delivered[line.id] ?? 0) : line.quantity;
+        // Gap #90: a closed order bills only what was delivered of it.
+        const cap = policy === 'delivered' || order.closedAt ? (delivered[line.id] ?? 0) : line.quantity;
         return {
           salesOrderLineId: line.id,
           ordered: line.quantity,
@@ -274,6 +275,8 @@ export class SalesInvoicesService {
               branchId: input.warehouseId ? await resolveBranchId(trx, { warehouseId: input.warehouseId }) : null,
               // The internal order carries the invoice's rep (same defaulting); a van sale, the van's rep.
               salesRepId: van ? van.salesRepId : input.salesRepId,
+              // Delivered with the invoice: it reserves nothing (migration 0173).
+              warehouseId: null,
               lines: input.directLines!.map((line) => ({
                 productVariantId: line.productVariantId,
                 quantity: line.quantity,
@@ -329,8 +332,9 @@ export class SalesInvoicesService {
             trx,
             input.lines!.map((line) => line.salesOrderLineId),
           );
-          // Gap #84: with the 'delivered' policy only what left the warehouse can be billed.
-          if ((await this.invoicePolicy(trx, schema)) === 'delivered') {
+          // Gap #84: with the 'delivered' policy only what left the warehouse can be billed — and always for an order
+          // whose undelivered rest was closed (gap #90).
+          if (order.closedAt || (await this.invoicePolicy(trx, schema)) === 'delivered') {
             const delivered = await this.deliveryLines.sumDeliveredQuantityBySalesOrderLineIds(
               trx,
               input.lines!.map((line) => line.salesOrderLineId),

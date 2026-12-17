@@ -17,7 +17,7 @@ import {
   toast,
   useHasFeature,
 } from '@erp-platform/ui';
-import { Ban, CheckCircle2, FileQuestion, FileText, Pencil, Trash2, Truck } from 'lucide-react';
+import { Ban, CheckCircle2, FileQuestion, FileText, Lock, Pencil, Trash2, Truck } from 'lucide-react';
 
 import { AttachmentsPanel } from '../../../attachments/components/attachments-panel';
 import { useCustomer, useCustomerCreditCheck } from '../../api/customers/queries';
@@ -28,6 +28,7 @@ import { useDeliveriesBySalesOrder } from '../../api/deliveries/queries';
 import { useSalesInvoicesBySalesOrder } from '../../api/sales-invoices/queries';
 import {
   useCancelSalesOrder,
+  useCloseSalesOrder,
   useConfirmSalesOrder,
   useDeleteSalesOrder,
   useSalesOrder,
@@ -38,7 +39,8 @@ import { FEATURE_KEYS } from '../../../../lib/feature-keys';
 import { formatDate } from '../../../../lib/format-date';
 import { multiplyMinorUnits } from '../../../../lib/money';
 import { Amount, AMOUNT_CELL } from '../../../../components/amount';
-import { confirmDialog } from '../../../../components/feedback/confirm-dialog';
+import { confirmDialog, confirmWithReason } from '../../../../components/feedback/confirm-dialog';
+import { useWarehouses } from '../../../inventory/api/warehouses/queries';
 import { useSalesRepName } from '../sales-reps/sales-rep-select';
 import {
   DocumentBody,
@@ -102,7 +104,10 @@ export function SalesOrderPage() {
   const confirmOrder = useConfirmSalesOrder();
   const cancelOrder = useCancelSalesOrder();
   const deleteOrder = useDeleteSalesOrder();
-  const busy = confirmOrder.isPending || cancelOrder.isPending || deleteOrder.isPending;
+  const closeOrder = useCloseSalesOrder();
+  const busy = confirmOrder.isPending || cancelOrder.isPending || deleteOrder.isPending || closeOrder.isPending;
+  const { data: warehouses } = useWarehouses();
+  const warehouseName = warehouses?.find((w) => w.id === order?.warehouseId)?.name;
 
   const liveDeliveries = useMemo(() => (deliveries ?? []).filter((d) => d.status !== 'cancelled'), [deliveries]);
   const liveInvoices = useMemo(() => (invoices ?? []).filter((i) => i.status !== 'cancelled'), [invoices]);
@@ -133,7 +138,8 @@ export function SalesOrderPage() {
 
   const { status } = order;
   const isDraft = status === 'draft';
-  const isOpen = status === 'confirmed' || status === 'partially_delivered';
+  const isClosed = Boolean(order.closedAt);
+  const isOpen = (status === 'confirmed' || status === 'partially_delivered') && !isClosed;
   const isActive = isOpen || status === 'fully_delivered';
   const currency = order.totalAmount.currency;
   const headerDiscount = BigInt(order.totalAmount.amountMinorUnits) - BigInt(order.subtotalAmount.amountMinorUnits);
@@ -150,6 +156,22 @@ export function SalesOrderPage() {
       toast.success(t(successKey));
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t(errorKey));
+    }
+  }
+
+  async function handleClose() {
+    const reason = await confirmWithReason(t('sales.salesOrders.closeHint'), {
+      title: t('sales.salesOrders.closeTitle'),
+      confirmLabel: t('sales.salesOrders.closeRest'),
+      reasonLabel: t('sales.salesOrders.closeReason'),
+      tone: 'danger',
+    });
+    if (!reason) return;
+    try {
+      await closeOrder.mutateAsync({ id: order!.id, reason });
+      toast.success(t('sales.salesOrders.closeSuccess'));
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('sales.salesOrders.closeError'));
     }
   }
 
@@ -222,9 +244,12 @@ export function SalesOrderPage() {
         eyebrow={t('sales.tabs.salesOrders')}
         title={<span className="tabular">{order.soNumber}</span>}
         status={
-          <Badge variant={SALES_ORDER_STATUS_VARIANT[status]} dot>
-            {t(salesOrderStatusLabelKey(status))}
-          </Badge>
+          <>
+            <Badge variant={SALES_ORDER_STATUS_VARIANT[status]} dot>
+              {t(salesOrderStatusLabelKey(status))}
+            </Badge>
+            {isClosed ? <Badge variant="neutral">{t('sales.salesOrders.closedBadge')}</Badge> : null}
+          </>
         }
         actions={
           <>
@@ -260,6 +285,14 @@ export function SalesOrderPage() {
                     >
                       <Ban />
                       {t('sales.salesOrders.cancel')}
+                    </Button>
+                  </Can>
+                ) : null}
+                {status === 'partially_delivered' && !isClosed ? (
+                  <Can permission={SALES.cancel}>
+                    <Button variant="outline" disabled={busy} onClick={() => void handleClose()}>
+                      <Lock />
+                      {t('sales.salesOrders.closeRest')}
                     </Button>
                   </Can>
                 ) : null}
@@ -358,6 +391,16 @@ export function SalesOrderPage() {
                       ]
                     : []),
                   ...(salesRepName ? [{ label: t('salesReps.field'), value: salesRepName }] : []),
+                  ...(warehouseName ? [{ label: t('sales.salesOrders.warehouse'), value: warehouseName }] : []),
+                  ...(order.closedAt
+                    ? [
+                        {
+                          label: t('sales.salesOrders.closedBadge'),
+                          value: t('sales.salesOrders.closedInfo', { date: formatDate(order.closedAt), reason: order.closeReason ?? '' }),
+                          wide: true,
+                        },
+                      ]
+                    : []),
                   ...(order.notes ? [{ label: t('documents.notes'), value: order.notes, wide: true }] : []),
                 ]}
               />

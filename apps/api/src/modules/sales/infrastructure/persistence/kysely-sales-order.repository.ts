@@ -34,6 +34,9 @@ function toDomain(row: Selectable<SalesOrdersTable>): SalesOrder {
     status: row.status as SalesOrderStatus,
     currency: row.currency,
     salesRepId: row.sales_rep_id,
+    warehouseId: row.warehouse_id,
+    closedAt: row.closed_at,
+    closeReason: row.close_reason,
     discountType: row.discount_type as DiscountType | null,
     discountPercentage: row.discount_percentage === null ? null : Number(row.discount_percentage),
     // row.currency is guaranteed non-null whenever discount_fixed_amount is
@@ -75,7 +78,8 @@ export class KyselySalesOrderRepository implements SalesOrderRepository {
     const row = await db
       .insertInto('sales_orders')
       .values({
-        branch_id: await resolveBranchId(db, { branchId: input.branchId }),
+        branch_id: await resolveBranchId(db, { branchId: input.branchId, warehouseId: input.warehouseId }),
+        warehouse_id: input.warehouseId,
         id: randomUUID(),
         so_number: input.soNumber,
         customer_id: input.customerId,
@@ -95,12 +99,24 @@ export class KyselySalesOrderRepository implements SalesOrderRepository {
     return toDomain(row);
   }
 
+  async markClosed(db: Kysely<TenantDatabase>, id: string, input: { userId: string | null; reason: string }): Promise<SalesOrder | null> {
+    const row = await db
+      .updateTable('sales_orders')
+      .set({ closed_at: new Date(), closed_by_user_id: input.userId, close_reason: input.reason, updated_at: new Date() })
+      .where('id', '=', id)
+      .where('closed_at', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toDomain(row) : null;
+  }
+
   async update(db: Kysely<TenantDatabase>, id: string, input: UpdateSalesOrderRow): Promise<SalesOrder | null> {
     const row = await db
       .updateTable('sales_orders')
       .set({
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.salesRepId !== undefined ? { sales_rep_id: input.salesRepId } : {}),
+        ...(input.warehouseId !== undefined ? { warehouse_id: input.warehouseId } : {}),
         ...(input.customFields !== undefined ? { custom_fields: JSON.stringify(input.customFields) } : {}),
         ...(input.discountType !== undefined ? { discount_type: input.discountType } : {}),
         ...(input.discountPercentage !== undefined

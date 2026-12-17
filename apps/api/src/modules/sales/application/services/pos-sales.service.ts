@@ -169,6 +169,8 @@ export class PosSalesService {
           trx,
           {
             customerId,
+            // Handed over at the till: it reserves nothing (migration 0173).
+            warehouseId: null,
             lines: input.lines.map((line) => ({
               productVariantId: line.productVariantId,
               quantity: line.quantity,

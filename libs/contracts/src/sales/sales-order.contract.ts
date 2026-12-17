@@ -41,6 +41,11 @@ export const salesOrderSchema = z
     currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
     /** Sales rep (migration 0110); null = none. */
     salesRepId: z.guid().nullable().default(null),
+    /** Migration 0173: the warehouse the order is promised from — a confirmed order reserves its undelivered rest there. */
+    warehouseId: z.guid().nullable().default(null),
+    /** Migration 0173 (gap #90): «close the rest» — the undelivered rest is no longer owed nor reserved. */
+    closedAt: z.coerce.date().nullable().default(null),
+    closeReason: z.string().nullable().default(null),
     notes: z.string().nullable(),
     customFields: z.record(z.string(), z.unknown()),
     createdAt: z.coerce.date(),
@@ -87,6 +92,8 @@ export const createSalesOrderSchema = z
     lines: z.array(createSalesOrderLineSchema).min(1).optional(),
     /** Omitted = the customer's default rep; null = none. */
     salesRepId: z.guid().nullable().optional(),
+    /** Migration 0173: omitted = the branch's only warehouse (none when it has several); null = none. */
+    warehouseId: z.guid().nullable().optional(),
     notes: z.string().nullable().optional(),
     customFields: z.record(z.string(), z.unknown()).optional(),
   })
@@ -99,6 +106,13 @@ export const updateSalesOrderSchema = z
     customFields: z.record(z.string(), z.unknown()).optional(),
     lines: z.array(createSalesOrderLineSchema).min(1).optional(),
     salesRepId: z.guid().nullable().optional(),
+    warehouseId: z.guid().nullable().optional(),
   })
   .merge(createDiscountableSchema);
 export type UpdateSalesOrderDto = z.infer<typeof updateSalesOrderSchema>;
+
+/** POST /sales-orders/:id/close (gap #90): what is not delivered yet won't be, and why. */
+export const closeSalesOrderSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+});
+export type CloseSalesOrderDto = z.infer<typeof closeSalesOrderSchema>;

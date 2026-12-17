@@ -39,6 +39,9 @@ import {
 } from '../../lib/discount-fields';
 import { PriceListSelect } from '../price-lists/price-list-select';
 import { SalesRepSelect } from '../sales-reps/sales-rep-select';
+import { LineAvailability, OrderWarehouseSelect } from './order-warehouse';
+import { useWarehouses } from '../../../inventory/api/warehouses/queries';
+import { useStockAvailability } from '../../../inventory/api/stock/queries';
 import { ApiError } from '../../../../lib/api-client';
 import { minorUnitsToDecimalString } from '../../../../lib/money';
 import { Amount } from '../../../../components/amount';
@@ -169,6 +172,25 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
     if (!order && !repTouched) setSalesRepId(customerDefaultRep);
   }, [order, repTouched, customerDefaultRep]);
 
+  // Warehouse (migration 0173): a new order takes the only active warehouse when there is just one; otherwise the
+  // user picks (left empty, the server takes the branch's only warehouse when it has one).
+  const { data: warehouses } = useWarehouses();
+  const [warehouseId, setWarehouseId] = useState<string | null>(order?.warehouseId ?? null);
+  const [warehouseTouched, setWarehouseTouched] = useState(false);
+  const onlyWarehouse = useMemo(() => {
+    const standard = (warehouses ?? []).filter((w) => w.kind === 'standard' && w.isActive);
+    return standard.length === 1 ? standard[0]!.id : null;
+  }, [warehouses]);
+  useEffect(() => {
+    if (!order && !warehouseTouched && onlyWarehouse) setWarehouseId(onlyWarehouse);
+  }, [order, warehouseTouched, onlyWarehouse]);
+  const { data: availability } = useStockAvailability(
+    warehouseId,
+    lines.map((line) => line.productVariantId),
+    order?.id,
+  );
+  const availabilityByVariant = useMemo(() => new Map((availability ?? []).map((entry) => [entry.productVariantId, entry])), [availability]);
+
   const amounts = lines.map(previewDirectLineAmount);
   const filledCount = amounts.filter((a) => a !== null).length;
   const subtotal = amounts.reduce<bigint>((sum, a) => sum + (a ? BigInt(a) : 0n), 0n);
@@ -191,7 +213,8 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
     }
     // Untouched on a new order: let the server apply the customer's default rep.
     const rep = order || repTouched ? { salesRepId } : {};
-    const header = { notes: values.notes || null, customFields: values.customFields, ...headerDiscount, ...rep };
+    const warehouse = order || warehouseTouched || warehouseId ? { warehouseId } : {};
+    const header = { notes: values.notes || null, customFields: values.customFields, ...headerDiscount, ...rep, ...warehouse };
     try {
       const saved = order
         ? await updateOrder.mutateAsync({ id: order.id, input: { ...header, lines: prepared } })
@@ -263,6 +286,16 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
                     <Label>{t('priceLists.field')}</Label>
                     <PriceListSelect value={priceListId} onChange={setPriceListId} currency={currency} />
                   </div>
+                  <div className="grid content-start gap-2">
+                    <Label>{t('sales.salesOrders.warehouse')}</Label>
+                    <OrderWarehouseSelect
+                      value={warehouseId}
+                      onChange={(id) => {
+                        setWarehouseTouched(true);
+                        setWarehouseId(id);
+                      }}
+                    />
+                  </div>
                   <WhenFeature feature="sales.reps">
                     <div className="grid content-start gap-2">
                       <Label>{t('salesReps.field')}</Label>
@@ -287,6 +320,7 @@ function SalesOrderEditor({ order }: { order: SalesOrderWithLinesDto | undefined
                     currency={currency}
                     pricer={pricer}
                     discounts
+                    lineExtra={(line) => <LineAvailability entry={availabilityByVariant.get(line.productVariantId)} />}
                   />
                 </div>
                 {linesError ? <p className="px-5 pb-4 text-sm text-destructive">{linesError}</p> : null}

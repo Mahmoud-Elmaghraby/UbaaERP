@@ -7,6 +7,9 @@ import {
   stockLotSchema,
   expiringLotSchema,
   stockMovementQuerySchema,
+  stockAvailabilityQuerySchema,
+  type StockAvailabilityQueryDto,
+  type StockAvailabilityDto,
   LIST_PAGE_DEFAULT_SIZE,
   type DocumentPageDto,
   type StockMovementQueryDto,
@@ -51,6 +54,7 @@ import { StockAdjustmentsService } from '../application/services/stock-adjustmen
 import { InventoryEventPublisher } from '../infrastructure/events/inventory-event-publisher';
 import { moneyFromDto, moneyToDto } from './money.mapper';
 import { AuditedByEvents } from '../../../shared/audit/audit-changes.interceptor';
+import { StockAvailabilityChecker, reservedByOrders } from '../../../shared/catalog/stock-availability-checker';
 
 export function stockLevelToDto(level: StockLevel, showCost = true): StockLevelDto {
   return stockLevelSchema.parse({
@@ -118,6 +122,7 @@ export class StockController {
     private readonly connections: TenantConnectionManager,
     private readonly events: InventoryEventPublisher,
     private readonly adjustments: StockAdjustmentsService,
+    private readonly availability: StockAvailabilityChecker,
   ) {}
 
   @Get('levels')
@@ -133,7 +138,48 @@ export class StockController {
     const db = this.connections.getClient(schema);
     const levels = await this.service.listStockLevels(db, { warehouseId, locationId, productVariantId, productId, belowReorderPoint: belowReorderPoint === 'true' });
     const showCost = canViewCosts(user.permissions);
-    return levels.map((level) => stockLevelToDto(level, showCost));
+    const reserved = await this.reservedOnDefaultLocations(db, levels);
+    return levels.map((level) => {
+      const dto = stockLevelToDto(level, showCost);
+      const held = reserved.get(`${level.locationId}|${level.productVariantId}`);
+      return held === undefined ? dto : { ...dto, reserved: held };
+    });
+  }
+
+  /**
+   * Gaps #93 / #35: on hand, about to leave, reserved by confirmed sales orders and available, per item of one
+   * warehouse — the order form shows it per line. Read by sales users too.
+   */
+  @Get('availability')
+  @RequirePermissions()
+  @RequireAnyPermission(P.stockView, 'sales.view', 'pos.use')
+  async getAvailability(
+    @CurrentTenantSchema() schema: string,
+    @Query(new ZodValidationPipe(stockAvailabilityQuerySchema)) query: StockAvailabilityQueryDto,
+  ): Promise<StockAvailabilityDto[]> {
+    const db = this.connections.getClient(schema);
+    const result = await this.availability.availability(db, query.warehouseId, query.variantIds, { excludeOrderId: query.excludeOrderId });
+    return [...result].map(([productVariantId, entry]) => ({ productVariantId, ...entry }));
+  }
+
+  /** What confirmed sales orders reserve, keyed "<DEFAULT location id>|<variant id>" (the sellable rows only). */
+  private async reservedOnDefaultLocations(db: Kysely<TenantDatabase>, levels: StockLevel[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const warehouseIds = [...new Set(levels.map((level) => level.warehouseId))];
+    if (warehouseIds.length === 0) return out;
+    const defaults = await db
+      .selectFrom('warehouse_locations')
+      .select(['id', 'warehouse_id'])
+      .where('warehouse_id', 'in', warehouseIds)
+      .where('code', '=', 'DEFAULT')
+      .execute();
+    for (const location of defaults) {
+      const variantIds = [...new Set(levels.filter((level) => level.locationId === location.id).map((level) => level.productVariantId))];
+      if (variantIds.length === 0) continue;
+      const reserved = await reservedByOrders(db, location.warehouse_id, variantIds);
+      for (const variantId of variantIds) out.set(`${location.id}|${variantId}`, Math.round((reserved.get(variantId) ?? 0) * 10_000) / 10_000);
+    }
+    return out;
   }
 
   /** Read by sales/purchase users too — the delivery form lets them pick a lot. */
